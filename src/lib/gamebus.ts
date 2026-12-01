@@ -2,10 +2,8 @@ import type { ActivitySnapshot } from './lifecycle.js';
 import { parseWorkout } from './workout.js';
 
 type Property = { template: string; obj: unknown };
-type Run = { start: string; id?: string; failed?: boolean };
 type Write = {
-	run: Run;
-	operation: 'create' | 'update';
+	start: string;
 	properties: Property[];
 	end: string;
 };
@@ -14,14 +12,14 @@ function seconds(value: number) {
 	return { value: Math.round(value), unit: 'seconds' };
 }
 
-function properties(snapshot: ActivitySnapshot, isCompleted: boolean): Property[] {
+function properties(snapshot: ActivitySnapshot): Property[] {
 	const results = snapshot.results.filter((result) => !result.partial);
 	const qualities = results.flatMap(({ quality }) => (quality === null ? [] : [quality]));
 	return [
 		{ template: 'workoutDefinition', obj: snapshot.workout },
 		{ template: 'duration', obj: seconds(snapshot.elapsed) },
 		{ template: 'workoutRounds', obj: { value: snapshot.completedRounds } },
-		{ template: 'isCompleted', obj: { value: isCompleted } },
+		{ template: 'isCompleted', obj: { value: snapshot.isCompleted } },
 		{
 			template: 'workoutQuality',
 			obj: {
@@ -60,17 +58,10 @@ export function connectGameBus(
 	let origin: string | undefined;
 	let collectionSettings: Record<string, unknown> = {};
 	let taskWorkout: ReturnType<typeof parseWorkout> | false | undefined;
-	let current: Run | undefined;
+	let startedAt: string | undefined;
 	let queue: Write[] = [];
-	let pending: { write: Write; requestId: string; timer: number } | undefined;
+	let pending: { requestId: string; timer: number } | undefined;
 	let closed = false;
-
-	function fail(run: Run, message: string) {
-		// Never retry an uncertain create or turn an unacknowledged update into a new activity.
-		run.failed = true;
-		queue = queue.filter((item) => item.run !== run);
-		onError?.(message);
-	}
 
 	function flush() {
 		if (closed || !origin || pending) return;
@@ -79,18 +70,17 @@ export function connectGameBus(
 		const requestId = crypto.randomUUID();
 		const timer = window.setTimeout(() => {
 			pending = undefined;
-			fail(write.run, 'GameBus did not acknowledge the activity.');
+			onError?.('GameBus did not acknowledge the activity.');
 			flush();
 		}, 30_000);
-		pending = { write, requestId, timer };
+		pending = { requestId, timer };
 		parent.postMessage(
 			{
 				type: 'SILENT_ACTIVITY',
 				requestId,
 				data: {
 					template: 'executeHomeWorkout',
-					...(write.operation === 'update' ? { id: write.run.id } : {}),
-					start: write.run.start,
+					start: write.start,
 					end: write.end,
 					properties: write.properties
 				}
@@ -133,20 +123,12 @@ export function connectGameBus(
 		}
 		if (message.type !== 'ACTIVITY_RESULT' || !pending || message.requestId !== pending.requestId)
 			return;
-		const { write, timer } = pending;
-		if (data.operation !== write.operation) return;
+		const { timer } = pending;
+		if (data.operation !== 'create') return;
 		window.clearTimeout(timer);
 		pending = undefined;
-		if (
-			data.success === true &&
-			typeof data.id === 'string' &&
-			data.id &&
-			(write.operation === 'create' || data.id === write.run.id)
-		) {
-			write.run.id = data.id;
-		} else {
-			fail(
-				write.run,
+		if (data.success !== true || typeof data.id !== 'string' || !data.id) {
+			onError?.(
 				typeof data.message === 'string' ? data.message : 'GameBus did not confirm the activity ID.'
 			);
 		}
@@ -159,24 +141,20 @@ export function connectGameBus(
 		parent.postMessage({ type: 'IFRAME_READY' }, '*');
 	}
 
-	function enqueue(operation: Write['operation'], snapshot: ActivitySnapshot, isCompleted = false) {
-		if (!embedded || closed) return;
-		const end = new Date().toISOString();
-		if (operation === 'create') current = { start: end };
-		if (!current || current.failed) return;
-		queue.push({
-			run: current,
-			operation,
-			end,
-			properties: properties(snapshot, isCompleted)
-		});
-		flush();
-	}
-
 	return {
-		start: (snapshot: ActivitySnapshot) => enqueue('create', snapshot),
-		update: (snapshot: ActivitySnapshot, isCompleted = false) =>
-			enqueue('update', snapshot, isCompleted),
+		start() {
+			if (embedded && !closed) startedAt = new Date().toISOString();
+		},
+		finish(snapshot: ActivitySnapshot) {
+			if (!startedAt || closed) return;
+			queue.push({
+				start: startedAt,
+				end: new Date().toISOString(),
+				properties: properties(snapshot)
+			});
+			startedAt = undefined;
+			flush();
+		},
 		destroy() {
 			closed = true;
 			window.removeEventListener('message', receive);

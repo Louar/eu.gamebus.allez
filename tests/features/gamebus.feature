@@ -14,12 +14,11 @@ Feature: Launch and record workouts from GameBus
     Given a GameBus task has null configuration and supplies collection settings
     Then setup offers 3 distinct exercises for 2 rounds with 0 seconds of rest
 
-  Scenario: A task definition overrides collection settings and is included in every activity write
+  Scenario: A task workout is reported once at the end with its definition and results
     Given a GameBus task opens a conflicting Allez link with two timed exercises
     When I enter practice in the embed
     Then GameBus has received no workout activity
     When I start the embedded workout
-    Then GameBus receives an incomplete activity with no steps
-    When I complete both timed exercises before GameBus acknowledges the create
-    Then GameBus receives each completed step on the acknowledged activity
-    And the final activity marks the round and workout complete
+    Then GameBus has received no workout activity
+    When I complete both timed exercises
+    Then GameBus receives a single final activity with both steps and the completed round

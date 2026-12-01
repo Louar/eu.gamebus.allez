@@ -36,13 +36,13 @@ The planner, URL links and GameBus use the same defaults: **3 exercise steps, 1 
 
 A random recipe accepts `steps` from 1 to 25 and a positive integer `rounds`. Selections are distinct until the exercise catalog is exhausted. Longer circuits reuse exercises, but never in consecutive positions, including across rounds. Each round repeats the same circuit. Alternatively, set `workout` to an explicit v1 Allez workout, an encoded workout string, or a random recipe. The same compact recipe can be base64url-encoded in a workout link. `rounds` and `rest` can also override an existing circuit without replacing its exercises. `model` accepts `mediapipe` or `movenet`; `sound` is a boolean. Host settings take precedence over the link. The planner passes the selected exercises, not the recipe, into practice.
 
-Selecting **Start workout** in practice sends one `SILENT_ACTIVITY` create. Each completed exercise queues a full replacement for the same activity; rest intervals count toward elapsed time but do not create `workoutStep` properties. Allez emits one-based round and step positions in each `workoutStep`. The `workoutRounds` output counts completed rounds, unlike the `rounds` input, which sets the target. Finishing sends the final active duration and completion flag. Early stops do not claim the workout or unfinished exercise was completed. Only workout metrics leave the iframe, not video or poses.
+Selecting **Start workout** records the start time locally. Only finishing the workout sends a `SILENT_ACTIVITY` create, with the original start time, final active duration, completion flag and completed exercises. Stopping early reports an incomplete workout and omits the unfinished exercise. Rest intervals count toward elapsed time but do not create `workoutStep` properties. Round and step positions are one-based; `workoutRounds` counts completed rounds. Only workout metrics leave the iframe, not video or poses.
 
-Reporting requires GameBus's correlated `ACTIVITY_RESULT` contract. Allez waits for the committed ID before sending updates and stops reporting that run on a rejected or timed-out write rather than creating a duplicate. Standalone workouts do not send activities.
+Allez checks the correlated `ACTIVITY_RESULT` and does not retry a rejected or timed-out create. It never updates an existing activity. Standalone workouts do not send activities.
 
 ## Activity property schemas
 
-Every create and full-replacement update includes one `workoutDefinition` property. Its `obj` is the explicit v1 workout used by the session, including the chosen exercises when the task requested a random workout. It has no `value` wrapper. The same [JSON Schema](workoutDefinition.schema.json) applies to the task input and the activity property.
+The final activity includes one `workoutDefinition` property. Its `obj` is the explicit v1 workout used by the session, including the chosen exercises when the task requested a random workout. It has no `value` wrapper. The same [JSON Schema](workoutDefinition.schema.json) applies to the task input and the activity property.
 
 Each key below is a GameBus property-template slug. Its schema validates the `obj` field, not the surrounding `{ "template", "obj" }` message entry. Only `workoutStep` allows multiple entries. `duration` remains unchanged.
 

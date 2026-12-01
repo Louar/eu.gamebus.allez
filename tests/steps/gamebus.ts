@@ -163,26 +163,7 @@ When('I start the embedded workout', async ({ page }) => {
 	await embed(page).getByRole('button', { name: 'Start workout', exact: true }).click();
 	await expect(embed(page).getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
 });
-Then('GameBus receives an incomplete activity with no steps', async ({ page }) => {
-	await expect.poll(() => writes(page)).toHaveLength(1);
-	const [create] = await writes(page);
-	expect(create).toMatchObject({
-		type: 'SILENT_ACTIVITY',
-		data: { template: 'executeHomeWorkout' }
-	});
-	expect(create.requestId).toMatch(/^.{1,100}$/);
-	expect(create.data).not.toHaveProperty('id');
-	expect(stepsOf(create)).toEqual([]);
-	expect(create.data.properties).toEqual(
-		expect.arrayContaining([
-			{ template: 'isCompleted', obj: { value: false } },
-			{ template: 'workoutRounds', obj: { value: 0 } },
-			{ template: 'workoutQuality', obj: { value: 0 } },
-			{ template: 'duration', obj: { value: 0, unit: 'seconds' } }
-		])
-	);
-});
-When('I complete both timed exercises before GameBus acknowledges the create', async ({ page }) => {
+When('I complete both timed exercises', async ({ page }) => {
 	const frame = page.frames().find((f) => f.parentFrame())!;
 	const advance = (seconds: number) =>
 		frame.evaluate(
@@ -192,10 +173,10 @@ When('I complete both timed exercises before GameBus acknowledges the create', a
 	await advance(3);
 	await advance(2);
 	await expect(embed(page).getByTestId('rest-clock')).toContainText('00:15');
+	expect(await writes(page)).toEqual([]);
 	await advance(15);
 	await advance(3);
 	await expect(embed(page).getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
-	expect(await writes(page)).toHaveLength(1);
 });
 async function acknowledge(page: Page, write: Write) {
 	await page.evaluate(
@@ -213,47 +194,40 @@ async function acknowledge(page: Page, write: Write) {
 		{ write, id: activityId }
 	);
 }
-Then('GameBus receives each completed step on the acknowledged activity', async ({ page }) => {
-	for (const [i, expected] of timed.steps.entries()) {
-		await acknowledge(page, (await writes(page))[i]);
-		await expect.poll(() => writes(page)).toHaveLength(i + 2);
-		const update = (await writes(page))[i + 1];
-		expect(update).toMatchObject({
+Then(
+	'GameBus receives a single final activity with both steps and the completed round',
+	async ({ page }) => {
+		await expect.poll(() => writes(page)).toHaveLength(1);
+		const [final] = await writes(page);
+		expect(final).toMatchObject({
 			type: 'SILENT_ACTIVITY',
-			data: { template: 'executeHomeWorkout', id: activityId }
+			data: { template: 'executeHomeWorkout' }
 		});
-		const steps = stepsOf(update);
-		expect(steps).toHaveLength(i + 1);
-		expect(steps.slice(0, i)).toEqual(stepsOf((await writes(page))[i]));
-		expect(steps[i]).toMatchObject({
-			round: 1,
-			step: i + 1,
-			exercise: expected.exercise,
-			duration: { value: expected.duration, unit: 'seconds' }
+		expect(final.data).not.toHaveProperty('id');
+		expect(final.requestId).toMatch(/^.{1,100}$/);
+		const steps = stepsOf(final);
+		expect(steps).toHaveLength(timed.steps.length);
+		for (const [i, expected] of timed.steps.entries()) {
+			expect(steps[i]).toMatchObject({
+				round: 1,
+				step: i + 1,
+				exercise: expected.exercise,
+				duration: { value: expected.duration, unit: 'seconds' }
+			});
+		}
+		await acknowledge(page, final);
+		expect(await writes(page)).toHaveLength(1);
+		expect(final.data.properties).toContainEqual({
+			template: 'workoutDefinition',
+			obj: { ...timed, rest: 15 }
 		});
+		expect(final.data.properties).toContainEqual({ template: 'isCompleted', obj: { value: true } });
+		expect(final.data.properties).toContainEqual({ template: 'workoutRounds', obj: { value: 1 } });
+		expect(final.data.properties).toContainEqual({
+			template: 'duration',
+			obj: { value: 20, unit: 'seconds' }
+		});
+		// Timed exercises without tracked movement have no quality samples.
+		expect(final.data.properties).toContainEqual({ template: 'workoutQuality', obj: { value: 0 } });
 	}
-});
-Then('the final activity marks the round and workout complete', async ({ page }) => {
-	const stepUpdate = (await writes(page)).at(-1)!;
-	await acknowledge(page, stepUpdate);
-	await expect
-		.poll(async () => (await writes(page)).at(-1)!.data.properties)
-		.toContainEqual({ template: 'isCompleted', obj: { value: true } });
-	const all = await writes(page);
-	for (const write of all) {
-		expect(write.data.properties.filter((p) => p.template === 'workoutDefinition')).toEqual([
-			{ template: 'workoutDefinition', obj: { ...timed, rest: 15 } }
-		]);
-	}
-	const final = all.at(-1)!;
-	expect(final.data.id).toBe(activityId);
-	expect(stepsOf(final)).toEqual(stepsOf(stepUpdate));
-	expect(new Set(all.map((w) => w.requestId)).size).toBe(all.length);
-	expect(final.data.properties).toContainEqual({ template: 'workoutRounds', obj: { value: 1 } });
-	expect(final.data.properties).toContainEqual({
-		template: 'duration',
-		obj: { value: 20, unit: 'seconds' }
-	});
-	// Timed exercises without tracked movement have no quality samples.
-	expect(final.data.properties).toContainEqual({ template: 'workoutQuality', obj: { value: 0 } });
-});
+);

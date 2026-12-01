@@ -17,8 +17,8 @@
 	const report: ActivityListener = (event, snapshot) => {
 		if (event === 'start') {
 			reportingError = '';
-			bridge?.start(snapshot);
-		} else bridge?.update(snapshot, snapshot.isCompleted);
+			bridge?.start();
+		} else if (event === 'finish') bridge?.finish(snapshot);
 	};
 	setEmbed({
 		settings,
