@@ -4,8 +4,9 @@ import type { ActivityListener } from './lifecycle';
 import { decodeWorkout, example, parseWorkout } from './workout';
 
 type Variables = Record<string, unknown>;
+export type HostSettings = { variables: Variables; taskReceived: boolean };
 export const [getEmbed, setEmbed] = createContext<{
-	settings: Readable<Variables>;
+	settings: Readable<HostSettings>;
 	onactivity: ActivityListener | undefined;
 }>();
 

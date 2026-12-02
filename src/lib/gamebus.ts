@@ -50,7 +50,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function connectGameBus(
-	onVariables: (settings: Record<string, unknown>) => void,
+	onVariables: (settings: Record<string, unknown>, source: 'TASK' | 'INPUT_COLLECTIONS') => void,
 	onError?: (message: string) => void
 ) {
 	const parent = window.parent;
@@ -116,7 +116,8 @@ export function connectGameBus(
 							workout: taskWorkout,
 							model: collectionSettings.model,
 							sound: collectionSettings.sound
-						}
+						},
+				message.type
 			);
 			flush();
 			return;

@@ -1,5 +1,11 @@
 Feature: Launch and record workouts from GameBus
 
+  Scenario: Open a personalized workout directly from a GameBus task
+    Given GameBus opens /workouts/ without an encoded circuit
+    Then I cannot start a workout before the task arrives
+    When GameBus prescribes 5 random exercises for 2 rounds with 0 seconds of rest
+    Then I can enable the camera from the prescribed workout preview without visiting the planner
+
   Scenario: An embedded page overrides a link with a random workout
     Given a GameBus page opens a conflicting Allez link with random workout settings
     Then setup offers 3 distinct exercises for 2 rounds with 0 seconds of rest

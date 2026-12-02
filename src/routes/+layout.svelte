@@ -7,11 +7,11 @@
 	import { onMount } from 'svelte';
 	import { writable } from 'svelte/store';
 	import { connectGameBus } from '#lib/gamebus.js';
-	import { setEmbed } from '#lib/embed.js';
+	import { setEmbed, type HostSettings } from '#lib/embed.js';
 	import type { ActivityListener } from '#lib/lifecycle.js';
 
 	let { children }: LayoutProps = $props();
-	const settings = writable<Record<string, unknown>>({});
+	const settings = writable<HostSettings>({ variables: {}, taskReceived: false });
 	let bridge: ReturnType<typeof connectGameBus> | undefined;
 	let reportingError = $state('');
 	const report: ActivityListener = (event, snapshot) => {
@@ -25,7 +25,14 @@
 		onactivity: typeof window !== 'undefined' && window.parent !== window ? report : undefined
 	});
 	onMount(() => {
-		bridge = connectGameBus(settings.set, (error) => (reportingError = error));
+		bridge = connectGameBus(
+			(variables, source) =>
+				settings.update(({ taskReceived }) => ({
+					variables,
+					taskReceived: taskReceived || source === 'TASK'
+				})),
+			(error) => (reportingError = error)
+		);
 		return () => bridge?.destroy();
 	});
 </script>

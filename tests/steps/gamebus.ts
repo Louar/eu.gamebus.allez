@@ -22,16 +22,22 @@ const stepsOf = (write: Write) =>
 	write.data.properties.filter((p) => p.template === 'workoutStep').map((p) => p.obj);
 const generated = new WeakMap<Page, string[]>();
 
-async function launch(page: Page, baseURL: string, mode: 'page' | 'explicit' | 'random' | 'null') {
-	const url = new URL(baseURL);
-	url.searchParams.set(
-		'workout',
-		Buffer.from(JSON.stringify({ v: 1, steps: [{ exercise: 'plank', hold: 99 }] })).toString(
-			'base64url'
-		)
-	);
-	url.searchParams.set('model', 'mediapipe');
-	url.searchParams.set('sound', '1');
+async function launch(
+	page: Page,
+	baseURL: string,
+	mode: 'page' | 'explicit' | 'random' | 'null' | 'bare'
+) {
+	const url = new URL(mode === 'bare' ? 'workouts/' : './', baseURL);
+	if (mode !== 'bare') {
+		url.searchParams.set(
+			'workout',
+			Buffer.from(JSON.stringify({ v: 1, steps: [{ exercise: 'plank', hold: 99 }] })).toString(
+				'base64url'
+			)
+		);
+		url.searchParams.set('model', 'mediapipe');
+		url.searchParams.set('sound', '1');
+	}
 	// Use a real second loopback origin, without bootstrapping a second Allez application.
 	const host = new URL('manifest.webmanifest', baseURL);
 	host.port = String(Number(url.port) + 3);
@@ -52,6 +58,7 @@ async function launch(page: Page, baseURL: string, mode: 'page' | 'explicit' | '
 					if (source !== child.contentWindow || sender !== origin) return;
 					if (data.type === 'IFRAME_READY') {
 						host.ready = true;
+						if (mode === 'bare') return;
 						if (mode !== 'page')
 							child.contentWindow!.postMessage(
 								{
@@ -90,6 +97,79 @@ async function launch(page: Page, baseURL: string, mode: 'page' | 'explicit' | '
 	);
 	await expect.poll(() => page.evaluate(() => (window as Host).ready)).toBe(true);
 }
+
+Given(/^GameBus opens \/workouts\/ without an encoded circuit$/, async ({ page, baseURL }) => {
+	await launch(page, baseURL!, 'bare');
+});
+
+Then('I cannot start a workout before the task arrives', async ({ page, baseURL }) => {
+	const child = page.frames().find((frame) => frame.parentFrame())!;
+	const checkWaiting = async () => {
+		expect(child.url()).toBe(new URL('workouts/', baseURL).href);
+		await expect(child.getByTestId('workout-preview')).toHaveCount(0);
+		await expect(child.getByRole('button', { name: /Enable camera|Start workout/ })).toHaveCount(0);
+	};
+	await checkWaiting();
+	// Wait for delivery and a render before checking that collections alone did not start a circuit.
+	await child.evaluate(() => {
+		window.addEventListener('message', function received(event: MessageEvent<{ type?: string }>) {
+			if (event.source !== parent || event.data?.type !== 'INPUT_COLLECTIONS') return;
+			window.removeEventListener('message', received);
+			requestAnimationFrame(() => {
+				document.documentElement.dataset.collectionsReceived = 'true';
+			});
+		});
+	});
+	await page.evaluate(() => {
+		const frame = document.querySelector('iframe')!;
+		frame.contentWindow!.postMessage(
+			{
+				type: 'INPUT_COLLECTIONS',
+				data: { allez: { settings: { steps: 3, rounds: 1, rest: 15 } } }
+			},
+			new URL(frame.src).origin
+		);
+	});
+	await expect(child.locator('html')).toHaveAttribute('data-collections-received', 'true');
+	await checkWaiting();
+});
+
+When(
+	'GameBus prescribes 5 random exercises for 2 rounds with 0 seconds of rest',
+	async ({ page }) => {
+		await page.evaluate(() => {
+			const frame = document.querySelector('iframe')!;
+			frame.contentWindow!.postMessage(
+				{
+					type: 'TASK',
+					data: {
+						id: 'exercise',
+						type: 'userTriggeredEmbedded',
+						configuration: { workoutDefinition: { steps: 5, rounds: 2, rest: 0 } },
+						activityTemplates: [{ slug: 'executeHomeWorkout', name: 'Workout' }]
+					}
+				},
+				new URL(frame.src).origin
+			);
+		});
+	}
+);
+
+Then(
+	'I can enable the camera from the prescribed workout preview without visiting the planner',
+	async ({ page }) => {
+		const child = page.frames().find((frame) => frame.parentFrame())!;
+		const preview = child.getByTestId('workout-preview');
+		const exercises = preview.getByRole('listitem');
+		await expect(exercises).toHaveCount(5);
+		expect(new Set(await exercises.locator('strong').allTextContents()).size).toBe(5);
+		await expect(preview).toContainText('Rounds: 2');
+		await expect(preview).toContainText('Between exercises: 0 s');
+		await expect(child.getByRole('button', { name: 'Edit circuit' })).toHaveCount(0);
+		await child.getByRole('button', { name: 'Enable camera to start', exact: true }).click();
+		await expect(child.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
+	}
+);
 
 Given(
 	'a GameBus page opens a conflicting Allez link with random workout settings',

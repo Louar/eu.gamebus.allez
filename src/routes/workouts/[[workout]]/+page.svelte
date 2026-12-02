@@ -52,24 +52,30 @@
 		invalid = false;
 		entered = false;
 		workout = null;
-		if (!encoded) {
+		if (!encoded && !embedded) {
 			const generated = encodeWorkout(randomWorkout());
 			void goto(resolve(`workouts/${generated}/${page.url.search}`), { replace: true });
 			return;
 		}
 		const fromPlanner = type === 'goto' && from?.route.id === '/';
+		let fallback = encoded ?? page.url.searchParams.get('workout');
 		const configure = (host: Record<string, unknown>) => {
 			if (entered) return;
-			const launch = launchSettings(page.url.searchParams, encoded, host);
+			if (fallback === null && host.workout == null) fallback = encodeWorkout(randomWorkout());
+			const launch = launchSettings(page.url.searchParams, fallback, host);
 			invalid = launch.error;
 			workout = invalid ? null : launch.workout;
 			({ model, sound } = launch.planner);
 		};
 		// Planner navigation already carries its compiled (and possibly edited) circuit.
-		if (fromPlanner) {
+		if (encoded && fromPlanner) {
 			configure({});
 			entered = !$updateLocked && !invalid;
-		} else unsubscribe = embed.settings.subscribe(configure);
+		} else {
+			unsubscribe = embed.settings.subscribe(({ variables, taskReceived }) => {
+				if (encoded || taskReceived) configure(variables);
+			});
+		}
 	});
 </script>
 
@@ -177,5 +183,11 @@
 				</Card.Footer>
 			</Card.Root>
 		</section>
+	{:else if embedded && !page.params.workout}
+		<p role="status" class="grid min-h-svh place-items-center p-4">
+			{getLocale() === 'nl'
+				? 'Wachten op je GameBus-workout…'
+				: 'Waiting for your GameBus workout…'}
+		</p>
 	{/if}
 </main>

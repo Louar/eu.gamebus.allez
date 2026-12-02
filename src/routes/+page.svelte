@@ -18,8 +18,8 @@
 		locale = getLocale();
 		document.documentElement.lang = locale;
 		const params = new URL(location.href).searchParams;
-		return settings.subscribe((host) => {
-			const launch = launchSettings(params, params.get('workout'), host);
+		return settings.subscribe(({ variables }) => {
+			const launch = launchSettings(params, params.get('workout'), variables);
 			workout = launch.workout;
 			({ model, sound } = launch.planner);
 			error = launch.error;

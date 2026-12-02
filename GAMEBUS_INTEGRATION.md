@@ -4,6 +4,8 @@ Use the Allez root URL as an external page or embedded task. Allow the Allez ori
 
 ## Configure a task
 
+Use `/workouts/` as the embedded task URL to open the workout preview without visiting the planner. Allez waits for `TASK` before offering camera access; `INPUT_COLLECTIONS` alone does not unlock this route. A null or missing workout definition uses the fallback settings below. An invalid definition shows an error rather than starting a default workout. Keep using the root URL for embedded pages that send only collections. Outside an iframe, `/workouts/` still opens a random circuit immediately, and encoded workout links do not require a task.
+
 After `IFRAME_READY`, an embedded task can supply the circuit directly in `TASK.data.configuration.workoutDefinition`. No input collection is required. For example, this task selects three distinct exercises once and repeats that circuit twice:
 
 ```json
