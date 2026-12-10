@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -27,6 +28,10 @@
 	let devices = $state<MediaDeviceInfo[]>([]);
 	let error = $state(false);
 	let requesting = $state(false);
+	const narrow = new MediaQuery('(max-width: 480px)');
+	const submenuPosition = $derived(
+		narrow.current ? ({ side: 'bottom', align: 'end', alignOffset: 0, sideOffset: 4 } as const) : {}
+	);
 
 	async function refresh() {
 		try {
@@ -77,7 +82,7 @@
 			</Button>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="min-w-fit">
+	<DropdownMenu.Content align="end" collisionPadding={8} class="w-48 max-w-[calc(100vw-1rem)]">
 		<DropdownMenu.Group>
 			<DropdownMenu.CheckboxItem bind:checked={sound}>
 				{#if sound}<Volume2 />{:else}<VolumeX />{/if}{m.setup_sound()}
@@ -87,7 +92,11 @@
 		<DropdownMenu.Group>
 			<DropdownMenu.Sub>
 				<DropdownMenu.SubTrigger><Camera />{m.camera_select()}</DropdownMenu.SubTrigger>
-				<DropdownMenu.SubContent class="max-w-[calc(100vw-2rem)]">
+				<DropdownMenu.SubContent
+					{...submenuPosition}
+					collisionPadding={8}
+					class="w-64 max-w-[calc(100vw-1rem)]"
+				>
 					<DropdownMenu.RadioGroup bind:value={cameraId} aria-label={m.camera_select()}>
 						<DropdownMenu.RadioItem closeOnSelect value="">
 							{m.camera_default()}
@@ -114,7 +123,11 @@
 			</DropdownMenu.Sub>
 			<DropdownMenu.Sub>
 				<DropdownMenu.SubTrigger><BrainCircuit />{m.setup_model()}</DropdownMenu.SubTrigger>
-				<DropdownMenu.SubContent>
+				<DropdownMenu.SubContent
+					{...submenuPosition}
+					collisionPadding={8}
+					class="w-64 max-w-[calc(100vw-1rem)]"
+				>
 					<DropdownMenu.RadioGroup
 						value={model}
 						onValueChange={(value: string) => {

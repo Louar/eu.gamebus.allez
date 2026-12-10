@@ -937,9 +937,6 @@
 	}
 	.practice-picker :global(.exercise-picker > span) {
 		min-width: 0;
-		overflow: visible;
-		white-space: normal;
-		overflow-wrap: anywhere;
 		text-align: start;
 	}
 	.practice-picker :global(svg) {
@@ -1039,6 +1036,9 @@
 		.hud h1 {
 			font-size: clamp(1.7rem, 6vw, 2.6rem);
 			margin: 0.3rem 0 0;
+		}
+		.practice-picker :global(.exercise-picker > span) {
+			font-size: 0.875em;
 		}
 		.hud small {
 			font-size: 0.7rem;
