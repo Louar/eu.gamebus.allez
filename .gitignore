@@ -13,8 +13,6 @@ node_modules
 /static/models/movenet/
 /static/models/catalog.json
 /static/manifest.webmanifest
-/static/icons/icon-192.png
-/static/icons/icon-512.png
 /.features-gen
 
 # OS
