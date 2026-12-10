@@ -85,6 +85,12 @@
 	let elapsed = $state('00:00'),
 		interval = $state(''),
 		intervalCount = $state('');
+	const counterText = $derived.by(() => {
+		if (stage === 'practice') return String(staticExercise(practice) ? Math.floor(hold) : value);
+		if (stage === 'countdown') return String(Math.ceil(countdown));
+		if (stage === 'rest') return readout;
+		return interval || readout;
+	});
 	let pauseMenu = $state(false);
 	let embedded = $state(false);
 	let currentRound = $state(1),
@@ -644,7 +650,7 @@
 						</p>{/if}
 				</header>
 				<div class="pane telemetry" data-testid="exercise-progress">
-					<div class="flex flex-col gap-1">
+					<div class="counter-column flex flex-col gap-1">
 						<small>
 							{stage === 'countdown'
 								? m.ready()
@@ -656,25 +662,29 @@
 											? m.setup_hold()
 											: m.setup_reps()}
 						</small>
-						{#key beat}<div class="digits" data-testid="counter" class:pulse={beat > 0}>
-								{#if stage === 'practice'}{staticExercise(practice)
-										? Math.floor(hold)
-										: value}{:else if stage === 'countdown'}{Math.ceil(
-										countdown
-									)}{:else if stage === 'rest'}<span data-testid="rest-clock">
-										{readout}
-									</span>{:else}{interval || readout}{/if}
+						{#key beat}<div
+								class="digits"
+								data-testid="counter"
+								class:pulse={beat > 0}
+								style:--counter-length={Math.max(1, counterText.length)}
+							>
+								{#if stage === 'rest'}<span data-testid="rest-clock">
+										{counterText}
+									</span>{:else}{counterText}{/if}
 							</div>{/key}
 						{#if stage === 'exercise' && interval}<strong>{intervalCount}</strong>{/if}
 					</div>
 					{#if stage === 'exercise' || stage === 'practice'}
 						{@const excellent = quality !== null && quality > 80}
 						<div
-							class="dark flex shrink-0 flex-col items-center gap-1 self-stretch"
+							class="quality-meter dark flex shrink-0 flex-col items-center gap-1 self-stretch"
 							data-testid="quality-score"
 							title={m.form_quality()}
 						>
-							<div class="[container-type:size] relative w-1.5 flex-1" aria-hidden="true">
+							<div
+								class="quality-bar [container-type:size] relative w-1.5 flex-1"
+								aria-hidden="true"
+							>
 								<Progress
 									value={quality ?? 0}
 									class="absolute top-1/2 left-1/2 w-[100cqh] -translate-x-1/2 -translate-y-1/2 -rotate-90 [&>[data-slot=progress-indicator]]:rounded-full"
@@ -837,7 +847,7 @@
 		gap: 0.6rem;
 	}
 	.telemetry .digits {
-		font-size: clamp(3.5rem, 6.5vw, 7rem);
+		font-size: var(--counter-size, clamp(3.5rem, 6.5vw, 7rem));
 		white-space: nowrap;
 	}
 	.telemetry strong {
@@ -1044,8 +1054,28 @@
 			font-size: 0.7rem;
 			letter-spacing: 0.05em;
 		}
+		.telemetry {
+			gap: 0.4rem;
+		}
+		.counter-column {
+			flex: 1;
+			min-width: 0;
+			container-type: inline-size;
+		}
 		.telemetry .digits {
-			font-size: clamp(2rem, 7.8vw, 3.5rem);
+			/* Allow roughly 0.625em per glyph in the space beside the score. */
+			font-size: min(
+				var(--counter-size, clamp(2rem, 7.8vw, 3.5rem)),
+				160cqi / var(--counter-length)
+			);
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+		.quality-meter {
+			align-self: center;
+		}
+		.quality-bar {
+			display: none;
 		}
 		.toolbar {
 			gap: 0;
@@ -1063,9 +1093,6 @@
 		.exercise-deck {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
-		.telemetry {
-			flex-wrap: wrap;
-		}
 	}
 	@media (max-height: 480px) and (orientation: landscape) {
 		.hud {
@@ -1082,8 +1109,8 @@
 			font-size: 1.5rem;
 			margin: 0.25rem 0;
 		}
-		.telemetry .digits {
-			font-size: 2.75rem;
+		.telemetry {
+			--counter-size: 2.75rem;
 		}
 	}
 </style>
