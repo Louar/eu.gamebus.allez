@@ -13,6 +13,29 @@ function reps(id, frames) {
 	return replay(id, frames).filter((u) => u.rep).length;
 }
 
+test('prescriptions reject unrelated demo cycles across the catalog', () => {
+	// These are component movements, not reliable negatives: a full burpee
+	// includes a push-up, for example. Side-view 2D squat and lunge knees
+	// also look alike. Do not treat an overlap as evidence of correct form.
+	const overlap = {
+		'push-up': ['burpee'],
+		squat: ['burpee', 'forward-lunge', 'reverse-lunge', 'squat-jump'],
+		'squat-hold': ['squat', 'burpee', 'forward-lunge', 'reverse-lunge', 'squat-jump'],
+		'squat-jump': ['burpee']
+	};
+	for (const prescribed of exercises) {
+		for (const performed of exercises) {
+			if (performed === prescribed || overlap[prescribed]?.includes(performed)) continue;
+			const cycle = demoFrames(performed);
+			const updates = replay(prescribed, [...cycle, ...cycle]);
+			assert.ok(
+				updates.every((u) => !u.rep && u.held === 0),
+				`${performed} as ${prescribed}`
+			);
+		}
+	}
+});
+
 function shallowerSquat(id) {
 	const f = demoFrames(id).find((p) => p.points.left_hip.y === 113);
 	for (const side of ['left', 'right'])

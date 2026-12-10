@@ -1,5 +1,6 @@
 import {
 	alternating,
+	burpeeFlight,
 	compoundCycles,
 	compoundIds,
 	compoundPosture,
@@ -144,14 +145,30 @@ function classify(
 		const both = (predicate: (arm: Keypoint, shoulder: Keypoint) => boolean) =>
 			sides.every((v) => predicate(p[`${v}_wrist`], p[`${v}_shoulder`]));
 		if (!upright || knee < 135) return 'waiting';
+		// Overhead arms contradict a front reach, even if the feet are already closing.
+		if (id === 'front-jack' && both((arm, sh) => arm.y < sh.y - 0.46 * scale)) return 'open';
 		if (feet < Math.max(0.52, breadth * 1.15) && both((arm, sh) => arm.y > sh.y + 0.62 * scale))
 			return 'closed';
 		if (feet > Math.max(0.55, breadth * 1.35)) {
 			if (id === 'jumping-jack' && both((arm, sh) => arm.y < sh.y - 0.46 * scale)) return 'open';
 			if (id === 'front-jack' && both((arm, sh) => Math.abs(arm.y - sh.y) < 0.3 * scale)) {
+				// A straight arm projects with its elbow near the shoulder-wrist midpoint,
+				// including a head-on reach where a projected elbow angle is undefined.
+				if (
+					sides.some((v) => {
+						const sh = p[`${v}_shoulder`];
+						const el = p[`${v}_elbow`];
+						const wr = p[`${v}_wrist`];
+						return Math.hypot(el.x - (sh.x + wr.x) / 2, el.y - (sh.y + wr.y) / 2) > 0.25 * scale;
+					})
+				)
+					return 'waiting';
 				const dx = sides.map((v) => (p[`${v}_wrist`].x - p[`${v}_shoulder`].x) / scale);
 				// Oblique reaches project to the same side; head-on reaches foreshorten both arms.
-				if (dx[0] * dx[1] > 0 && dx.every((v) => Math.abs(v) > 0.2)) return 'forward';
+				const shorter = Math.min(...dx.map(Math.abs));
+				const longer = Math.max(...dx.map(Math.abs));
+				if (dx[0] * dx[1] > 0 && (shorter > 0.2 || (shorter > 0.1 && shorter > 0.3 * longer)))
+					return 'forward';
 				if (
 					breadth > 0.35 &&
 					dx.every((v) => Math.abs(v) < 0.35) &&
@@ -175,7 +192,7 @@ function classify(
 	if (id === 'burpee') {
 		if (stand && ground !== undefined && ground - a.y > 0.18 * scale) return 'jump';
 		if (stand) return 'standing';
-		if (squat) return 'tuck';
+		if (squat || (knee < 115 && a.y > h.y && dist(w, a) < 1.15 * scale)) return 'tuck';
 	}
 	const threshold = id === 'plank' ? 145 : 135;
 	if (floor && knee > threshold && angle(s, h, a) > threshold) {
@@ -191,6 +208,8 @@ function classify(
 		if (w.y > s.y + 0.14 * scale && Math.abs(w.y - a.y) < 0.85 * scale) {
 			if (elbow > 149) return 'support';
 			if (elbow < 123 && w.y > e.y + 0.19 * scale) return 'lowered';
+			// Chest-to-floor burpees can fold the forearm nearly level with the mat.
+			if (id === 'burpee' && elbow < 100 && w.y > e.y && w.y - s.y < 0.3 * scale) return 'lowered';
 		}
 	}
 	return 'waiting';
@@ -198,13 +217,7 @@ function classify(
 
 // Projected range-of-motion heuristics, not a clinical assessment. Saturate at the
 // target so deeper bends and higher jumps are not rewarded without limit.
-function phaseQuality(
-	id: ExerciseId,
-	phase: Phase,
-	f: PoseFrame,
-	side: (typeof sides)[number],
-	ground?: number
-) {
+function phaseQuality(id: ExerciseId, phase: Phase, f: PoseFrame, side: (typeof sides)[number]) {
 	const p = f.points;
 	const [s, e, w, h, k, a] = joints.map((j) => p[`${side}_${j}`]);
 	const scale = dist(s, h);
@@ -222,15 +235,19 @@ function phaseQuality(
 			return ramp(angle(s, e, w), 149, 175);
 		case 'plank':
 			return Math.min(ramp(angle(s, h, a), 145, 175), ramp(angle(h, k, a), 145, 175));
-		case 'jump':
-			return ramp(((ground ?? a.y) - a.y) / scale, 0.18, 0.35);
 		case 'lying':
 			return ramp(Math.abs(h.y - s.y) / scale, 0.63, 0.1);
 		case 'seated':
 			return ramp((h.y - s.y) / scale, 0.72, 0.95);
 		case 'open':
-		case 'forward':
 			return ramp(Math.abs(p.left_ankle.x - p.right_ankle.x) / scale, 0.55, 2);
+		case 'forward': {
+			const spread = ramp(Math.abs(p.left_ankle.x - p.right_ankle.x) / scale, 0.55, 2);
+			const heightError = Math.max(
+				...sides.map((v) => Math.abs(p[`${v}_wrist`].y - p[`${v}_shoulder`].y) / scale)
+			);
+			return (spread + ramp(heightError, 0.3, 0.05)) / 2;
+		}
 		default:
 			return 0;
 	}
@@ -244,10 +261,11 @@ export class Tracker implements ExerciseTracker {
 	private candidate: Phase = 'waiting';
 	private samples = 0;
 	private continuous = 0;
-	private ground?: number;
 	private anchor?: PoseFrame;
+	private initialCrouch?: PoseFrame;
 	private firstSide?: 'left' | 'right';
 	private lastTuck = -Infinity;
+	private pogoTakeoff = -Infinity;
 	private phasePeaks: number[] = [];
 	private qualitySum = 0;
 	private qualityWeight = 0;
@@ -270,10 +288,11 @@ export class Tracker implements ExerciseTracker {
 		this.candidate = 'waiting';
 		this.samples = 0;
 		this.continuous = 0;
-		this.ground = undefined;
 		this.anchor = undefined;
+		this.initialCrouch = undefined;
 		this.firstSide = undefined;
 		this.lastTuck = -Infinity;
+		this.pogoTakeoff = -Infinity;
 	}
 	update(f: PoseFrame): TrackingUpdate {
 		let dt = f.timestamp - this.last;
@@ -292,9 +311,11 @@ export class Tracker implements ExerciseTracker {
 		const side = trackedSide(this.id, f);
 		const observation =
 			side && isCompound(this.id)
-				? compoundPosture(this.id, f, side, this.anchor, this.index === 3)
-				: undefined;
-		const phase = observation?.phase ?? classify(this.id, f, this.ground, side);
+				? compoundPosture(this.id, f, side, this.anchor ?? this.initialCrouch, this.index === 3)
+				: side && this.id === 'burpee' && this.anchor
+					? burpeeFlight(f, side, this.anchor, this.index === cycles.burpee.length - 1)
+					: undefined;
+		const phase = observation?.phase ?? classify(this.id, f, undefined, side);
 		if (!side || phase === 'lost') {
 			this.breakContinuity();
 			this.last = f.timestamp;
@@ -304,11 +325,12 @@ export class Tracker implements ExerciseTracker {
 		this.provider = f.provider;
 		this.samples = this.candidate === phase ? this.samples + 1 : 1;
 		this.candidate = phase;
-		const quality = () =>
-			observation?.quality ?? phaseQuality(this.id, phase, f, side, this.ground);
+		const quality = () => observation?.quality ?? phaseQuality(this.id, phase, f, side);
 		let sequence: readonly string[] = cycles[this.id];
 		if (
 			observation?.invalidate ||
+			(this.id === 'front-jack' && phase === 'open') ||
+			(this.id === 'pogo-jump' && this.index === 2 && f.timestamp - this.pogoTakeoff > 0.6) ||
 			(this.id === 'squat-jump' &&
 				this.index === 2 &&
 				f.timestamp - this.lastTuck > 0.8 &&
@@ -318,7 +340,19 @@ export class Tracker implements ExerciseTracker {
 			this.phasePeaks = [];
 			if (this.id.endsWith('lunge')) this.anchor = undefined;
 		}
-		if (this.id === 'squat-jump' && phase === 'lowered') this.lastTuck = f.timestamp;
+		if (this.id === 'squat-jump') {
+			if (phase === 'lowered') {
+				this.lastTuck = f.timestamp;
+				if (this.index === 0) {
+					// Confirm the second crouch against the first frame's floor, not itself.
+					if (this.initialCrouch && this.samples >= 2) {
+						this.anchor = this.initialCrouch;
+						this.initialCrouch = undefined;
+						this.index = 1;
+					} else this.initialCrouch = f;
+				}
+			} else this.initialCrouch = undefined;
+		}
 		if (alternating(this.id)) {
 			if (this.index === 1 && this.samples >= 2 && (phase === 'left' || phase === 'right'))
 				this.firstSide = phase;
@@ -336,10 +370,12 @@ export class Tracker implements ExerciseTracker {
 			held = 0;
 		// A cyclist or heel tapper can flow directly from the second side back to
 		// the lead side; this ends one pair and also starts the next.
+		const crouchLanding = this.id === 'squat-jump' && this.index === 3 && phase === 'lowered';
 		const crossing =
-			(this.id === 'bicycle-crunch' || this.id === 'heel-tap') &&
-			this.index === sequence.length - 1 &&
-			phase === this.firstSide;
+			crouchLanding ||
+			((this.id === 'bicycle-crunch' || this.id === 'heel-tap') &&
+				this.index === sequence.length - 1 &&
+				phase === this.firstSide);
 		if (sequence.length === 1) {
 			// One ambiguous posture freezes the streak; both adjacent intervals
 			// are excluded. A second mismatch or any missing observation breaks it.
@@ -351,15 +387,22 @@ export class Tracker implements ExerciseTracker {
 			}
 			if (phase !== sequence[0] && this.samples >= 2) this.continuous = 0;
 		} else if (
-			(this.samples >= 2 || (observation && (phase === 'hop' || phase === 'jump'))) &&
+			(this.samples >= 2 ||
+				// A fast burpee can pass through arm extension or grounded landing in one sample.
+				(this.id === 'burpee' &&
+					(phase === 'support' ||
+						(phase === 'standing' && observation && this.index === sequence.length - 1))) ||
+				(this.id === 'front-jack' && phase === 'forward') ||
+				(observation && (phase === 'hop' || phase === 'jump')) ||
+				(this.id === 'pogo-jump' && this.index === 2 && phase === 'standing')) &&
 			(phase === sequence[this.index] || crossing)
 		) {
 			this.phasePeaks[this.index] = quality();
+			if (phase === 'hop') this.pogoTakeoff = f.timestamp;
 			if (observation && phase === 'standing' && (this.index === 0 || this.id.endsWith('lunge')))
 				this.anchor = f;
 			if (phase === 'tuck') this.lastTuck = f.timestamp;
-			if (this.id === 'burpee' && this.index === 0)
-				this.ground = Math.max(f.points.left_ankle?.y ?? 0, f.points.right_ankle?.y ?? 0);
+			if (this.id === 'burpee' && this.index === 0) this.anchor = f;
 			if (++this.index === sequence.length) {
 				rep = true;
 				// Depth and jump width come from the active phase, not the return to rest.
@@ -387,12 +430,13 @@ export class Tracker implements ExerciseTracker {
 			!alternating(this.id)
 		) {
 			this.index = 1;
-			this.phasePeaks = [phaseQuality(this.id, phase, f, side, this.ground)];
+			this.phasePeaks = [phaseQuality(this.id, phase, f, side)];
 		}
 		return {
 			phase,
 			status:
-				phase === 'waiting' || (sequence.length > 1 && this.index <= 1 && !rep) || this.samples < 2
+				phase === 'waiting' ||
+				(!rep && ((sequence.length > 1 && this.index <= 1) || this.samples < 2))
 					? 'waiting'
 					: 'tracking',
 			rep,

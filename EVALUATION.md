@@ -2,7 +2,21 @@
 
 **All 16 movements have synthetic landmark replay coverage. The tracker is not validated as an accurate general-purpose rep counter.** On short held-out video sets, both current detectors counted one squat correctly and timed one plank correctly, but neither counted the two push-ups or the three jumping-jacks. The historical frame results and the live-model clip results below measure different things.
 
-## Current providers: continuous video
+## Reported misses: filmed examples
+
+We visually counted complete movements, then compared the original tracker (`688ce91`) and the revised rules on the same production-model landmarks. Each cell is **reps before / after**, not an accuracy estimate. These are development examples, not held-out athletes.
+
+| Source window                                                                                                                                      | Visible reps | MediaPipe Full | MoveNet Thunder (WebGL) |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | -----------: | -------------: | ----------------------: |
+| [StrengthLog squat jump](https://www.strengthlog.com/wp-content/uploads/2025/09/jump-squat.gif), one 2.6 s pass                                    |            2 |          0 / 2 |                   0 / 2 |
+| [Physitrack rope-assisted low pogo](https://media.physitrack.com/exercises/195c936f-b5e9-4efd-a67f-d6f2485b1b20/en/video_720p.mp4), 38.0 to 41.0 s |            5 |          4 / 5 |                   2 / 2 |
+| [CrossFit burpee](https://upload.wikimedia.org/wikipedia/commons/3/34/CrossFit_Burpee.webm), full 13.656 s                                         |            3 |          0 / 2 |                   0 / 0 |
+
+The squat-jump example starts crouched and lands directly into the next squat; insisting on a standing calibration missed both. Both pogo providers retained tracking for all 30 frames, so MoveNet's misses cannot be explained by lost tracking alone. For burpees, brief floor support and a chest-to-floor push-up mattered. MediaPipe lost 1/136 frames; MoveNet lost 77/136. We did not bridge tracking loss to manufacture reps. No independent clip matching the prescribed front-jack (feet apart, both arms straight forward) was verified; its evidence is landmark replay only.
+
+To reproduce, encode the linked window with FFmpeg using `-vf 'fps=10,scale=640:-2' -an -c:v libvpx-vp9 -pix_fmt yuv420p` (width **360** and `-ignore_loop 1` for the filmed squat GIF), then `node scripts/check-providers.mjs /tmp/clip.webm EXERCISE_ID`. No source media is bundled with the app.
+
+## Earlier evaluation: continuous video
 
 The tracker was frozen before scoring. We extracted 640-pixel-wide, 10 fps clips from the archive's original source URLs without bundling or uploading video. We visually reviewed all 30 sampled images per clip, separately from model output. A rep requires the starting pose, excursion and return _within the window_; a partly observed rep is not rounded up. Hold ground truth covers the 2.9 s between the first and last observations, not the file's 3.0 s duration. These are small manually reviewed examples, not an independently adjudicated multi-rater benchmark.
 
@@ -53,18 +67,48 @@ The archived detector revisions are not recorded in the CSV. Historical BlazePos
 
 The production tracker uses common 2D joints in source pixels. Joint angles and torso-length ratios reduce sensitivity to size; image vertical distinguishes upright from floor work. Jacks, alternating floor exercises, lunges and jumps require bilateral landmarks. Lunges and jumps also use foot positions relative to an observed standing baseline, so they require a stationary camera. A score below 0.25 fails the joint-confidence gate. This common cutoff is not a calibrated probability and reports very different loss rates across models. No optional depth or detector-specific joints are required.
 
-The movement definitions drive both the state machine and demo sequence. Most phases require two agreeing observations; for short pogo and squat jumps, a single airborne observation between confirmed ground phases can suffice. Ankle elevation is a 2D proxy, not proof of takeoff. Burpees additionally require lowered and re-extended floor support, tuck and a landing. Front-jacks require an oblique view with both wrists projecting in the same direction at shoulder height; this is not validated for a straight-on camera.
+The movement definitions drive both the state machine and demo sequence. Most phases require two agreeing observations. Pogo, squat jump and burpee can use a single airborne observation. A rapid pogo can return to ground for just one sample. These are 2D proxies, not proof of takeoff; for pogo and squat jumps a visible planted toe can veto ankle rise, but MoveNet has no toe landmark. Burpees still require lowered and re-extended floor support, a tuck and a landing. A front-jack can use a single shoulder-height reach between confirmed closed stances; an observed overhead sweep invalidates it. Both head-on (foreshortened arms) and oblique projections have replay coverage.
 
 Static holds accrue only between two matching observations. One ambiguous posture freezes the streak, excludes both adjacent intervals and does not add time; a second mismatch breaks it. Any missing/unreliable pose, provider change, explicit reset, or gap above 0.35 s invalidates continuity. The tracker has no workout clock and cannot credit a pause by itself.
 
 ```sh
-node --test scripts/motion.test.mjs
+npm run test:unit
 node scripts/evaluate-motion.mjs --dev
 node scripts/evaluate-motion.mjs
 ```
 
 At 20 Hz the dynamic demos each produced 3/3 reps and the two hold demos each produced 1.45/1.45 s. Regression checks include mirrored cycles, opposite-direction lunges, same-side vs. opposite-side extensions, squats without takeoff, partial cycles, hold jitter and tracking loss. Synthetic fixtures check these definitions; they are not independent evidence of real-world exercise recognition.
 
+## Catalog audit
+
+The workout and practice counters consume the same tracker. Rep count, hold time and form quality are distinct: a partial cycle earns no rep or quality; completed reps contribute equally to mean quality, while verified hold intervals contribute in proportion to their duration. Quality measures projected joint positions, not independently labeled form. We did not retrain either pose model.
+
+| Prescription                       | What is scored; main limitation                                                                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Squat, squat hold                  | Knee bend and return, or observed time at depth. A lunge can resemble a squat from the side.                                                     |
+| Plank, push-up                     | Forearm alignment for the hold; extended/bent/extended arms for the rep. Oblique push-ups remain a known miss in the historical clip.            |
+| Jumping-jack, front-jack           | Wide feet plus overhead or forward arms, respectively, and return. A front-jack's quality uses both foot spread and shoulder-height reach.       |
+| Pogo jump, squat jump              | Bilateral foot rise and return, with a shallow bounce versus a loaded squat. A stationary camera and visible feet matter more than arm position. |
+| Burpee                             | A complete push-up, tuck, jump and landing. A squat thrust without the push-up is intentionally not a rep.                                       |
+| Forward lunge, reverse lunge       | Step direction relative to the starting footprint and return; a straight-on view can hide the step.                                              |
+| Bicycle crunch, heel tap, dead bug | One left/right pair, not one rep per side. Loss of the far-side joints interrupts the pair.                                                      |
+| Glute bridge, sit-up               | Hip lift and return, or torso rise and return; side views expose the change most clearly.                                                        |
+
+The unit suite also replays each exercise against the other prescriptions. Some are not valid negatives: a full burpee includes a push-up and a squat jump, and a squat hold can legitimately accrue brief intervals during the bottom of other movements. We exclude those overlaps rather than presenting a misleading recognition rate.
+
+### Independent illustrated examples
+
+We visually reviewed the [glute bridge](https://fitnessprogramer.com/wp-content/uploads/2021/02/Glute-Bridge-.gif) and [dead bug](https://fitnessprogramer.com/wp-content/uploads/2021/05/Dead-Bug.gif) animations. Each was decoded once with FFmpeg (`-ignore_loop 1 -vf 'scale=640:-2,fps=10' -an -c:v libvpx-vp9`), then looped with `-stream_loop 1` for another 0.5 s of the starting pose to include the final return. These are crossfaded drawings, **not people on a webcam**. The production browser harness on Chromium 159/macOS arm64 reported:
+
+| Example         | Visually depicted             | MediaPipe Full     | MoveNet Thunder WebGL |
+| --------------- | ----------------------------- | ------------------ | --------------------- |
+| Bridge, 3.4 s   | 1 lift and return             | 1 rep, 0/34 lost   | 1 rep, 0/34 lost      |
+| Dead bug, 5.4 s | 1 alternating pair and return | 0 reps, 43/54 lost | 0 reps, 54/54 lost    |
+
+On a separate [BurnFit squat-jump illustration](https://burnfit.io/en/wp-content/uploads/sites/3/2026/01/JUMP_SQT.gif) not used to adjust the rule, both providers counted its one complete jump (49 frames, width 360). An [illustrated burpee variant](https://burnfit.io/en/wp-content/uploads/sites/3/2026/01/BURPEE.gif) went from high plank to tuck without a push-up: both providers correctly counted zero strict burpees. This is a negative example, not evidence that complete burpees count.
+
+In the dead-bug example the providers returned poses, but the bilateral joints rarely passed the confidence gate. Loosening that gate on a drawing is not evidence that an occluded limb moved correctly.
+
 ## Limits on use
 
-Only push-up, squat, jumping-jack and plank have the small paired video windows above. None of the other exercises has independently labeled real-video evaluation on either provider. No generalization claim for new people, camera heights, lighting, movement speeds or mobility variations; no reliable view-invariant proof of form or ground contact. Real rest/confusable examples for other prescriptions remain unmeasured. No representative Android or iOS Safari testing here. Chromium seeking and software inference at prerecorded timestamps are not live camera FPS or phone latency benchmarks. Optional YOLO and RTMO are not validated by this tracker evaluation.
+Only push-up, squat, jumping-jack, plank, squat jump, pogo and burpee have filmed windows in this report. No generalization claim for new people, camera heights, lighting, movement speeds or mobility variations; no reliable view-invariant proof of form or ground contact. Real rest/confusable examples for other prescriptions remain unmeasured. No representative Android or iOS Safari testing here. Chromium seeking and software inference at prerecorded timestamps are not live camera FPS or phone latency benchmarks. Optional YOLO and RTMO are not validated by this tracker evaluation.

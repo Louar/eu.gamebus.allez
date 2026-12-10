@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { demoFrames, Tracker } from '../src/lib/motion.ts';
+
+function replay(frames, airborneSamples = 2) {
+	const tracker = new Tracker('burpee');
+	let tick = 0,
+		reps = 0;
+	for (const [i, frame] of frames.entries()) {
+		for (let n = 0; n < (i === 5 ? airborneSamples : 2); n++)
+			if (tracker.update({ ...frame, timestamp: tick++ / 20 }).rep) reps++;
+	}
+	return [reps, tracker.roundQuality];
+}
+
+test('one frame of bilateral takeoff suffices, but a landing is still required', () => {
+	const frames = demoFrames('burpee');
+	assert.deepEqual(replay(frames.slice(0, -1), 1), [0, null]);
+	assert.equal(replay(frames, 1)[0], 1);
+	for (const p of Object.values(frames.at(-1).points)) p.y -= 6;
+	assert.deepEqual(replay(frames), [0, null], 'descending is not a landing');
+});
+
+test('takeoff requires both visible feet and the body to rise', () => {
+	for (const stationary of [['right_ankle'], ['left_hip', 'right_hip']]) {
+		const frames = demoFrames('burpee');
+		for (const name of stationary) frames[5].points[name].y = frames[0].points[name].y;
+		assert.deepEqual(replay(frames), [0, null]);
+	}
+});
+
+test('jump quality uses the lower lift of the two visible feet', () => {
+	const frames = demoFrames('burpee');
+	const [, full] = replay(frames);
+	frames[5].points.right_ankle.y += 6;
+	const [reps, smaller] = replay(frames);
+	assert.equal(reps, 1);
+	assert.ok(smaller > 0 && smaller < full);
+});
+
+test('occluded far ankle cannot bias the side-view takeoff reference', () => {
+	const frames = demoFrames('burpee');
+	for (const f of frames) f.points.right_ankle = { x: 0, y: 190, score: 0.1 };
+	const [reps, quality] = replay(frames);
+	assert.equal(reps, 1);
+	assert.ok(quality > 0 && quality <= 100);
+});
+
+test('a folded tuck with feet near the hands need not have an upright torso', () => {
+	const frames = demoFrames('burpee');
+	for (const side of ['left', 'right']) {
+		const p = frames[4].points;
+		p[`${side}_shoulder`].y = p[`${side}_hip`].y - 5;
+		p[`${side}_wrist`] = { ...p[`${side}_ankle`], x: p[`${side}_ankle`].x + 12 };
+	}
+	assert.equal(replay(frames)[0], 1);
+});
+
+test('a fast chest-to-floor burpee still needs both arm extensions and sustained depth', () => {
+	const [stand, entry, low, exit, tuck, jump, land] = demoFrames('burpee');
+	for (const side of ['left', 'right']) {
+		const p = low.points;
+		const floor = p[`${side}_wrist`].y;
+		p[`${side}_shoulder`].y = floor - 10;
+		p[`${side}_hip`].y = floor - 9;
+		p[`${side}_knee`].y = floor - 4;
+		p[`${side}_elbow`].y = floor - 2;
+	}
+	function count(floorFrames) {
+		const tracker = new Tracker('burpee');
+		return [stand, stand, ...floorFrames, tuck, tuck, jump, land].filter(
+			(f, i) => tracker.update({ ...f, timestamp: i / 10 }).rep
+		).length;
+	}
+	assert.equal(count([entry, low, low, exit]), 1);
+	assert.equal(count([low, low, exit]), 0, 'no entry support');
+	assert.equal(count([entry, low, low]), 0, 'no push back up');
+	assert.equal(count([entry, low, exit]), 0, 'isolated low observation');
+});
