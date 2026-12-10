@@ -77,3 +77,50 @@ test('a fast chest-to-floor burpee still needs both arm extensions and sustained
 	assert.equal(count([entry, low, low]), 0, 'no push back up');
 	assert.equal(count([entry, low, exit]), 0, 'isolated low observation');
 });
+
+function countAt10Hz(frames) {
+	const tracker = new Tracker('burpee');
+	return frames.filter((frame, i) => tracker.update({ ...frame, timestamp: i / 10 }).rep).length;
+}
+
+test('piked entry and mat-level chest still need a separate push back up', () => {
+	const [stand, entry, low, exit, tuck, jump, land] = demoFrames('burpee');
+	for (const side of ['left', 'right']) {
+		const p = entry.points;
+		for (const [j, x, y] of [
+			['shoulder', 45, 64],
+			['elbow', 48, 90],
+			['wrist', 49, 115],
+			['hip', 80, 51],
+			['knee', 115, 68],
+			['ankle', 140, 93]
+		])
+			Object.assign(p[`${side}_${j}`], { x, y });
+		const q = low.points;
+		for (const j of ['shoulder', 'hip', 'knee']) q[`${side}_${j}`].y = 151;
+		q[`${side}_elbow`].y = 149;
+	}
+	const start = [stand, stand, entry, low, low];
+	const end = [tuck, tuck, jump, land];
+	assert.equal(countAt10Hz([...start, exit, ...end]), 1);
+	assert.equal(countAt10Hz([...start, entry, ...end]), 0, 'pike is not exit support');
+	assert.equal(countAt10Hz([...start, tuck, tuck, exit, ...end]), 0, 'separate floor attempts');
+	assert.equal(
+		countAt10Hz([...start, exit, tuck, tuck, { ...jump, missing: true }, jump, land]),
+		0
+	);
+});
+
+test('impact may bend the knees; a much later stand cannot substitute for landing', () => {
+	const [stand, entry, low, exit, tuck, jump, land] = demoFrames('burpee');
+	const start = [stand, stand, entry, low, low, exit, tuck, tuck, jump];
+	for (const side of ['left', 'right']) {
+		const p = land.points;
+		p[`${side}_hip`].y += 15;
+		p[`${side}_shoulder`].y += 15;
+		p[`${side}_knee`].x += 16;
+		p[`${side}_ankle`].y -= side === 'left' ? 2 : 5;
+	}
+	assert.equal(countAt10Hz([...start, land]), 1);
+	assert.equal(countAt10Hz([...start, ...Array(12).fill(jump), land, stand]), 0);
+});

@@ -24,10 +24,19 @@ export async function loadDetector(
 			numPoses: 1,
 			outputSegmentationMasks: false
 		});
+		let tracked = false;
+		let modelTimeMs = -1;
 		return {
 			estimate(frame, timestamp) {
 				const { width, height } = frame;
-				const landmarks = model.detectForVideo(frame, timestamp * 1000).landmarks[0];
+				modelTimeMs = Math.max(timestamp * 1000, modelTimeMs + 1);
+				let landmarks = model.detectForVideo(frame, modelTimeMs).landmarks[0];
+				if (!landmarks?.length && tracked) {
+					// After tracking loses a pose, retry detection on the same pixels. Only the
+					// graph clock advances; the returned observation keeps its capture time.
+					landmarks = model.detectForVideo(frame, ++modelTimeMs).landmarks[0];
+				}
+				tracked = !!landmarks?.length;
 				const points: PoseFrame['points'] = {};
 				landmarks?.forEach((p, i) => {
 					points[blaze[i]] = {

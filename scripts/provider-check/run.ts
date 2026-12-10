@@ -1,7 +1,7 @@
 import { loadDetector } from '../../src/lib/providers';
 import { Tracker, type ExerciseId } from '../../src/lib/motion';
 
-async function check(id: 'mediapipe' | 'movenet', exercise: ExerciseId) {
+async function check(id: 'mediapipe' | 'movenet', exercises: ExerciseId[]) {
 	const video = document.createElement('video');
 	video.muted = true;
 	video.preload = 'auto';
@@ -14,13 +14,20 @@ async function check(id: 'mediapipe' | 'movenet', exercise: ExerciseId) {
 	const model = await loadDetector(id, '/allez.gamebus.eu');
 	const loadMs = Math.round(performance.now() - startLoad);
 	let firstPoseMs: number | undefined;
-	const tracker = new Tracker(exercise);
+	const trials = exercises.map((exercise) => {
+		const phases: Record<string, number> = {};
+		return {
+			exercise,
+			tracker: new Tracker(exercise),
+			repTimes: [] as number[],
+			trackerLost: 0,
+			held: 0,
+			longestHold: 0,
+			phases
+		};
+	});
 	const latency: number[] = [];
-	let missing = 0,
-		lost = 0,
-		reps = 0,
-		held = 0;
-	const phases: Record<string, number> = {};
+	let missing = 0;
 	try {
 		for (let i = 0; i < Math.min(600, Math.floor(video.duration * 10)); i++) {
 			const timestamp = i / 10 + 0.01;
@@ -47,12 +54,15 @@ async function check(id: 'mediapipe' | 'movenet', exercise: ExerciseId) {
 						Object.values(pose.points).some((p) => !Number.isFinite(p.x + p.y + p.score)))
 				)
 					throw new Error('Invalid landmarks');
-				const u = tracker.update(pose);
 				missing += Number(pose.missing);
-				lost += Number(u.status === 'lost');
-				reps += Number(u.rep);
-				held += u.held;
-				phases[u.phase] = (phases[u.phase] || 0) + 1;
+				for (const trial of trials) {
+					const u = trial.tracker.update(pose);
+					if (u.rep) trial.repTimes.push(timestamp);
+					trial.trackerLost += Number(u.status === 'lost');
+					trial.held += u.held;
+					trial.longestHold = Math.max(trial.longestHold, u.continuous);
+					trial.phases[u.phase] = (trial.phases[u.phase] || 0) + 1;
+				}
 			} finally {
 				frame.close();
 			}
@@ -62,7 +72,7 @@ async function check(id: 'mediapipe' | 'movenet', exercise: ExerciseId) {
 		video.removeAttribute('src');
 		video.load();
 	}
-	if (missing === latency.length) throw new Error(`No poses from ${id}`);
+	if (!latency.length) throw new Error('Empty clip');
 	const coldMs = Math.round(latency.shift()!);
 	latency.sort((a, b) => a - b);
 	return {
@@ -73,10 +83,15 @@ async function check(id: 'mediapipe' | 'movenet', exercise: ExerciseId) {
 		firstPoseMs,
 		frames: latency.length + 1,
 		missing,
-		trackerLost: lost,
-		reps,
-		held,
-		phases,
+		trials: trials.map(({ exercise, repTimes, trackerLost, held, longestHold, phases }) => ({
+			exercise,
+			reps: repTimes.length,
+			repTimes,
+			trackerLost,
+			held,
+			longestHold,
+			phases
+		})),
 		coldMs,
 		medianWarmMs: Math.round(latency[Math.floor(latency.length / 2)])
 	};

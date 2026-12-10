@@ -58,8 +58,8 @@ const phases: Record<string, () => string> = {
 };
 export const name = (id: ExerciseId) => names[id]();
 const guides: Record<ExerciseId, [() => string, () => string]> = {
-	'bicycle-crunch': [m.wait_bicycle_crunch, m.tip_alternating],
-	'heel-tap': [m.wait_heel_tap, m.tip_alternating],
+	'bicycle-crunch': [m.wait_bicycle_crunch, m.tip_bicycle_crunch],
+	'heel-tap': [m.wait_heel_tap, m.tip_heel_tap],
 	'dead-bug': [m.wait_dead_bug, m.tip_alternating],
 	'forward-lunge': [m.wait_forward_lunge, m.tip_lunge],
 	'reverse-lunge': [m.wait_reverse_lunge, m.tip_lunge],

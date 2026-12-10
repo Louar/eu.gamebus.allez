@@ -71,6 +71,8 @@
 	"wait_plank": "Wachten op een onderarmplank",
 	"lost": "Geen tracking",
 	"tip_alternating": "Zet de camera schuin zodat beide armen en benen zichtbaar zijn. Links en rechts samen tellen als één herhaling.",
+	"tip_bicycle_crunch": "Houd beide ellebogen, knieën en voeten in beeld. Zet de camera iets schuiner als de ene kant de andere verbergt. Links en rechts samen tellen als één herhaling.",
+	"tip_heel_tap": "Zet de camera schuin aan je voeteneind, zodat beide handen en hielen zichtbaar blijven. Eén keer naar elke hiel reiken telt als één herhaling.",
 	"tip_lunge": "Zet de camera naast je of iets schuin, met beide voeten in beeld. Uitstappen en terugkomen telt als één herhaling.",
 	"tip_bridge": "Zet de camera naast je zodat je schouders, heupen, knieën en voeten zichtbaar zijn. Omhoog en weer omlaag telt als één herhaling.",
 	"tip_jump": "Houd de camera stil en beide voeten in beeld. Begin rechtop zodat de tracker kan zien waar de vloer is. De landing maakt de herhaling af.",

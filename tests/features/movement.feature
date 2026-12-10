@@ -51,11 +51,15 @@ Feature: Credit only observed, prescribed movement
     Then the counter reads "0 / 3"
 
     Examples:
-      | prescribed    | different      |
-      | forward-lunge | reverse-lunge  |
-      | reverse-lunge | forward-lunge  |
-      | squat-jump    | pogo-jump      |
-      | dead-bug      | bicycle-crunch |
+      | prescribed     | different      |
+      | forward-lunge  | reverse-lunge  |
+      | reverse-lunge  | forward-lunge  |
+      | squat-jump     | pogo-jump      |
+      | dead-bug       | bicycle-crunch |
+      | bicycle-crunch | dead-bug       |
+      | heel-tap       | bicycle-crunch |
+      | bicycle-crunch | heel-tap       |
+      | jumping-jack   | front-jack     |
 
   Scenario Outline: A verified hold must be uninterrupted
     Given my circuit prescribes 3 seconds held in "<exercise>"

@@ -1,8 +1,65 @@
 # Motion tracker evaluation
 
-**All 16 movements have synthetic landmark replay coverage. The tracker is not validated as an accurate general-purpose rep counter.** On short held-out video sets, both current detectors counted one squat correctly and timed one plank correctly, but neither counted the two push-ups or the three jumping-jacks. The historical frame results and the live-model clip results below measure different things.
+**All 16 movements have synthetic landmark replay coverage. The tracker is not validated as an accurate general-purpose rep counter.** Counts depend on exercise, camera angle and provider. The latest results below supersede earlier measurements on the same footage.
 
-## Reported misses: filmed examples
+## Jack and hold verification
+
+The named `jumping-jack` check covers the same filmed 3 s window that previously scored **0/3 on both models**. Both now score **3/3** at 0.91, 1.81 and 2.71 s, with no tracking loss or front-jack credit. The athlete's wrists did not consistently reach the old height cutoff. The overhead rule now also recognizes a bilateral bent-arm sweep (elbows out, wrists above the shoulders and above the elbows) with the feet wide. Returning to a confirmed closed stance is still required: the fourth, unfinished opening gets no credit.
+
+The named `front-jack` check uses [Lonero's independent anatomical animation](https://lonero.app/exercises/hand-raise-front-jumping-jack). Both models counted its one complete forward-arm rep (Full at 2.31 s, Thunder at 2.21 s), no overhead reps, and no lost frames out of 30. This is a positive check through the production pose models, **not verification on a human performer**. To check a human recording without uploading it, visually count only complete feet-together / wide-feet-and-arms-forward / feet-together cycles, then run `node scripts/check-providers.mjs /path/to/clip.webm front-jack --expect-reps 3 --assert-counts` (replace 3 with the visual count; use a clip no longer than 60 s). The same recording must earn zero overhead jacks.
+
+Run the named checks with `npm run test:providers -- --case CASE --assert-counts`. Hold references compare the **longest uninterrupted hold**, in seconds, rather than adding time before and after a release. At 10 Hz a window with 30 consecutive matching observations spans 2.9 s, not 3.0 s.
+
+| Named case                                                        | Visual reference        | MediaPipe Full       | MoveNet Thunder |
+| ----------------------------------------------------------------- | ----------------------- | -------------------- | --------------- |
+| `jumping-jack-frontal` (independent Trainwell athlete)            | 2 complete reps         | 2                    | 2               |
+| `jumping-jack-side` (same recording, after camera cut)            | 2 complete reps         | 0; 32/32 frames lost | 0; 3/32 lost    |
+| `jack-arms-only` (planted lateral raise)                          | 0 of either jack        | 0 for both           | 0 for both      |
+| `squat-hold` (Live Lean)                                          | 4.9 s at depth          | 4.9 s                | 4.9 s           |
+| `squat-hold-second` (XFit Daily)                                  | 2.9 s at depth          | 2.9 s                | 2.9 s           |
+| `squat-hold-shallow`, `squat-hold-standing`, `squat-hold-release` | 0 s, fresh tracker each | 0 s each             | 0 s each        |
+| `squat-hold-through-release` (XFit Daily, no reset when rising)   | 3.9 ± 0.1 s             | 4.0 s                | 4.3 s           |
+
+The named squat windows require `yt-dlp` on `PATH` in addition to FFmpeg. They use actual unsupported holds, not wall sits. The side-on jack and uninterrupted squat release are diagnostics with the original human references: `--assert-counts` is expected to flag the misses, not silently accept them. For jumping jacks, face the camera so the separation of the feet is visible.
+
+## Burpee, push-up and five new filmed checks
+
+These are complete reps visually counted in the specified window, not form-quality ratings. Both providers see the same encoded frames at 10 Hz. Each result is **counted reps; tracker-lost frames / sampled frames**. The baseline for the follow-up is `5bc11e5`. Clips used to revise a rule are development examples, not held-out accuracy estimates.
+
+| Named case                           | Visual reference                                    | MediaPipe Full    | MoveNet Thunder WebGL |
+| ------------------------------------ | --------------------------------------------------- | ----------------- | --------------------- |
+| `burpee` (CrossFit)                  | 3 complete                                          | 3; 0/136          | 0; 77/136             |
+| `burpee-side` (MuscleWiki)           | 3 complete; final stand without jump                | 1; 0/148          | 3; 0/148              |
+| `squat-thrust` (Commons)             | 0 strict burpees or push-ups                        | 0 for both; 0/121 | 0 for both; 42/121    |
+| `push-up` (101–104 s archive window) | 2 complete, third descent incomplete                | 2; 0/30           | 0; 4/30               |
+| `push-up-side` (StrengthLog)         | 1 complete                                          | 1; 0/23           | 1; 0/23               |
+| `sit-up` (StrengthLog)               | 1 lying/seated/lying                                | 1; 0/41           | 1; 0/41               |
+| `bicycle-crunch` (StrengthLog)       | 1 alternating pair, starts and ends twisted         | 1; 0/16           | 1; 1/16               |
+| `heel-tap` (Sweat)                   | 2 pairs of alternating lateral hand-to-heel reaches | 2; 0/58           | 2; 0/58               |
+| `bicycle-crunch-slow` (Trainwell)    | 2 pairs before the camera cut                       | 1; 2/68           | 1; 1/68               |
+| `heel-tap-long` (MuscleWiki)         | 6 pairs                                             | 5; 0/126          | 0; 32/126             |
+| `heel-tap-holdout` (MuscleWiki)      | 4 pairs; separate athlete, not used for tuning      | 2; 0/110          | 0; 5/110              |
+| `forward-lunge` (StrengthLog)        | 1 forward step and return                           | 1; 0/37           | 0; 1/37               |
+| `reverse-lunge` (StrengthLog)        | 2 backward steps and returns                        | 2; 0/62           | 1; 1/62               |
+
+**What changed.** In the CrossFit clip the previous tracker counted 2 burpees on Full and none on Thunder. The new burpee rules recognize hands taking weight during entry and a deep press; they discard an unfinished press rather than borrowing a phase from the next attempt. Full reacquired the athlete with one extra detection on the **same image** at 12.31 s. In the MuscleWiki clip Thunder improved from 2 to 3; Full previously credited the final stand incorrectly, now credits the first complete rep instead. A separate male MuscleWiki side-view example with four jumps still produced no reps on either provider. For the oblique push-up, an arm-based scale and opposite-arm evidence recover the extended pose when perspective shortens the torso. Full went from 0 to 2 on the archive clip; Thunder went from 0 to 1 on the StrengthLog clip. No reps are awarded across missing observations.
+
+**What validation exposed.** Neither lunge previously counted on either provider. The revised tracker can use diagonal ankle travel, a planted support foot, shin direction and hip descent. Both providers counted **zero wrong-direction reps** on both clips. Thunder still lost a frame mid-rep on each.
+
+**Alternating floor exercises.** Both providers previously counted zero pairs on the StrengthLog bicycle crunch and Sweat heel taps. The bicycle clip starts twisted, not in tabletop: an observed twist can now start a cycle, but only the opposite twist and a return earn a pair. The active diagonal needs a bent knee and the opposite elbow moving toward it, with the other leg lengthened. For heel taps the tracker compares wrist travel with the centered pose, not just wrist-to-ankle proximity. When one wrist is hidden in side view, movement of that shoulder relative to the hips and the visible arm can indicate a lateral bend. This is a proxy for the reach, **not proof that the hand touched the heel**. On a separate 10 s filmed leg-only heel-drop window (100 frames), neither exercise earned any pairs on either detector.
+
+**Reproduce** with Node 22.18+, FFmpeg, locked dependencies and Playwright Chromium:
+
+```sh
+npm run test:providers -- --case reverse-lunge
+npm run test:providers -- --case sit-up --assert-counts
+npm run test:providers -- --case bicycle-crunch --assert-counts
+npm run test:providers -- --case heel-tap --assert-counts
+```
+
+Use any named case from the table. `scripts/filmed-cases.mjs` lists source URLs, single-pass GIF handling via the runner, windows, crops, frame counts and reference counts. Only the offline harness downloads footage, into a temporary directory. Reports include rep timestamps, signed count error and lost frames; opposite lunge directions and similar floor prescriptions are scored on the same landmarks. Optional `--assert-counts` returns nonzero for a mismatch or an entirely lost trial. Normal mode reports misses rather than stopping at the first one. These results are from Chromium 159 on macOS arm64, not mobile live-camera benchmarks.
+
+## Previous revision: filmed examples
 
 We visually counted complete movements, then compared the original tracker (`688ce91`) and the revised rules on the same production-model landmarks. Each cell is **reps before / after**, not an accuracy estimate. These are development examples, not held-out athletes.
 
@@ -111,4 +168,4 @@ In the dead-bug example the providers returned poses, but the bilateral joints r
 
 ## Limits on use
 
-Only push-up, squat, jumping-jack, plank, squat jump, pogo and burpee have filmed windows in this report. No generalization claim for new people, camera heights, lighting, movement speeds or mobility variations; no reliable view-invariant proof of form or ground contact. Real rest/confusable examples for other prescriptions remain unmeasured. No representative Android or iOS Safari testing here. Chromium seeking and software inference at prerecorded timestamps are not live camera FPS or phone latency benchmarks. Optional YOLO and RTMO are not validated by this tracker evaluation.
+No positive filmed-human windows for front-jack, glute bridge or dead bug in this report. For the other exercises the few examples do not establish generalization to new people, camera heights, lighting, speeds or mobility variations. No representative Android or iOS Safari testing here. Chromium seeking and software inference at prerecorded timestamps are not live camera FPS or phone latency benchmarks. Optional YOLO and RTMO are not validated by this tracker evaluation.
