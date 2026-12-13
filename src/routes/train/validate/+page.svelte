@@ -290,103 +290,116 @@
 </Card.Root>
 
 {#if rows.length}
-	<section class="flex min-w-0 flex-col gap-2">
-		<h2 class="text-lg font-semibold">Accuracy ({hold ? 'ms' : 'reps'})</h2>
-		<p class="text-muted-foreground">
-			n excludes errors. MAE is mean absolute error. Bias is the mean detected minus expected value.
-			Time ratio is total processing time divided by total video time.
-		</p>
-		<Table.Root
-			aria-label="Overall accuracy and breakdowns"
-			class="tabular-nums [&_td:not(:first-child)]:text-right [&_th:not(:first-child)]:text-right"
-		>
-			<Table.Header>
-				<Table.Row>
-					<Table.Head>Group</Table.Head><Table.Head>n</Table.Head><Table.Head>
-						Exact
-					</Table.Head><Table.Head>
-						Within {invalid ? '-' : tolerance}{hold ? '%' : ' reps'}
-					</Table.Head><Table.Head>MAE</Table.Head><Table.Head>Bias</Table.Head><Table.Head>
-						Processing
-					</Table.Head><Table.Head>Video</Table.Head><Table.Head>Time ratio</Table.Head>
-				</Table.Row>
-			</Table.Header>
-			<Table.Body>
-				{#each rows as [label, row] (label)}
-					<Table.Row class={cn(label === 'Overall' && 'bg-muted font-semibold')}>
-						<Table.Head scope="row">{label}</Table.Head><Table.Cell>{row.n}</Table.Cell><Table.Cell>
-							{rate(row.exact, row.n)}
-						</Table.Cell><Table.Cell>
-							{invalid ? '-' : rate(row.within, row.n)}
-						</Table.Cell>
-						<Table.Cell>{(row.absolute / row.n).toFixed(2)}</Table.Cell><Table.Cell>
-							{signed(row.signed / row.n)}
-						</Table.Cell>
-						<Table.Cell>{(row.processingMs / 1000).toFixed(2)} s</Table.Cell><Table.Cell>
-							{(row.durationMs / 1000).toFixed(2)} s
-						</Table.Cell>
-						<Table.Cell>
-							{row.durationMs ? (row.processingMs / row.durationMs).toFixed(2) + 'x' : '-'}
-						</Table.Cell>
+	<Card.Root>
+		<Card.Header>
+			<Card.Title role="heading" aria-level={2} class="text-lg font-semibold">
+				Accuracy ({hold ? 'ms' : 'reps'})
+			</Card.Title><Card.Description>
+				n excludes errors. MAE is mean absolute error. Bias is the mean detected minus expected
+				value. Time ratio is total processing time divided by total video time.
+			</Card.Description>
+		</Card.Header>
+		<Card.Content class="min-w-0">
+			<Table.Root
+				aria-label="Overall accuracy and breakdowns"
+				class="tabular-nums [&_td:not(:first-child)]:text-right [&_th:not(:first-child)]:text-right"
+			>
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>Group</Table.Head><Table.Head>n</Table.Head><Table.Head>
+							Exact
+						</Table.Head><Table.Head>
+							Within {invalid ? '-' : tolerance}{hold ? '%' : ' reps'}
+						</Table.Head><Table.Head>MAE</Table.Head><Table.Head>Bias</Table.Head><Table.Head>
+							Processing
+						</Table.Head><Table.Head>Video</Table.Head><Table.Head>Time ratio</Table.Head>
 					</Table.Row>
-				{/each}
-			</Table.Body>
-		</Table.Root>
-	</section>
+				</Table.Header>
+				<Table.Body>
+					{#each rows as [label, row] (label)}
+						<Table.Row class={cn(label === 'Overall' && 'bg-muted font-semibold')}>
+							<Table.Head scope="row">{label}</Table.Head><Table.Cell>
+								{row.n}
+							</Table.Cell><Table.Cell>
+								{rate(row.exact, row.n)}
+							</Table.Cell><Table.Cell>
+								{invalid ? '-' : rate(row.within, row.n)}
+							</Table.Cell>
+							<Table.Cell>{(row.absolute / row.n).toFixed(2)}</Table.Cell><Table.Cell>
+								{signed(row.signed / row.n)}
+							</Table.Cell>
+							<Table.Cell>{(row.processingMs / 1000).toFixed(2)} s</Table.Cell><Table.Cell>
+								{(row.durationMs / 1000).toFixed(2)} s
+							</Table.Cell>
+							<Table.Cell>
+								{row.durationMs ? (row.processingMs / row.durationMs).toFixed(2) + 'x' : '-'}
+							</Table.Cell>
+						</Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
+		</Card.Content>
+	</Card.Root>
 {/if}
 
 {#if results.length}
-	<section class="flex min-w-0 flex-col gap-2">
-		<h2 class="text-lg font-semibold">Files ({hold ? 'ms' : 'reps'})</h2>
-		<Table.Root
-			aria-label="Per-file results"
-			class="tabular-nums [&_td:not(:first-child)]:text-right [&_th:not(:first-child)]:text-right"
-		>
-			<Table.Header>
-				<Table.Row>
-					<Table.Head>File</Table.Head><Table.Head>Expected</Table.Head><Table.Head>
-						Detected
-					</Table.Head><Table.Head>Difference</Table.Head><Table.Head>Video</Table.Head><Table.Head>
-						Processing
-					</Table.Head><Table.Head>Result</Table.Head>
-				</Table.Row>
-			</Table.Header>
-			<Table.Body>
-				{#each results as result (result.filename)}
+	<Card.Root>
+		<Card.Header>
+			<Card.Title role="heading" aria-level={2} class="text-lg font-semibold">
+				Files ({hold ? 'ms' : 'reps'})
+			</Card.Title>
+		</Card.Header>
+		<Card.Content class="min-w-0">
+			<Table.Root
+				aria-label="Per-file results"
+				class="tabular-nums [&_td:not(:first-child)]:text-right [&_th:not(:first-child)]:text-right"
+			>
+				<Table.Header>
 					<Table.Row>
-						<Table.Head scope="row" class="min-w-48 break-all whitespace-normal">
-							{result.filename}
-						</Table.Head><Table.Cell>{result.expected}</Table.Cell>
-						{#if 'error' in result}
-							<Table.Cell colspan={3}>-</Table.Cell>
-						{:else}
-							<Table.Cell>{result.detected}</Table.Cell><Table.Cell>
-								{signed(result.detected - result.expected)}
-							</Table.Cell><Table.Cell>
-								{(result.durationMs / 1000).toFixed(2)} s
-							</Table.Cell>
-						{/if}
-						<Table.Cell>{(result.processingMs / 1000).toFixed(2)} s</Table.Cell>
-						{#if 'error' in result}
-							<Table.Cell class="min-w-40 text-right whitespace-normal text-destructive">
-								Error: {result.error}
-							</Table.Cell>
-						{:else}
-							<Table.Cell>
-								{#if result.detected === result.expected}
-									<Badge>Exact</Badge>
-								{:else if invalid}
-									-
-								{:else if within(result, tolerance)}
-									<Badge variant="secondary">Within tolerance</Badge>
-								{:else}
-									<Badge variant="outline">Outside tolerance</Badge>
-								{/if}
-							</Table.Cell>
-						{/if}
+						<Table.Head>File</Table.Head><Table.Head>Expected</Table.Head><Table.Head>
+							Detected
+						</Table.Head><Table.Head>Difference</Table.Head><Table.Head>
+							Video
+						</Table.Head><Table.Head>Processing</Table.Head><Table.Head>Result</Table.Head>
 					</Table.Row>
-				{/each}
-			</Table.Body>
-		</Table.Root>
-	</section>
+				</Table.Header>
+				<Table.Body>
+					{#each results as result (result.filename)}
+						<Table.Row>
+							<Table.Head scope="row" class="min-w-48 break-all whitespace-normal">
+								{result.filename}
+							</Table.Head><Table.Cell>{result.expected}</Table.Cell>
+							{#if 'error' in result}
+								<Table.Cell colspan={3}>-</Table.Cell>
+							{:else}
+								<Table.Cell>{result.detected}</Table.Cell><Table.Cell>
+									{signed(result.detected - result.expected)}
+								</Table.Cell><Table.Cell>
+									{(result.durationMs / 1000).toFixed(2)} s
+								</Table.Cell>
+							{/if}
+							<Table.Cell>{(result.processingMs / 1000).toFixed(2)} s</Table.Cell>
+							{#if 'error' in result}
+								<Table.Cell class="min-w-40 text-right whitespace-normal text-destructive">
+									Error: {result.error}
+								</Table.Cell>
+							{:else}
+								<Table.Cell>
+									{#if result.detected === result.expected}
+										<Badge>Exact</Badge>
+									{:else if invalid}
+										-
+									{:else if within(result, tolerance)}
+										<Badge variant="secondary">Within tolerance</Badge>
+									{:else}
+										<Badge variant="outline">Outside tolerance</Badge>
+									{/if}
+								</Table.Cell>
+							{/if}
+						</Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
+		</Card.Content>
+	</Card.Root>
 {/if}
