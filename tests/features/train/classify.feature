@@ -7,10 +7,32 @@ Feature: Annotate local workout videos without uploading footage
     When I mark in at 12000 ms with I and out at 24500 ms with O
     And I enter 10 push-up repetitions, 1 male, 0 females and good quality
     And I verify the annotation with S and export it
-    Then I download a playable H.264 MP4 called "cbKkB3POqaY-12000-24500-push-up-10x-1m-0f-good.mp4"
+    Then I download a playable H.264 MP4 called "cbKkB3POqaY-12000-24500-push-up-10x-1m-good.mp4"
     When I select the export folder containing clips from multiple sources
     Then only this video's previously exported intervals appear on the timeline
     And the exported interval is distinct from the verified annotation
+
+  Scenario: Reopen a legacy clip and preserve source coordinates
+    When I open the 5 second clip "my-Workout_2-12000-17000-forward-lunge-6x-0m-1f-good.mp4"
+    Then the source ID is "my-Workout_2" and the editable interval spans 0 to 5000 ms
+    And the draft shows 6 forward lunges, 0 males, 1 female and good quality
+    When I select previous exports containing the following files:
+      | filename                                      |
+      | my-Workout_2-13000-14000-squat-1x-1f.mp4      |
+      | my-workout_2-13000-14000-squat-1x-1f.mp4      |
+      | my-Workout_2-18000-19000-squat-1x-1f.mp4      |
+    Then only one previous export appears, between 1000 and 2000 ms
+    When I mark in at 500 ms, verify and export
+    Then the filename is "my-Workout_2-12500-17000-forward-lunge-6x-1f-good.mp4"
+
+  Scenario: Reopen a source-free clip without replacing saved work
+    When I open "forward-lunge-8x-2m.mp4"
+    Then the full clip is prefilled with 8 forward lunges, 2 males, 0 females and unspecified quality
+    When I change the value to 7, clear the female count and reopen the same file
+    Then my unfinished edit takes priority over the filename
+    And the suggested export name is "forward-lunge-7x-2m.mp4"
+    When I also clear the male count
+    Then I cannot verify the annotation
 
   Scenario: Resume an unfinished edit
     When I override the ID with "my-Workout_2"

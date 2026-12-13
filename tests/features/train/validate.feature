@@ -2,6 +2,41 @@ Feature: Measure known exercises in local video clips
   Background:
     Given I open "/train/validate" and select a local folder
 
+  Scenario: Read a directory without uploading its contents
+    Given the browser supports the native directory picker
+    When I choose a folder containing nested folders
+    Then access is read-only and relative paths distinguish identically named files
+    And only matching files are opened one at a time during validation
+    When I cancel another folder selection
+    Then the current selection is unchanged
+
+  Scenario: Use browser fallback controls
+    Given the browser does not support the native directory picker
+    Then I can still choose a folder or select individual files
+
+  Scenario Outline: Interpret compact and explicit counts identically
+    Given the folder contains "<filename>" and "Source-ID_1-1200-9700-<filename>"
+    When I select forward lunge with no filters
+    Then both clips match with <males> males and <females> females each
+
+    Examples:
+      | filename                          | males | females |
+      | forward-lunge-6x-1f-good.mp4       | 0     | 1       |
+      | forward-lunge-8x-1m-good.mp4       | 1     | 0       |
+      | forward-lunge-6x-0m-1f-good.mp4    | 0     | 1       |
+      | forward-lunge-8x-1m-0f-good.mp4    | 1     | 0       |
+      | forward-lunge-8x-1m-2f-good.mp4    | 1     | 2       |
+      | forward-lunge-8x-2m.mp4            | 2     | 0       |
+
+  Scenario: Reject absent or all-zero counts
+    Given the folder contains the following files:
+      | filename                               |
+      | forward-lunge-6x-good.mp4              |
+      | forward-lunge-6x-0m.mp4                |
+      | abc-0-1000-forward-lunge-6x-0f.mp4     |
+      | abc-0-1000-forward-lunge-6x-0m-0f.mp4  |
+    Then all four files are unrecognized and none contribute to the metrics
+
   Scenario: Filter clips and score repetitions
     Given the folder contains the following files:
       | filename                                      |

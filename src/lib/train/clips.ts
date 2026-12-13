@@ -35,19 +35,28 @@ export function sourceName(file: string) {
 }
 
 const ids = [...exercises].sort((a, b) => b.length - a.length);
-export function parseClip(filename: string): Clip | null {
-	const tail = /-(\d+(?:\.\d+)?)(x|ms|s)-(\d+)m-(\d+)f(?:-(good|mediocre|bad))?\.mp4$/i.exec(
-		filename
+function validCounts(males: number, females: number) {
+	return (
+		Number.isSafeInteger(males) &&
+		Number.isSafeInteger(females) &&
+		males >= 0 &&
+		females >= 0 &&
+		males + females > 0
 	);
+}
+export function parseClip(filename: string): Clip | null {
+	const tail =
+		/-(\d+(?:\.\d+)?)(x|ms|s)(?:-(\d+)m)?(?:-(\d+)f)?(?:-(good|mediocre|bad))?\.mp4$/i.exec(
+			filename
+		);
 	if (!tail) return null;
 	const unit = tail[2].toLowerCase() as Clip['unit'];
 	const value = Number(tail[1]),
-		males = Number(tail[3]),
-		females = Number(tail[4]);
+		males = Number(tail[3] ?? 0),
+		females = Number(tail[4] ?? 0);
 	if (
-		![males, females, unit === 's' ? Math.round(value * 1000) : value].every(
-			Number.isSafeInteger
-		) ||
+		!validCounts(males, females) ||
+		!Number.isSafeInteger(unit === 's' ? Math.round(value * 1000) : value) ||
 		(unit === 's' && (tail[1].split('.')[1]?.length ?? 0) > 3)
 	)
 		return null;
@@ -73,7 +82,13 @@ export function parseClip(filename: string): Clip | null {
 	return null;
 }
 
-export function formatClip(c: Clip) {
+export function formatClip(
+	c: Omit<Clip, 'males' | 'females'> & { males?: number; females?: number }
+) {
+	const males = c.males ?? 0;
+	const females = c.females ?? 0;
+	if (!validCounts(males, females)) return '';
 	const prefix = c.sourceId === undefined ? '' : `${c.sourceId}-${c.start}-${c.end}-`;
-	return `${prefix}${c.exercise}-${c.value}${c.unit}-${c.males}m-${c.females}f${c.quality ? '-' + c.quality : ''}.mp4`;
+	const people = `${males ? `-${males}m` : ''}${females ? `-${females}f` : ''}`;
+	return `${prefix}${c.exercise}-${c.value}${c.unit}${people}${c.quality ? '-' + c.quality : ''}.mp4`;
 }

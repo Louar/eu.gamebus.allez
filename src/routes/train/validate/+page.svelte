@@ -11,12 +11,12 @@
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import { cn } from '#lib/utils.js';
 	import { exercises, type ExerciseId } from '#lib/motion.js';
-	import Folder from '#lib/train/Folder.svelte';
+	import Folder, { type LocalFile } from '#lib/train/Folder.svelte';
 	import { isHold, models, parseClip, qualities, type Model } from '#lib/train/clips.js';
 	import { measure } from '#lib/train/analyze.js';
 	import { summarize, within, type Result } from '#lib/train/metrics.js';
 
-	let files = $state.raw<File[]>([]);
+	let files = $state.raw<LocalFile[]>([]);
 	let exercise = $state<ExerciseId>(exercises[0]);
 	let model = $state<Model>('mediapipe');
 	let gender = $state('all');
@@ -62,7 +62,7 @@
 		fraction = 0;
 	}
 
-	function onfiles(input: File[]) {
+	function onfiles(input: LocalFile[]) {
 		reset();
 		files = input;
 		if (!clips.some(({ clip }) => clip.exercise === exercise) && clips.length) {
@@ -78,7 +78,7 @@
 		try {
 			for (const { file, clip } of selected) {
 				if (signal.aborted) break;
-				const filename = file.webkitRelativePath || file.name;
+				const filename = file.path;
 				const expected = clip.unit === 's' ? Math.round(clip.value * 1000) : clip.value;
 				const started = performance.now();
 				try {
@@ -86,7 +86,9 @@
 						throw new Error(
 							`Expected ${hold ? 'duration' : 'repetition'} label, found ${clip.unit}`
 						);
-					const measurement = await measure(file, model, exercise, signal, (value) => {
+					const video = await file.open();
+					signal.throwIfAborted();
+					const measurement = await measure(video, model, exercise, signal, (value) => {
 						if (!signal.aborted) fraction = Math.min(1, Math.max(0, value));
 					});
 					if (signal.aborted) break;
@@ -250,8 +252,8 @@
 			{#if files.length > clips.length}
 				<details>
 					<summary class="cursor-pointer font-medium">Unrecognized filenames</summary>
-					{#each files.filter((f) => !parseClip(f.name)) as f (f.name)}<p class="break-all">
-							{f.webkitRelativePath || f.name}
+					{#each files.filter((f) => !parseClip(f.name)) as f (f.path)}<p class="break-all">
+							{f.path}
 						</p>{/each}
 				</details>
 			{/if}

@@ -26,7 +26,7 @@
 	import { stepFrame } from '#lib/train/step.js';
 	import { propose } from '#lib/train/analyze.js';
 	import { exportClip } from '#lib/train/export.js';
-	import Folder from '#lib/train/Folder.svelte';
+	import Folder, { type LocalFile } from '#lib/train/Folder.svelte';
 	import Timeline from '#lib/train/Timeline.svelte';
 
 	let file = $state<File>(),
@@ -48,7 +48,18 @@
 	let selectedModels = $state<Model[]>(['mediapipe']),
 		selectedIds = $state<ExerciseId[]>(['push-up']);
 	const uid = $props.id();
-	const all = $derived([...clips, ...imported.filter((c) => c.sourceId === sourceId)]);
+	const original = $derived(file ? parseClip(file.name) : null);
+	const offset = $derived(original?.start ?? 0);
+	// Files use source timestamps; the editor and decoder use clip-local time.
+	const previous = $derived(
+		imported.flatMap((c) => {
+			if (c.sourceId !== sourceId || !duration) return [];
+			const start = Math.max(0, c.start - offset);
+			const end = Math.min(duration, c.end - offset);
+			return end > start ? [{ ...c, start, end }] : [];
+		})
+	);
+	const all = $derived([...clips, ...previous]);
 	const verified = $derived(clips.filter((c) => c.status === 'verified'));
 	const conflicts = $derived(
 		all.filter((c) => c.id !== draft.id && draft.start < c.end && draft.end > c.start)
@@ -63,18 +74,19 @@
 				c.end === draft.end
 		)
 	);
-	const validSource = $derived(!!sourceId.trim() && !/[\\/:*?"<>|]/.test(sourceId));
+	const unprefixed = $derived(original !== null && !original.sourceId && sourceId === '');
+	const validSource = $derived(unprefixed || (!!sourceId.trim() && !/[\\/:*?"<>|]/.test(sourceId)));
 	const filename = $derived(nameOf(draft));
 	const wrongUnit = $derived(isHold(draft.exercise) === (draft.unit === 'x'));
 	const valid = $derived(
 		validSource &&
 			!wrongUnit &&
+			Number.isSafeInteger(draft.start) &&
 			draft.start >= 0 &&
+			Number.isSafeInteger(draft.end) &&
+			draft.end > draft.start &&
 			draft.end <= duration &&
 			draft.value >= 0 &&
-			draft.males !== undefined &&
-			draft.females !== undefined &&
-			draft.males + draft.females > 0 &&
 			!!parseClip(filename)
 	);
 	const editing = $derived(clips.find((c) => c.id === draft.id));
@@ -82,7 +94,12 @@
 		return { id: '', status: 'verified', exercise: 'push-up', start, end, unit: 'x', value: 1 };
 	}
 	function nameOf(c: Annotation) {
-		return formatClip({ ...c, sourceId, males: c.males!, females: c.females! });
+		return formatClip({
+			...c,
+			sourceId: sourceId || undefined,
+			start: offset + c.start,
+			end: c.end === duration && original?.end !== undefined ? original.end : offset + c.end
+		});
 	}
 	function storageError() {
 		storage = 'IndexedDB unavailable. Changes are only kept in this tab.';
@@ -122,12 +139,12 @@
 			storageError();
 			return undefined;
 		});
-		sourceId = saved?.sourceId ?? sourceName(next.name);
+		sourceId = saved?.sourceId ?? (original ? (original.sourceId ?? '') : sourceName(next.name));
 		clips = saved?.clips ?? [];
-		draft = saved?.draft ?? blank(0, duration);
+		draft = saved?.draft ?? { ...blank(0, duration), ...original, start: 0, end: duration };
 		loading = false;
 	}
-	function readFolder(files: File[]) {
+	function readFolder(files: LocalFile[]) {
 		imported = [];
 		for (const item of files) {
 			const c = parseClip(item.name);
@@ -193,7 +210,13 @@
 	}
 	function save() {
 		if (!valid || duplicate || draft.status === 'exported' || active) return;
-		const clip: Annotation = { ...draft, id: draft.id || crypto.randomUUID(), status: 'verified' };
+		const clip: Annotation = {
+			...draft,
+			males: draft.males ?? 0,
+			females: draft.females ?? 0,
+			id: draft.id || crypto.randomUUID(),
+			status: 'verified'
+		};
 		if (editing) clips[clips.indexOf(editing)] = clip;
 		else clips.push(clip);
 		draft = { ...clip };
@@ -316,7 +339,7 @@
 				/>
 			</Field.Field>
 			<Field.Field>
-				<Field.Title>Previous exports ({all.length - clips.length} matching)</Field.Title><Folder
+				<Field.Title>Previous exports ({previous.length} matching)</Field.Title><Folder
 					onfiles={readFolder}
 					disabled={!!active}
 				/>
@@ -566,7 +589,7 @@
 							? filename
 							: !validSource
 								? 'Enter a valid filename-safe source ID.'
-								: 'Check boundaries, value and both participant counts. Enter 0 for none.'}
+								: 'Check boundaries and value. Enter at least one participant. Blank counts mean zero.'}
 					</p>
 					{#if draft.status !== 'exported'}
 						<Button disabled={!valid || duplicate || !!active} onclick={save}>
