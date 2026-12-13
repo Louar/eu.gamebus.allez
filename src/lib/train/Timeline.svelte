@@ -4,8 +4,6 @@
 	import { cn } from '#lib/utils.js';
 	import {
 		Film,
-		Play,
-		Pause,
 		StepBack,
 		StepForward,
 		Repeat,
@@ -25,8 +23,6 @@
 		now,
 		select,
 		seek,
-		play,
-		paused,
 		pause,
 		step,
 		blank,
@@ -41,8 +37,6 @@
 		now: number;
 		select: (clip: Annotation) => void;
 		seek: (ms: number) => void;
-		play: () => void;
-		paused: boolean;
 		pause: () => void;
 		step: (direction: number) => void;
 		blank: (start: number, end: number) => Annotation;
@@ -181,9 +175,6 @@
 	<div class="flex flex-wrap items-center justify-center gap-1 border-b p-2">
 		<Button size="icon-sm" variant="ghost" aria-label="Previous frame" onclick={() => step(-1)}>
 			<StepBack />
-		</Button>
-		<Button size="icon-sm" variant="ghost" aria-label={paused ? 'Play' : 'Pause'} onclick={play}>
-			{#if paused}<Play />{:else}<Pause />{/if}
 		</Button>
 		<Button size="icon-sm" variant="ghost" aria-label="Next frame" onclick={() => step(1)}>
 			<StepForward />

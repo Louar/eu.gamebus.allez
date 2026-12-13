@@ -2,6 +2,8 @@
 	import { onDestroy } from 'svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Slider } from '#lib/components/ui/slider/index.js';
+	import { Play, Pause, Volume2, VolumeX } from '@lucide/svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -174,6 +176,7 @@
 		if (draft.status !== 'exported') draft[boundary] = Math.round(video.currentTime * 1000);
 	}
 	let paused = $state(true);
+	let muted = $state(true);
 	$effect(() => {
 		if (!video || paused) return;
 		let token: number;
@@ -369,26 +372,60 @@
 {#if file}
 	<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
 		<div class="flex min-w-0 flex-col gap-3">
-			<video
-				class="max-h-[48vh] w-full rounded-xl bg-primary"
-				bind:this={video}
-				bind:paused
-				src={url}
-				muted
-				playsinline
-				controls
-				ontimeupdate={tick}
-				onended={tick}
-				onloadedmetadata={() => {
-					if (!Number.isFinite(video.duration)) {
-						message = 'Cannot determine video duration.';
-						return;
-					}
-					duration = Math.round(video.duration * 1000);
-					if (!draft.end) draft.end = duration;
-				}}
-				onerror={() => (message = 'Unable to play this video in your browser.')}
-			></video>
+			<div class="overflow-hidden rounded-xl border bg-card shadow-xs">
+				<video
+					class="block max-h-[48vh] w-full bg-primary"
+					bind:this={video}
+					bind:paused
+					src={url}
+					bind:muted
+					playsinline
+					ontimeupdate={tick}
+					onended={tick}
+					onloadedmetadata={() => {
+						if (!Number.isFinite(video.duration)) {
+							message = 'Cannot determine video duration.';
+							return;
+						}
+						duration = Math.round(video.duration * 1000);
+						if (!draft.end) draft.end = duration;
+					}}
+					onerror={() => (message = 'Unable to play this video in your browser.')}
+				></video>
+				{#if duration && !loading}
+					<div
+						role="group"
+						aria-label="Video controls"
+						class="flex items-center gap-1 py-1.5 pr-5 pl-2"
+					>
+						<Button
+							size="icon-sm"
+							variant="ghost"
+							aria-label={paused ? 'Play' : 'Pause'}
+							onclick={play}
+						>
+							{#if paused}<Play />{:else}<Pause />{/if}
+						</Button>
+						<Button
+							size="icon-sm"
+							variant="ghost"
+							aria-label={muted ? 'Unmute' : 'Mute'}
+							onclick={() => (muted = !muted)}
+						>
+							{#if muted}<VolumeX />{:else}<Volume2 />{/if}
+						</Button>
+						<Slider
+							class="ml-2 h-8 min-w-0 flex-1"
+							type="single"
+							aria-label="Video position"
+							value={now}
+							max={duration}
+							step={1}
+							onValueChange={seek}
+						/>
+					</div>
+				{/if}
+			</div>
 			{#if duration && !loading}
 				<Timeline
 					clips={all}
@@ -399,8 +436,6 @@
 					{now}
 					{select}
 					{seek}
-					{play}
-					{paused}
 					{step}
 					{blank}
 					disabled={!!active}
