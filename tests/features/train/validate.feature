@@ -2,6 +2,14 @@ Feature: Measure known exercises in local video clips
   Background:
     Given I open "/train/validate" and select a local folder
 
+  Scenario: Restore the validation folder independently of previous exports
+    Given I selected a different folder on the classify page
+    When I return to validation with read access still granted
+    Then the last validation folder is rescanned without starting validation
+    When the browser requires renewed permission after a reload
+    Then I see the remembered folder name and can reconnect before any files are read
+    And a browser without persistent handles lets me reselect the remembered folder
+
   Scenario: Read a directory without uploading its contents
     Given the browser supports the native directory picker
     When I choose a folder containing nested folders

@@ -11,7 +11,7 @@
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import { cn } from '#lib/utils.js';
 	import { exercises, type ExerciseId } from '#lib/motion.js';
-	import Folder, { type LocalFile } from '#lib/train/Folder.svelte';
+	import LocalPicker, { type LocalFile } from '#lib/train/LocalPicker.svelte';
 	import { isHold, models, parseClip, qualities, type Model } from '#lib/train/clips.js';
 	import { measure } from '#lib/train/analyze.js';
 	import { summarize, within, type Result } from '#lib/train/metrics.js';
@@ -137,7 +137,7 @@
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
-		<Folder {onfiles} disabled={!!controller} />
+		<LocalPicker kind="validation" {onfiles} disabled={!!controller} />
 		<Field.FieldSet disabled={!!controller} class="grid grid-cols-2 items-end gap-3 md:grid-cols-3">
 			<Field.FieldLegend class="sr-only">Validation settings</Field.FieldLegend>
 			<Field.Field>

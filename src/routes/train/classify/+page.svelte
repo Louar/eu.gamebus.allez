@@ -26,7 +26,7 @@
 	import { stepFrame } from '#lib/train/step.js';
 	import { propose } from '#lib/train/analyze.js';
 	import { exportClip } from '#lib/train/export.js';
-	import Folder, { type LocalFile } from '#lib/train/Folder.svelte';
+	import LocalPicker, { type LocalFile } from '#lib/train/LocalPicker.svelte';
 	import Timeline from '#lib/train/Timeline.svelte';
 
 	let file = $state<File>(),
@@ -40,6 +40,7 @@
 	let clips = $state<Annotation[]>([]),
 		imported = $state<Annotation[]>([]);
 	let draft = $state<Annotation>(blank(0, 0));
+	let cuts = $state<number[]>([]);
 	let active = $state<AbortController>(),
 		progress = $state(0),
 		message = $state(''),
@@ -116,7 +117,7 @@
 	}
 	$effect(() => {
 		if (file && !loading && duration) {
-			const snapshot = $state.snapshot({ sourceId, clips, draft });
+			const snapshot = $state.snapshot({ sourceId, clips, draft, cuts });
 			void project(file, snapshot).catch(storageError);
 		}
 	});
@@ -141,6 +142,7 @@
 		});
 		sourceId = saved?.sourceId ?? (original ? (original.sourceId ?? '') : sourceName(next.name));
 		clips = saved?.clips ?? [];
+		cuts = saved?.cuts ?? [];
 		draft = saved?.draft ?? { ...blank(0, duration), ...original, start: 0, end: duration };
 		loading = false;
 	}
@@ -210,6 +212,8 @@
 	}
 	function save() {
 		if (!valid || duplicate || draft.status === 'exported' || active) return;
+		// A saved interval supplies its own edges. Don't leave phantom cuts when resized.
+		cuts = cuts.filter((t) => t < draft.start || t > draft.end);
 		const clip: Annotation = {
 			...draft,
 			males: draft.males ?? 0,
@@ -316,17 +320,15 @@
 <Card.Root>
 	<Card.Header>
 		<Card.Title>Local workout video</Card.Title><Card.Description>
-			Reopen the same file to resume your annotations on this device.
+			Resume your last selection on this device. Your browser may ask for access again.
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="grid items-end gap-4 md:grid-cols-3">
 		<Field.Field>
-			<Field.Label for={`${uid}-video`}>Video</Field.Label><Input
-				id={`${uid}-video`}
-				type="file"
-				accept="video/*"
+			<Field.Title>Video</Field.Title><LocalPicker
+				kind="video"
+				onvideo={open}
 				disabled={!!active || loading}
-				onchange={(e: Event) => open((e.target as HTMLInputElement).files?.[0])}
 			/>
 		</Field.Field>
 		{#if file}
@@ -339,7 +341,8 @@
 				/>
 			</Field.Field>
 			<Field.Field>
-				<Field.Title>Previous exports ({previous.length} matching)</Field.Title><Folder
+				<Field.Title>Previous exports ({previous.length} matching)</Field.Title><LocalPicker
+					kind="exports"
 					onfiles={readFolder}
 					disabled={!!active}
 				/>
@@ -387,11 +390,22 @@
 				onerror={() => (message = 'Unable to play this video in your browser.')}
 			></video>
 			{#if duration && !loading}
-				<div class="flex flex-wrap items-center gap-2">
-					<Button size="sm" onclick={play}>Play / pause</Button>
-					<Button variant="outline" size="sm" onclick={() => step(-1)}>
-						Previous frame
-					</Button><Button variant="outline" size="sm" onclick={() => step(1)}>Next frame</Button>
+				<Timeline
+					clips={all}
+					bind:draft
+					bind:cuts
+					bind:loop
+					{duration}
+					{now}
+					{select}
+					{seek}
+					{play}
+					{paused}
+					{step}
+					{blank}
+					disabled={!!active}
+					pause={() => video.pause()}
+				>
 					<LocalizedSelect
 						label="Playback speed"
 						value={String(speed)}
@@ -404,14 +418,9 @@
 							video.playbackRate = speed;
 						}}
 					/>
-					<Field.Field orientation="horizontal">
-						<Checkbox id={`${uid}-loop`} bind:checked={loop} /><Field.Label for={`${uid}-loop`}>
-							Loop clip
-						</Field.Label>
-					</Field.Field>
-				</div>
-				<Timeline clips={all} bind:draft {duration} {now} {select} {seek} />
+				</Timeline>
 				<p class="text-xs text-muted-foreground">
+					Seek on the ruler and split uncategorized footage. Drag either edge to trim a slice.
 					Space: play / pause · , / .: step frame · I / O: mark in / out · S: verify and save
 				</p>
 				<details class="rounded-xl border bg-card p-4">

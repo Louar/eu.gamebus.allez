@@ -2,6 +2,21 @@ Feature: Annotate local workout videos without uploading footage
   Background:
     Given I open "/train/classify" and select "Video title [cbKkB3POqaY].mp4"
 
+  Scenario: Slice without assigning exercises to the whole video
+    When I seek to 3000 ms on the time ruler and split
+    And I drag the start of the right slice to 3500 ms
+    Then two adjacent uncategorized slices meet at 3500 ms
+    When I verify only the right slice as a push-up interval
+    Then the left slice remains muted and is excluded from batch export
+    And I can select the left slice and trim it with either handle
+    And previous exports remain read-only on a separate track
+
+  Scenario: Restore the video and its previous exports
+    Given I selected a previous exports folder and made two cuts
+    When I return from the validation page
+    Then the workout and matching previous exports reopen with the saved cuts
+    And I can forget the last selection without deleting the annotations
+
   Scenario: Verify, export and reimport a clip
     Then the source ID is "cbKkB3POqaY"
     When I mark in at 12000 ms with I and out at 24500 ms with O
