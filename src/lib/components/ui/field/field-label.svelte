@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { Label } from "#lib/components/ui/label/index.js";
 	import { cn } from "#lib/utils.js";
-	import type { Label as LabelPrimitive } from "bits-ui";
+	import type { ComponentProps } from "svelte";
 
 	let {
 		ref = $bindable(null),
 		class: className,
 		children,
 		...restProps
-	}: LabelPrimitive.RootProps = $props();
+	}: ComponentProps<typeof Label> = $props();
 </script>
 
 <Label

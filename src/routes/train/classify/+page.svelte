@@ -1,8 +1,17 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { exercises, type ExerciseId } from '#lib/motion';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Progress } from '#lib/components/ui/progress/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
+	import ExercisePicker from '#lib/ExercisePicker.svelte';
+	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
+	import { exercises, type ExerciseId } from '#lib/motion.js';
 	import {
 		formatClip,
 		parseClip,
@@ -12,11 +21,11 @@
 		isHold,
 		type Annotation,
 		type Model
-	} from '#lib/train/clips';
-	import { project } from '#lib/train/drafts';
-	import { stepFrame } from '#lib/train/step';
-	import { propose } from '#lib/train/analyze';
-	import { exportClip } from '#lib/train/export';
+	} from '#lib/train/clips.js';
+	import { project } from '#lib/train/drafts.js';
+	import { stepFrame } from '#lib/train/step.js';
+	import { propose } from '#lib/train/analyze.js';
+	import { exportClip } from '#lib/train/export.js';
 	import Folder from '#lib/train/Folder.svelte';
 	import Timeline from '#lib/train/Timeline.svelte';
 
@@ -38,6 +47,7 @@
 		loading = $state(false);
 	let selectedModels = $state<Model[]>(['mediapipe']),
 		selectedIds = $state<ExerciseId[]>(['push-up']);
+	const uid = $props.id();
 	const all = $derived([...clips, ...imported.filter((c) => c.sourceId === sourceId)]);
 	const verified = $derived(clips.filter((c) => c.status === 'verified'));
 	const conflicts = $derived(
@@ -76,6 +86,16 @@
 	}
 	function storageError() {
 		storage = 'IndexedDB unavailable. Changes are only kept in this tab.';
+	}
+	function pickExercise(id: ExerciseId) {
+		draft.exercise = id;
+		draft.unit = isHold(id) ? 'ms' : 'x';
+	}
+	function toggleModel(id: Model, on: boolean) {
+		selectedModels = on ? [...selectedModels, id] : selectedModels.filter((m) => m !== id);
+	}
+	function toggleExercise(id: ExerciseId, on: boolean) {
+		selectedIds = on ? [...selectedIds, id] : selectedIds.filter((e) => e !== id);
 	}
 	$effect(() => {
 		if (file && !loading && duration) {
@@ -187,7 +207,9 @@
 			e.ctrlKey ||
 			e.altKey ||
 			e.metaKey ||
-			(e.target as HTMLElement)?.closest('input,select,textarea,video')
+			(e.target as HTMLElement)?.closest(
+				'input,select,textarea,video,[role="combobox"],[role="option"]'
+			)
 		)
 			return;
 		switch (e.key.toLowerCase()) {
@@ -275,37 +297,48 @@
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="grid items-end gap-4 md:grid-cols-3">
-		<label>
-			Video<input
+		<Field.Field>
+			<Field.Label for={`${uid}-video`}>Video</Field.Label><Input
+				id={`${uid}-video`}
 				type="file"
 				accept="video/*"
-				class="w-full text-sm file:mr-2 file:rounded-md file:border file:bg-muted file:p-2"
 				disabled={!!active || loading}
-				onchange={(e) => open(e.currentTarget.files?.[0])}
+				onchange={(e: Event) => open((e.target as HTMLInputElement).files?.[0])}
 			/>
-		</label>
+		</Field.Field>
 		{#if file}
-			<label>
-				Source ID<input type="text" bind:value={sourceId} disabled={!!active || loading} />
-			</label>
-			<div class="flex flex-col gap-1">
-				Previous exports ({all.length - clips.length} matching)<Folder
+			<Field.Field>
+				<Field.Label for={`${uid}-source`}>Source ID</Field.Label><Input
+					id={`${uid}-source`}
+					type="text"
+					bind:value={sourceId}
+					disabled={!!active || loading}
+				/>
+			</Field.Field>
+			<Field.Field>
+				<Field.Title>Previous exports ({all.length - clips.length} matching)</Field.Title><Folder
 					onfiles={readFolder}
 					disabled={!!active}
 				/>
-			</div>
+			</Field.Field>
 		{/if}
 	</Card.Content>
+	<Card.Footer class="border-t text-xs text-muted-foreground">
+		Local processing only. Videos stay on this device.
+	</Card.Footer>
 </Card.Root>
-{#if storage}<p role="alert">{storage}</p>{/if}
+{#if storage}
+	<Alert.Root variant="destructive">
+		<Alert.Description>{storage}</Alert.Description>
+	</Alert.Root>
+{/if}
 {#if message}<p role="status" class="font-medium">{message}</p>{/if}
 {#if active}<div class="flex items-center gap-3">
-		<progress value={progress} max="1"></progress>{Math.floor(progress * 100)}%<Button
-			variant="outline"
-			onclick={() => active?.abort()}
+		<Progress class="flex-1" value={progress * 100} aria-label="Processing progress" /><span
+			class="tabular-nums"
 		>
-			Cancel
-		</Button>
+			{Math.floor(progress * 100)}%
+		</span><Button variant="outline" onclick={() => active?.abort()}>Cancel</Button>
 	</div>{/if}
 {#if file}
 	<div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
@@ -336,18 +369,23 @@
 					<Button variant="outline" size="sm" onclick={() => step(-1)}>
 						Previous frame
 					</Button><Button variant="outline" size="sm" onclick={() => step(1)}>Next frame</Button>
-					<div>
-						<select
-							aria-label="Playback speed"
-							bind:value={speed}
-							onchange={(e) => (video.playbackRate = Number(e.currentTarget.value))}
-						>
-							{#each [0.25, 0.5, 0.75, 1, 1.5, 2] as rate}<option value={rate}>
-									{rate}x
-								</option>{/each}
-						</select>
-					</div>
-					<label><input type="checkbox" bind:checked={loop} /> Loop clip</label>
+					<LocalizedSelect
+						label="Playback speed"
+						value={String(speed)}
+						options={[0.25, 0.5, 0.75, 1, 1.5, 2].map((rate) => ({
+							value: String(rate),
+							label: `${rate}x`
+						}))}
+						onchange={(v: string) => {
+							speed = Number(v);
+							video.playbackRate = speed;
+						}}
+					/>
+					<Field.Field orientation="horizontal">
+						<Checkbox id={`${uid}-loop`} bind:checked={loop} /><Field.Label for={`${uid}-loop`}>
+							Loop clip
+						</Field.Label>
+					</Field.Field>
 				</div>
 				<Timeline clips={all} bind:draft {duration} {now} {select} {seek} />
 				<p class="text-xs text-muted-foreground">
@@ -355,33 +393,48 @@
 				</p>
 				<details class="rounded-xl border bg-card p-4">
 					<summary class="cursor-pointer font-semibold">Analyze video</summary>
-					<fieldset disabled={!!active} class="mt-3 flex flex-col gap-3">
-						<legend>Models</legend>
-						<div class="flex gap-4">
-							{#each Object.entries(models) as [id, name]}<label>
-									<input type="checkbox" value={id} bind:group={selectedModels} />
-									{name}
-								</label>{/each}
-						</div>
-						Exercises
-						<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-							{#each exercises as id}<label>
-									<input type="checkbox" value={id} bind:group={selectedIds} />
-									{id}
-								</label>{/each}
-						</div>
-						<p class="text-xs text-muted-foreground">
+					<Field.FieldSet disabled={!!active} class="mt-3 gap-4">
+						<Field.FieldSet class="gap-2">
+							<Field.FieldLegend variant="label">Models</Field.FieldLegend>
+							<div class="flex flex-wrap gap-x-4 gap-y-2">
+								{#each Object.entries(models) as [id, label] (id)}
+									<Field.Field orientation="horizontal">
+										<Checkbox
+											id={`${uid}-model-${id}`}
+											checked={selectedModels.includes(id as Model)}
+											onCheckedChange={(c) => toggleModel(id as Model, c === true)}
+										/><Field.Label for={`${uid}-model-${id}`}>{label}</Field.Label>
+									</Field.Field>
+								{/each}
+							</div>
+						</Field.FieldSet>
+						<Field.FieldSet class="gap-2">
+							<Field.FieldLegend variant="label">Exercises</Field.FieldLegend>
+							<div class="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+								{#each exercises as id (id)}
+									<Field.Field orientation="horizontal">
+										<Checkbox
+											id={`${uid}-exercise-${id}`}
+											checked={selectedIds.includes(id)}
+											onCheckedChange={(c) => toggleExercise(id, c === true)}
+										/><Field.Label for={`${uid}-exercise-${id}`}>{id}</Field.Label>
+									</Field.Field>
+								{/each}
+							</div>
+						</Field.FieldSet>
+						<Field.Description class="text-xs">
 							Review suggested bouts from each tracker. Pose confidence measures landmark visibility
 							on credited frames, not exercise certainty. Verify boundaries, counts and quality
 							manually.
-						</p>
+						</Field.Description>
 						<Button
+							class="self-start"
 							disabled={!selectedIds.length || !selectedModels.length || !!active}
 							onclick={() => run('Analyze')}
 						>
 							Analyze video
 						</Button>
-					</fieldset>
+					</Field.FieldSet>
 				</details>
 			{/if}
 		</div>
@@ -403,68 +456,111 @@
 						</Card.Description>{/if}
 				</Card.Header>
 				<Card.Content class="flex flex-col gap-3">
-					<fieldset
-						class="grid grid-cols-2 gap-3"
+					<Field.FieldSet
 						disabled={!!active || draft.status === 'exported'}
+						class="grid grid-cols-2 items-end gap-3"
 					>
-						<label>Start (ms)<input type="number" min="0" bind:value={draft.start} /></label><label>
-							End (ms)<input type="number" min="1" max={duration} bind:value={draft.end} />
-						</label>
+						<Field.Field>
+							<Field.Label for={`${uid}-start`}>Start (ms)</Field.Label><Input
+								id={`${uid}-start`}
+								type="number"
+								min="0"
+								bind:value={draft.start}
+							/>
+						</Field.Field>
+						<Field.Field>
+							<Field.Label for={`${uid}-end`}>End (ms)</Field.Label><Input
+								id={`${uid}-end`}
+								type="number"
+								min="1"
+								max={duration}
+								bind:value={draft.end}
+							/>
+						</Field.Field>
 						<Button variant="outline" onclick={() => mark('start')}>Mark in</Button><Button
 							variant="outline"
 							onclick={() => mark('end')}
 						>
 							Mark out
 						</Button>
-						<label class="col-span-2">
-							Exercise<select
-								bind:value={draft.exercise}
-								onchange={(e) =>
-									(draft.unit = isHold(e.currentTarget.value as ExerciseId) ? 'ms' : 'x')}
-							>
-								{#each exercises as id}<option value={id}>{id}</option>{/each}
-							</select>
-						</label>
-						<label>
-							Value<input
+						<Field.Field class="col-span-2">
+							<Field.Label>Exercise</Field.Label><ExercisePicker
+								label="Exercise"
+								value={draft.exercise}
+								onchange={pickExercise}
+							/>
+						</Field.Field>
+						<Field.Field>
+							<Field.Label for={`${uid}-value`}>Value</Field.Label><Input
+								id={`${uid}-value`}
 								type="number"
 								min="0"
 								step={draft.unit === 's' ? 0.001 : 1}
 								bind:value={draft.value}
 							/>
-						</label>
-						<label>
-							Unit<select bind:value={draft.unit}>
-								<option value="x">x · reps</option><option value="s">s · seconds</option><option
-									value="ms"
-								>
-									ms · milliseconds
-								</option>
-							</select>
-						</label>
-						<label>Males<input type="number" min="0" bind:value={draft.males} /></label><label>
-							Females<input type="number" min="0" bind:value={draft.females} />
-						</label>
-						<label class="col-span-2">
-							Execution quality<select bind:value={draft.quality}>
-								<option value={undefined}>Unspecified</option>{#each qualities as q}<option
-										value={q}
-									>
-										{q}
-									</option>{/each}
-							</select>
-						</label>
-					</fieldset>
-					{#if wrongUnit}<p role="alert">
-							{isHold(draft.exercise)
-								? 'Choose seconds or milliseconds for this hold.'
-								: 'Choose repetitions for this exercise.'}
-						</p>{/if}
-					{#if conflicts.length}<p role="alert" class="text-studio-rust">
-							{duplicate
-								? 'Duplicate interval and exercise'
-								: `Overlaps ${conflicts.length} other interval(s)`}
-						</p>{/if}
+						</Field.Field>
+						<Field.Field>
+							<Field.Label>Unit</Field.Label><LocalizedSelect
+								label="Unit"
+								value={draft.unit}
+								onchange={(v: 'x' | 's' | 'ms') => (draft.unit = v)}
+								options={[
+									{ value: 'x', label: 'x · reps' },
+									{ value: 's', label: 's · seconds' },
+									{ value: 'ms', label: 'ms · milliseconds' }
+								]}
+							/>
+						</Field.Field>
+						<Field.Field>
+							<Field.Label for={`${uid}-males`}>Males</Field.Label><Input
+								id={`${uid}-males`}
+								type="number"
+								min="0"
+								bind:value={draft.males}
+							/>
+						</Field.Field>
+						<Field.Field>
+							<Field.Label for={`${uid}-females`}>Females</Field.Label><Input
+								id={`${uid}-females`}
+								type="number"
+								min="0"
+								bind:value={draft.females}
+							/>
+						</Field.Field>
+						<Field.Field class="col-span-2">
+							<Field.Label>Execution quality</Field.Label><LocalizedSelect
+								label="Execution quality"
+								value={draft.quality ?? ''}
+								onchange={(v: string) =>
+									(draft.quality = v ? (v as Annotation['quality']) : undefined)}
+								options={[
+									{ value: '', label: 'Unspecified' },
+									...qualities.map((q) => ({
+										value: q,
+										label: q.charAt(0).toUpperCase() + q.slice(1)
+									}))
+								]}
+							/>
+						</Field.Field>
+					</Field.FieldSet>
+					{#if wrongUnit}
+						<Alert.Root variant="destructive">
+							<Alert.Description>
+								{isHold(draft.exercise)
+									? 'Choose seconds or milliseconds for this hold.'
+									: 'Choose repetitions for this exercise.'}
+							</Alert.Description>
+						</Alert.Root>
+					{/if}
+					{#if conflicts.length}
+						<Alert.Root variant="destructive">
+							<Alert.Description>
+								{duplicate
+									? 'Duplicate interval and exercise'
+									: `Overlaps ${conflicts.length} other interval(s)`}
+							</Alert.Description>
+						</Alert.Root>
+					{/if}
 					<p class="text-xs break-all text-muted-foreground">
 						{valid
 							? filename
@@ -509,14 +605,22 @@
 				Export verified ({verified.length})
 			</Button>
 			{#each [...all].sort((a, b) => a.start - b.start) as c (c.id)}
-				<div class="flex flex-wrap items-center gap-2 border-t pt-2">
+				<Separator />
+				<div class="flex flex-wrap items-center gap-2">
 					<button
 						class="flex flex-1 flex-wrap items-center gap-3 text-left"
 						onclick={() => select(c)}
 					>
-						<strong class="capitalize" class:text-studio-rust={c.status === 'proposed'}>
+						<Badge
+							variant={c.status === 'proposed'
+								? 'destructive'
+								: c.status === 'exported'
+									? 'outline'
+									: 'secondary'}
+							class="capitalize"
+						>
 							{c.status}
-						</strong><span class="font-mono">{c.start}–{c.end} ms</span>{c.exercise} · {c.value}{c.unit}
+						</Badge><span class="font-mono">{c.start}–{c.end} ms</span>{c.exercise} · {c.value}{c.unit}
 						{c.model ? models[c.model] : ''}
 						{c.confidence !== undefined ? `· ${c.confidence}% pose` : ''}
 					</button>

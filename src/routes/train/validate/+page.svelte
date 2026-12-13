@@ -1,9 +1,16 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
+	import ExercisePicker from '#lib/ExercisePicker.svelte';
+	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
+	import { cn } from '#lib/utils.js';
 	import { exercises, type ExerciseId } from '#lib/motion.js';
-	import { name } from '#lib/words.js';
 	import Folder from '#lib/train/Folder.svelte';
 	import { isHold, models, parseClip, qualities, type Model } from '#lib/train/clips.js';
 	import { measure } from '#lib/train/analyze.js';
@@ -17,6 +24,7 @@
 	let quality = $state('all');
 	let reps = $state(1);
 	let percent = $state(5);
+	const uid = $props.id();
 	const hold = $derived(isHold(exercise));
 	const tolerance = $derived(hold ? percent : reps);
 	const invalid = $derived(
@@ -118,106 +126,168 @@
 
 <svelte:head><title>Validate exercises | Allez</title></svelte:head>
 
-<h1 class="text-2xl font-semibold">Validate exercises</h1>
+<h1 class="text-3xl font-bold tracking-tight">Validate exercises</h1>
 
-<Folder {onfiles} disabled={!!controller} />
-
-<fieldset disabled={!!controller} class="grid grid-cols-2 gap-3 md:grid-cols-3">
-	<legend class="sr-only">Validation settings</legend>
-	<label>
-		Exercise
-		<select bind:value={exercise} onchange={reset}>
-			{#each exercises as id}<option value={id}>{name(id)}</option>{/each}
-		</select>
-	</label>
-	<label>
-		Model
-		<select bind:value={model} onchange={reset}>
-			{#each Object.entries(models) as [id, label]}<option value={id}>{label}</option>{/each}
-		</select>
-	</label>
-	<label>
-		Gender
-		<select bind:value={gender} onchange={reset}>
-			<option value="all">All</option><option value="male">Male</option><option value="female">
-				Female
-			</option>
-		</select>
-	</label>
-	<label>
-		People
-		<select bind:value={people} onchange={reset}>
-			<option value="any">Any</option><option value="one">1</option>
-		</select>
-	</label>
-	<label>
-		Quality
-		<select bind:value={quality} onchange={reset}>
-			<option value="all">All</option>
-			{#each qualities as q}<option value={q}>
-					{q.charAt(0).toUpperCase() + q.slice(1)}
-				</option>{/each}
-			<option value="unspecified">Unspecified</option>
-		</select>
-	</label>
-	{#if hold}
-		<label>
-			Tolerance (% of expected duration)<input
-				type="number"
-				min="0"
-				step="any"
-				required
-				bind:value={percent}
-			/>
-		</label>
-	{:else}
-		<label>
-			Tolerance (reps)<input type="number" min="0" step="1" required bind:value={reps} />
-		</label>
-	{/if}
-</fieldset>
-
-<section class="flex flex-col gap-3">
-	<p class="text-muted-foreground">
-		{selected.length} of {clips.length} clips match. Mixed clips match either gender.
-		{#if files.length > clips.length}{files.length - clips.length} unrecognized files skipped.{/if}
-	</p>
-	{#if files.length > clips.length}
-		<details>
-			<summary>Unrecognized filenames</summary>
-			{#each files.filter((f) => !parseClip(f.name)) as f}<p class="break-all">
-					{f.webkitRelativePath || f.name}
-				</p>{/each}
-		</details>
-	{/if}
-	{#if controller}
-		<div class="flex items-center gap-3">
-			<Progress aria-label="Validation progress" value={progress} />
-			<span class="tabular-nums">{Math.floor(progress)}%</span>
-			<Button
-				variant="outline"
-				disabled={cancelled}
-				onclick={() => {
-					cancelled = true;
-					controller?.abort();
-				}}
-			>
-				{cancelled ? 'Cancelling...' : 'Cancel'}
-			</Button>
+<Card.Root>
+	<Card.Header>
+		<Card.Title>Validation settings</Card.Title><Card.Description>
+			Detect repetitions and holds in exported clips and score them against their filenames.
+		</Card.Description>
+	</Card.Header>
+	<Card.Content class="flex flex-col gap-4">
+		<Folder {onfiles} disabled={!!controller} />
+		<Field.FieldSet disabled={!!controller} class="grid grid-cols-2 items-end gap-3 md:grid-cols-3">
+			<Field.FieldLegend class="sr-only">Validation settings</Field.FieldLegend>
+			<Field.Field>
+				<Field.Label>Exercise</Field.Label><ExercisePicker
+					label="Exercise"
+					value={exercise}
+					onchange={(id: ExerciseId) => {
+						exercise = id;
+						reset();
+					}}
+				/>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label>Model</Field.Label><LocalizedSelect
+					label="Model"
+					value={model}
+					onchange={(v: Model) => {
+						model = v;
+						reset();
+					}}
+					options={Object.entries(models).map(([value, label]) => ({
+						value: value as Model,
+						label
+					}))}
+				/>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label>Gender</Field.Label><LocalizedSelect
+					label="Gender"
+					value={gender}
+					onchange={(v: string) => {
+						gender = v;
+						reset();
+					}}
+					options={[
+						{ value: 'all', label: 'All' },
+						{ value: 'male', label: 'Male' },
+						{ value: 'female', label: 'Female' }
+					]}
+				/>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label>People</Field.Label><LocalizedSelect
+					label="People"
+					value={people}
+					onchange={(v: string) => {
+						people = v;
+						reset();
+					}}
+					options={[
+						{ value: 'any', label: 'Any' },
+						{ value: 'one', label: '1' }
+					]}
+				/>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label>Quality</Field.Label><LocalizedSelect
+					label="Quality"
+					value={quality}
+					onchange={(v: string) => {
+						quality = v;
+						reset();
+					}}
+					options={[
+						{ value: 'all', label: 'All' },
+						...qualities.map((q) => ({ value: q, label: q.charAt(0).toUpperCase() + q.slice(1) })),
+						{ value: 'unspecified', label: 'Unspecified' }
+					]}
+				/>
+			</Field.Field>
+			{#if hold}
+				<Field.Field>
+					<Field.Label for={`${uid}-tolerance`}>
+						Tolerance (% of expected duration)
+					</Field.Label><InputGroup.Root>
+						<InputGroup.Input
+							id={`${uid}-tolerance`}
+							type="number"
+							min="0"
+							step="any"
+							required
+							bind:value={percent}
+						/>
+						<InputGroup.Addon align="inline-end">
+							<InputGroup.Text>%</InputGroup.Text>
+						</InputGroup.Addon>
+					</InputGroup.Root>
+				</Field.Field>
+			{:else}
+				<Field.Field>
+					<Field.Label for={`${uid}-tolerance`}>Tolerance (reps)</Field.Label><InputGroup.Root>
+						<InputGroup.Input
+							id={`${uid}-tolerance`}
+							type="number"
+							min="0"
+							step="1"
+							required
+							bind:value={reps}
+						/>
+						<InputGroup.Addon align="inline-end">
+							<InputGroup.Text>reps</InputGroup.Text>
+						</InputGroup.Addon>
+					</InputGroup.Root>
+				</Field.Field>
+			{/if}
+		</Field.FieldSet>
+		<div class="flex flex-col gap-3">
+			<p class="text-muted-foreground">
+				{selected.length} of {clips.length} clips match. Mixed clips match either gender.
+				{#if files.length > clips.length}{files.length - clips.length} unrecognized files skipped.{/if}
+			</p>
+			{#if files.length > clips.length}
+				<details>
+					<summary class="cursor-pointer font-medium">Unrecognized filenames</summary>
+					{#each files.filter((f) => !parseClip(f.name)) as f (f.name)}<p class="break-all">
+							{f.webkitRelativePath || f.name}
+						</p>{/each}
+				</details>
+			{/if}
+			{#if controller}
+				<div class="flex items-center gap-3">
+					<Progress aria-label="Validation progress" value={progress} />
+					<span class="tabular-nums">{Math.floor(progress)}%</span>
+					<Button
+						variant="outline"
+						disabled={cancelled}
+						onclick={() => {
+							cancelled = true;
+							controller?.abort();
+						}}
+					>
+						{cancelled ? 'Cancelling...' : 'Cancel'}
+					</Button>
+				</div>
+			{:else}
+				<Button size="lg" disabled={!selected.length || invalid} onclick={start}>
+					Start validation
+				</Button>
+			{/if}
+			<p role="status" class="break-all">
+				{#if controller || cancelled || results.length}
+					{controller ? 'Validating' : cancelled ? 'Cancelled' : 'Complete'}: {results.length}/{selected.length}
+					processed, {errors} errors.
+					{#if controller}{selected[results.length]?.file.name ?? ''}{/if}
+				{/if}
+			</p>
 		</div>
-	{:else}
-		<Button size="lg" disabled={!selected.length || invalid} onclick={start}>
-			Start validation
-		</Button>
-	{/if}
-	<p role="status" class="break-all">
-		{#if controller || cancelled || results.length}
-			{controller ? 'Validating' : cancelled ? 'Cancelled' : 'Complete'}: {results.length}/{selected.length}
-			processed, {errors} errors.
-			{#if controller}{selected[results.length]?.file.name ?? ''}{/if}
-		{/if}
-	</p>
-</section>
+	</Card.Content>
+	<Card.Footer class="border-t text-xs text-muted-foreground">
+		Local processing only. Videos stay on this device.
+	</Card.Footer>
+</Card.Root>
 
 {#if rows.length}
 	<section class="flex min-w-0 flex-col gap-2">
@@ -226,94 +296,97 @@
 			n excludes errors. MAE is mean absolute error. Bias is the mean detected minus expected value.
 			Time ratio is total processing time divided by total video time.
 		</p>
-		<div class="overflow-x-auto">
-			<table aria-label="Overall accuracy and breakdowns">
-				<thead>
-					<tr>
-						<th>Group</th><th>n</th><th>Exact</th><th>
-							Within {invalid ? '-' : tolerance}{hold ? '%' : ' reps'}
-						</th><th>MAE</th><th>Bias</th><th>Processing</th><th>Video</th><th>Time ratio</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each rows as [label, row]}
-						<tr class={label === 'Overall' ? 'bg-muted font-semibold' : ''}>
-							<th scope="row">{label}</th><td>{row.n}</td><td>{rate(row.exact, row.n)}</td><td>
-								{invalid ? '-' : rate(row.within, row.n)}
-							</td>
-							<td>{(row.absolute / row.n).toFixed(2)}</td><td>{signed(row.signed / row.n)}</td>
-							<td>{(row.processingMs / 1000).toFixed(2)} s</td><td>
-								{(row.durationMs / 1000).toFixed(2)} s
-							</td>
-							<td>{row.durationMs ? (row.processingMs / row.durationMs).toFixed(2) + 'x' : '-'}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+		<Table.Root
+			aria-label="Overall accuracy and breakdowns"
+			class="tabular-nums [&_td:not(:first-child)]:text-right [&_th:not(:first-child)]:text-right"
+		>
+			<Table.Header>
+				<Table.Row>
+					<Table.Head>Group</Table.Head><Table.Head>n</Table.Head><Table.Head>
+						Exact
+					</Table.Head><Table.Head>
+						Within {invalid ? '-' : tolerance}{hold ? '%' : ' reps'}
+					</Table.Head><Table.Head>MAE</Table.Head><Table.Head>Bias</Table.Head><Table.Head>
+						Processing
+					</Table.Head><Table.Head>Video</Table.Head><Table.Head>Time ratio</Table.Head>
+				</Table.Row>
+			</Table.Header>
+			<Table.Body>
+				{#each rows as [label, row] (label)}
+					<Table.Row class={cn(label === 'Overall' && 'bg-muted font-semibold')}>
+						<Table.Head scope="row">{label}</Table.Head><Table.Cell>{row.n}</Table.Cell><Table.Cell>
+							{rate(row.exact, row.n)}
+						</Table.Cell><Table.Cell>
+							{invalid ? '-' : rate(row.within, row.n)}
+						</Table.Cell>
+						<Table.Cell>{(row.absolute / row.n).toFixed(2)}</Table.Cell><Table.Cell>
+							{signed(row.signed / row.n)}
+						</Table.Cell>
+						<Table.Cell>{(row.processingMs / 1000).toFixed(2)} s</Table.Cell><Table.Cell>
+							{(row.durationMs / 1000).toFixed(2)} s
+						</Table.Cell>
+						<Table.Cell>
+							{row.durationMs ? (row.processingMs / row.durationMs).toFixed(2) + 'x' : '-'}
+						</Table.Cell>
+					</Table.Row>
+				{/each}
+			</Table.Body>
+		</Table.Root>
 	</section>
 {/if}
 
 {#if results.length}
 	<section class="flex min-w-0 flex-col gap-2">
 		<h2 class="text-lg font-semibold">Files ({hold ? 'ms' : 'reps'})</h2>
-		<div class="overflow-x-auto">
-			<table aria-label="Per-file results">
-				<thead>
-					<tr>
-						<th>File</th><th>Expected</th><th>Detected</th><th>Difference</th><th>Video</th><th>
-							Processing
-						</th><th>Result</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each results as result}
-						<tr>
-							<th scope="row" class="min-w-48 break-all whitespace-normal">
-								{result.filename}
-							</th><td>{result.expected}</td>
-							{#if 'error' in result}
-								<td colspan="3">-</td>
-							{:else}
-								<td>{result.detected}</td><td>{signed(result.detected - result.expected)}</td><td>
-									{(result.durationMs / 1000).toFixed(2)} s
-								</td>
-							{/if}
-							<td>{(result.processingMs / 1000).toFixed(2)} s</td>
-							{#if 'error' in result}
-								<td class="min-w-40 whitespace-normal text-destructive">Error: {result.error}</td>
-							{:else}
-								<td>
-									{result.detected === result.expected
-										? 'Exact'
-										: invalid
-											? '-'
-											: within(result, tolerance)
-												? 'Within tolerance'
-												: 'Outside tolerance'}
-								</td>
-							{/if}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+		<Table.Root
+			aria-label="Per-file results"
+			class="tabular-nums [&_td:not(:first-child)]:text-right [&_th:not(:first-child)]:text-right"
+		>
+			<Table.Header>
+				<Table.Row>
+					<Table.Head>File</Table.Head><Table.Head>Expected</Table.Head><Table.Head>
+						Detected
+					</Table.Head><Table.Head>Difference</Table.Head><Table.Head>Video</Table.Head><Table.Head>
+						Processing
+					</Table.Head><Table.Head>Result</Table.Head>
+				</Table.Row>
+			</Table.Header>
+			<Table.Body>
+				{#each results as result (result.filename)}
+					<Table.Row>
+						<Table.Head scope="row" class="min-w-48 break-all whitespace-normal">
+							{result.filename}
+						</Table.Head><Table.Cell>{result.expected}</Table.Cell>
+						{#if 'error' in result}
+							<Table.Cell colspan={3}>-</Table.Cell>
+						{:else}
+							<Table.Cell>{result.detected}</Table.Cell><Table.Cell>
+								{signed(result.detected - result.expected)}
+							</Table.Cell><Table.Cell>
+								{(result.durationMs / 1000).toFixed(2)} s
+							</Table.Cell>
+						{/if}
+						<Table.Cell>{(result.processingMs / 1000).toFixed(2)} s</Table.Cell>
+						{#if 'error' in result}
+							<Table.Cell class="min-w-40 text-right whitespace-normal text-destructive">
+								Error: {result.error}
+							</Table.Cell>
+						{:else}
+							<Table.Cell>
+								{#if result.detected === result.expected}
+									<Badge>Exact</Badge>
+								{:else if invalid}
+									-
+								{:else if within(result, tolerance)}
+									<Badge variant="secondary">Within tolerance</Badge>
+								{:else}
+									<Badge variant="outline">Outside tolerance</Badge>
+								{/if}
+							</Table.Cell>
+						{/if}
+					</Table.Row>
+				{/each}
+			</Table.Body>
+		</Table.Root>
 	</section>
 {/if}
-
-<style>
-	table {
-		width: 100%;
-		text-align: right;
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
-	}
-	th,
-	td {
-		padding: 0.5rem;
-		border-bottom: 1px solid var(--border);
-	}
-	th:first-child {
-		text-align: left;
-	}
-</style>
