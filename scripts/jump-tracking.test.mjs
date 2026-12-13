@@ -55,6 +55,22 @@ test('a confirmed starting crouch and linked crouched landings support two squat
 	assert.equal(updates.filter((u) => u.rep).length, 1);
 });
 
+test('sub-threshold ankle lift needs substantial hip rise and both feet clear', () => {
+	const hop = pose({ lift: 2.5, drop: -10 });
+	const cycle = [stand, stand, hop, stand];
+	assert.equal(reps('pogo-jump', cycle), 1);
+	hop.points.right_foot_index.y = stand.points.right_foot_index.y;
+	assert.equal(reps('pogo-jump', cycle), 0);
+});
+
+test('small pogo hops can start on soft knees and vary in height', () => {
+	const contact = pose({ kneeOffset: 11 });
+	assert.equal(
+		reps('pogo-jump', [contact, contact, pose({ lift: 4 }), contact, pose({ lift: 17 }), contact]),
+		2
+	);
+});
+
 test('soft-kneed pogo contacts can separate two short hops', () => {
 	const soft = pose({ drop: 4, kneeOffset: 10 });
 	const cycle = [stand, stand, soft, soft, hop, soft, soft, hop, soft, soft];

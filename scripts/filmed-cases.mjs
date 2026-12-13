@@ -20,6 +20,41 @@ const holdWindow = (athlete, start, duration, seconds) => ({
 const independentJacks =
 	'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_jumping_jack.mp4';
 export const filmedCases = {
+	'sit-up-partial': {
+		url: 'https://www.strengthlog.com/wp-content/uploads/2020/03/Crunch.gif',
+		frames: 28,
+		filter: 'fps=10,scale=640:-2',
+		expected: { 'sit-up': 1 }
+	},
+	'dead-bug': {
+		url: 'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_dead_bug.mp4',
+		duration: 13.8,
+		frames: 138,
+		filter: 'fps=10,scale=640:-2',
+		expected: { 'dead-bug': 2, 'bicycle-crunch': 0 }
+	},
+	'dead-bug-end': {
+		url: 'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_dead_bug.mp4',
+		start: 13.9,
+		duration: 13.8,
+		frames: 138,
+		filter: 'fps=10,scale=640:-2',
+		expected: { 'dead-bug': 2, 'bicycle-crunch': 0 }
+	},
+	'pogo-jump': {
+		url: 'https://media.physitrack.com/exercises/195c936f-b5e9-4efd-a67f-d6f2485b1b20/en/video_720p.mp4',
+		start: 38,
+		duration: 3,
+		frames: 30,
+		filter: 'fps=10,scale=640:-2',
+		expected: { 'pogo-jump': 5, 'squat-jump': 0 }
+	},
+	'squat-jump': {
+		url: 'https://www.strengthlog.com/wp-content/uploads/2025/09/jump-squat.gif',
+		frames: 26,
+		filter: 'fps=10,scale=360:-2',
+		expected: { 'squat-jump': 2, 'pogo-jump': 0 }
+	},
 	'squat-hold': holdWindow('A', 12, 5, 4.9),
 	'squat-hold-shallow': holdWindow('A', 8.8, 1.5, 0),
 	'squat-hold-second': holdWindow('B', 17, 3, 2.9),

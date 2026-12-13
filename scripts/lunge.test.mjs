@@ -56,6 +56,34 @@ for (const [direction, opposite, frames] of [
 			assert.ok(replay(opposite, cycle).every((r) => r.phase !== 'split' && !r.rep));
 		}
 	});
+	test(`${direction} detects either stepping foot with little horizontal travel`, () => {
+		const [start, , split] = structuredClone(frames);
+		const foot = direction === 'forward' ? 'left_ankle' : 'right_ankle';
+		split.points[foot].x = start.points[foot].x;
+		split.points[foot].y = start.points[foot].y + (direction === 'forward' ? 75 : -75);
+		const other = [start, split, start].map((frame) => structuredClone(frame));
+		for (const { points } of other)
+			for (const j of ['shoulder', 'hip', 'knee', 'ankle']) {
+				const l = `left_${j}`,
+					r = `right_${j}`;
+				[points[l], points[r]] = [points[r], points[l]];
+			}
+		for (const cycle of [[start, split, start], other]) {
+			assert.equal(replay(direction, cycle).filter((u) => u.rep).length, 1);
+			assert.ok(replay(opposite, cycle).every((u) => !u.rep));
+		}
+	});
+	test(`${direction} can recover after one obscured ankle`, () => {
+		const [start, , split, finish] = frames;
+		const hidden = structuredClone(split);
+		delete hidden.points.left_ankle;
+		const tracker = new Tracker(`${direction}-lunge`);
+		const sequence = [start, start, split, split, hidden, finish, finish];
+		assert.deepEqual(
+			sequence.flatMap((f, i) => (tracker.update({ ...f, timestamp: i / 10 }).rep ? [i] : [])),
+			[6]
+		);
+	});
 	test(`${direction} rejects static split, walking through, and an occluded return`, () => {
 		const [start, step, split, finish] = frames;
 		const wrong = structuredClone(finish);

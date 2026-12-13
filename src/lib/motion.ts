@@ -4,6 +4,7 @@ import {
 	compoundCycles,
 	compoundIds,
 	compoundPosture,
+	endOnBug,
 	isCompound
 } from './compound-motion.ts';
 import { compoundShape } from './compound-demo.ts';
@@ -92,15 +93,12 @@ const cycles = {
 } as const;
 type Phase = (typeof cycles)[ExerciseId][number] | 'waiting' | 'lost';
 
+const usable = (q?: Keypoint) =>
+	q && Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.score) && q.score >= 0.25;
+
 function trackedSide(id: ExerciseId, f: PoseFrame) {
 	if (f.missing || !(f.width > 0 && f.height > 0)) return;
 	const p = f.points;
-	const usable = (q?: Keypoint) =>
-		q &&
-		Number.isFinite(q.x) &&
-		Number.isFinite(q.y) &&
-		Number.isFinite(q.score) &&
-		q.score >= 0.25;
 	const jack = id === 'front-jack' || id === 'jumping-jack';
 	if (id === 'bicycle-crunch') {
 		if (sides.some((s) => legAndTorsoJoints.some((j) => !usable(p[`${s}_${j}`])))) return;
@@ -113,10 +111,24 @@ function trackedSide(id: ExerciseId, f: PoseFrame) {
 		const arms = sides.filter((s) => ['elbow', 'wrist'].every((j) => usable(p[`${s}_${j}`])));
 		return arms.length === 2 && p.right_wrist.score > p.left_wrist.score ? 'right' : arms[0];
 	}
-	const needsArms =
-		alternating(id) || jack || id === 'push-up' || id === 'burpee' || id === 'plank';
+	if (id === 'dead-bug') {
+		if (
+			!sides.every((s) => ['shoulder', 'hip', 'wrist', 'knee'].every((j) => usable(p[`${s}_${j}`])))
+		)
+			return;
+		return endOnBug(f) || sides.every((s) => usable(p[`${s}_ankle`])) ? 'left' : undefined;
+	}
+	const needsArms = jack || id === 'push-up' || id === 'burpee' || id === 'plank';
 	const needed = needsArms ? joints : legAndTorsoJoints;
 	const visible = sides.filter((s) => needed.every((j) => usable(p[`${s}_${j}`])));
+	// Overhead hands can leave the frame during the upright part of a burpee.
+	if (id === 'burpee' && !visible.length)
+		return sides.find((s) => {
+			if (!legAndTorsoJoints.every((j) => usable(p[`${s}_${j}`]))) return false;
+			const shoulder = p[`${s}_shoulder`],
+				hip = p[`${s}_hip`];
+			return hip.y - shoulder.y > 0.72 * dist(hip, shoulder);
+		});
 	if (
 		!visible.length ||
 		((jack || (isCompound(id) && id !== 'glute-bridge')) && visible.length !== 2)
@@ -139,7 +151,8 @@ function classify(
 	f: PoseFrame,
 	ground: number | undefined,
 	side: ReturnType<typeof trackedSide>,
-	enteringBurpee = false
+	enteringBurpee = false,
+	lying?: PoseFrame
 ): Phase {
 	if (!side) return 'lost';
 	const p = f.points;
@@ -214,8 +227,20 @@ function classify(
 	if (id === 'sit-up') {
 		// A seated hip stays near ankle height, with either bent or extended legs.
 		if (Math.abs(h.y - a.y) < scale * 0.65 && Math.abs(a.x - h.x) > scale * 0.35) {
-			if (floor && (s.x - h.x) * (a.x - h.x) < 0) return 'lying';
-			if (upright) return 'seated';
+			const rise = (h.y - s.y) / scale;
+			const start = lying?.points[`${side}_shoulder`],
+				hip = lying?.points[`${side}_hip`];
+			if (
+				start &&
+				hip &&
+				usable(start) &&
+				usable(hip) &&
+				rise > 0.37 &&
+				h.y - s.y - (hip.y - start.y) > 0.18 * scale
+			)
+				return 'seated';
+			if (Math.abs(rise) < 0.35 && (s.x - h.x) * (a.x - h.x) < 0) return 'lying';
+			if (rise > 0.55) return 'seated';
 		}
 		return 'waiting';
 	}
@@ -256,9 +281,31 @@ function classify(
 	if (id === 'burpee') {
 		if (stand && ground !== undefined && ground - a.y > 0.18 * scale) return 'jump';
 		if (stand) return 'standing';
-		if (squat || (knee < 115 && a.y > h.y && dist(w, a) < 1.15 * scale)) return 'tuck';
+		if (squat || (!upright && knee < 115 && a.y > h.y && dist(w, a) < 1.15 * scale)) return 'tuck';
 		// The feet can still be travelling back as the straight arms take weight.
 		// Only use this as entry, never as the required push back up.
+		if (
+			enteringBurpee &&
+			floor &&
+			h.y < s.y &&
+			knee > 145 &&
+			angle(s, h, a) > 145 &&
+			angle(s, e, w) > 135 &&
+			w.y - s.y > 0.65 * scale &&
+			Math.abs(w.y - a.y) < 1.1 * scale &&
+			sides.every((v) => {
+				const [sh, el, wr] = ['shoulder', 'elbow', 'wrist'].map((j) => p[`${v}_${j}`]);
+				return (
+					usable(sh) &&
+					usable(el) &&
+					usable(wr) &&
+					angle(sh, el, wr) > 135 &&
+					wr.y > el.y &&
+					el.y > sh.y
+				);
+			})
+		)
+			return 'support';
 		if (
 			enteringBurpee &&
 			floor &&
@@ -296,7 +343,8 @@ function classify(
 				Math.abs(e.y - a.y) < 0.65 * scale
 				? 'plank'
 				: 'waiting';
-		if (w.y > s.y + 0.14 * scale && Math.abs(w.y - a.y) < 0.85 * scale) {
+		const floorTolerance = id === 'burpee' && elbow > 155 && knee > 150 ? 0.95 : 0.85;
+		if (w.y > s.y + 0.14 * scale && Math.abs(w.y - a.y) < floorTolerance * scale) {
 			if (elbow > 149) return 'support';
 			if (elbow < 123 && w.y > e.y + 0.19 * scale) return 'lowered';
 			// Chest-to-floor burpees can fold the forearm nearly level with the mat.
@@ -329,7 +377,7 @@ function phaseQuality(id: ExerciseId, phase: Phase, f: PoseFrame, side: (typeof 
 		case 'lying':
 			return ramp(Math.abs(h.y - s.y) / scale, 0.63, 0.1);
 		case 'seated':
-			return ramp((h.y - s.y) / scale, 0.72, 0.95);
+			return 5 + 0.95 * ramp((h.y - s.y) / scale, 0.45, 0.95);
 		case 'open':
 			return ramp(Math.abs(p.left_ankle.x - p.right_ankle.x) / scale, 0.55, 2);
 		case 'forward': {
@@ -419,8 +467,26 @@ export class Tracker implements ExerciseTracker {
 				: side && this.id === 'burpee' && this.anchor
 					? burpeeFlight(f, side, this.anchor, this.index === cycles.burpee.length - 1)
 					: undefined;
-		const phase = observation?.phase ?? classify(this.id, f, undefined, side, this.index === 1);
+		const phase =
+			observation?.phase ?? classify(this.id, f, undefined, side, this.index === 1, this.anchor);
 		if (!side || phase === 'lost') {
+			// Freeze one incomplete limb sample, not a missing pose. Keep the last
+			// good timestamp so repeated losses cannot extend the grace period.
+			if (
+				!side &&
+				!f.missing &&
+				f.width > 0 &&
+				f.height > 0 &&
+				this.index > 0 &&
+				(this.id.endsWith('lunge') || this.id === 'dead-bug' || this.id === 'burpee') &&
+				dt <= 0.15 &&
+				this.candidate !== 'lost' &&
+				sides.every((s) => usable(f.points[`${s}_shoulder`]) && usable(f.points[`${s}_hip`]))
+			) {
+				this.candidate = 'lost';
+				this.samples = 0;
+				return { phase: 'waiting', status: 'waiting', rep: false, held: 0, continuous: 0 };
+			}
 			this.breakContinuity();
 			this.last = f.timestamp;
 			return { phase, status: 'lost', rep: false, held: 0, continuous: 0 };
@@ -535,7 +601,9 @@ export class Tracker implements ExerciseTracker {
 				// A fast burpee can pass through arm extension or grounded landing in one sample.
 				(this.id === 'burpee' &&
 					(phase === 'support' ||
+						phase === 'tuck' ||
 						(phase === 'standing' && observation && this.index === sequence.length - 1))) ||
+				(this.id === 'dead-bug' && this.index === 2 && phase === 'neutral') ||
 				(this.id === 'front-jack' && phase === 'forward') ||
 				(observation && (phase === 'hop' || phase === 'jump')) ||
 				(this.id === 'pogo-jump' && this.index === 2 && phase === 'standing')) &&
@@ -550,6 +618,7 @@ export class Tracker implements ExerciseTracker {
 				this.anchor = f;
 			if (phase === 'tuck') this.lastTuck = f.timestamp;
 			if (this.id === 'burpee' && this.index === 0) this.anchor = f;
+			if (this.id === 'sit-up' && phase === 'lying') this.anchor = f;
 			if (++this.index === sequence.length) {
 				rep = true;
 				this.bicycleTwistedStart = false;
@@ -559,8 +628,9 @@ export class Tracker implements ExerciseTracker {
 				if (this.id === 'burpee')
 					score = peaks.slice(1).reduce((sum, q) => sum + q, 0) / (sequence.length - 1);
 				else if (alternating(this.id)) score = (peaks[1] + peaks[sequence.length - 2]) / 2;
-				else if (this.id === 'squat-jump') score = (peaks[1] + peaks[2]) / 2;
-				else if (this.id === 'sit-up') score = (peaks[0] + peaks[1]) / 2;
+				// A high jump or flat starting position cannot offset a shallow rep.
+				else if (this.id === 'squat-jump') score = Math.min(peaks[1], (peaks[1] + peaks[2]) / 2);
+				else if (this.id === 'sit-up') score = Math.min(peaks[1], (peaks[0] + peaks[1]) / 2);
 				this.qualitySum += score;
 				this.qualityWeight++;
 				this.phasePeaks = crossing ? [0, quality()] : [peaks[this.index - 1]];

@@ -111,6 +111,24 @@ test('piked entry and mat-level chest still need a separate push back up', () =>
 	);
 });
 
+test('one obscured wrist sample can interrupt a press, but cannot supply support', () => {
+	const [stand, entry, low, exit, tuck, jump, land] = demoFrames('burpee');
+	const hidden = structuredClone(exit);
+	for (const s of ['left', 'right']) delete hidden.points[`${s}_wrist`];
+	const start = [stand, stand, entry, low, low, hidden];
+	const end = [tuck, tuck, jump, land];
+	assert.equal(countAt10Hz([...start, exit, ...end]), 1);
+	assert.equal(countAt10Hz([...start, ...end]), 0);
+	assert.equal(countAt10Hz([...start, hidden, exit, ...end]), 0);
+});
+
+test('brief tuck and modest jump with overhead wrists out of view', () => {
+	const [stand, entry, low, exit, tuck, jump, land] = demoFrames('burpee');
+	for (const p of Object.values(jump.points)) p.y += 10;
+	for (const side of ['left', 'right']) delete jump.points[`${side}_wrist`];
+	assert.equal(countAt10Hz([stand, stand, entry, low, low, exit, tuck, jump, land]), 1);
+});
+
 test('impact may bend the knees; a much later stand cannot substitute for landing', () => {
 	const [stand, entry, low, exit, tuck, jump, land] = demoFrames('burpee');
 	const start = [stand, stand, entry, low, low, exit, tuck, tuck, jump];

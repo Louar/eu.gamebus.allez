@@ -225,6 +225,78 @@ test('squat jump needs a squat before takeoff and pogo needs both feet airborne'
 	airborne.points.right_ankle.y = standing.points.right_ankle.y;
 	assert.equal(reps('pogo-jump', [standing, airborne, landed]), 0);
 });
+for (const id of ['sit-up', 'squat-jump']) {
+	test(`${id} counts a partial excursion with a low score`, () => {
+		const frames = demoFrames(id);
+		const score = () => {
+			const tracker = new Tracker(id);
+			let tick = 0;
+			for (const f of frames)
+				for (let i = 0; i < 2; i++) tracker.update({ ...f, timestamp: tick++ / 10 });
+			return tracker.roundQuality;
+		};
+		assert.ok(score() > 80);
+		frames[1] = structuredClone(frames[0]);
+		for (const side of ['left', 'right']) {
+			const p = frames[1].points;
+			if (id === 'sit-up') {
+				p[`${side}_shoulder`].x += 10;
+				p[`${side}_shoulder`].y -= 24;
+			} else {
+				p[`${side}_shoulder`].y += 11;
+				p[`${side}_hip`].y += 11;
+			}
+		}
+		const partial = score();
+		assert.ok(partial > 0 && partial < 40);
+	});
+}
+
+test('end-on dead bug requires an opposite knee drop even when ankles are hidden', () => {
+	function pose(arm, leg) {
+		const f = demoFrames('dead-bug')[0];
+		for (const side of ['left', 'right']) {
+			const x = side === 'left' ? 50 : 150;
+			for (const [joint, y] of [
+				['shoulder', 160],
+				['hip', 110],
+				['wrist', arm === side ? 110 : 25],
+				['knee', leg === side ? 60 : 30]
+			])
+				f.points[`${side}_${joint}`] = { x, y, score: 1 };
+			delete f.points[`${side}_ankle`];
+		}
+		return f;
+	}
+	const center = pose();
+	for (const [first, second, expected] of [
+		['right', 'left', 1],
+		['left', 'right', 0],
+		[null, null, 0]
+	]) {
+		assert.equal(
+			reps('dead-bug', [center, pose('left', first), center, pose('right', second), center]),
+			expected
+		);
+	}
+});
+
+test('dead bug tolerates hidden elbows and a brief center between opposite reaches', () => {
+	const [rest, left, , right] = demoFrames('dead-bug');
+	for (const f of [rest, left, right]) delete f.points.right_elbow;
+	left.points.left_wrist.x += 14;
+	const tracker = new Tracker('dead-bug');
+	const frames = [rest, rest, right, right, rest, left, left, rest, rest];
+	assert.equal(frames.filter((f, i) => tracker.update({ ...f, timestamp: i / 10 }).rep).length, 1);
+});
+
+test('overlapping heel reaches use either shoulder to identify the active hand', () => {
+	const frames = demoFrames('heel-tap');
+	frames[1].points.right_wrist.x += 11;
+	frames[3].points.left_wrist.x += 11;
+	assert.equal(reps('heel-tap', frames), 1);
+});
+
 test('sit-up with extended legs requires sitting up and returning to the floor', () => {
 	const poses = demoFrames('sit-up');
 	for (const { points: p } of poses)

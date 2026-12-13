@@ -83,15 +83,18 @@ async function check(id: 'mediapipe' | 'movenet', exercises: ExerciseId[]) {
 		firstPoseMs,
 		frames: latency.length + 1,
 		missing,
-		trials: trials.map(({ exercise, repTimes, trackerLost, held, longestHold, phases }) => ({
-			exercise,
-			reps: repTimes.length,
-			repTimes,
-			trackerLost,
-			held,
-			longestHold,
-			phases
-		})),
+		trials: trials.map(
+			({ exercise, tracker, repTimes, trackerLost, held, longestHold, phases }) => ({
+				exercise,
+				quality: tracker.roundQuality,
+				reps: repTimes.length,
+				repTimes,
+				trackerLost,
+				held,
+				longestHold,
+				phases
+			})
+		),
 		coldMs,
 		medianWarmMs: Math.round(latency[Math.floor(latency.length / 2)])
 	};

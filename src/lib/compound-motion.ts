@@ -50,21 +50,59 @@ export function burpeeFlight(f: PoseFrame, side: Side, anchor: PoseFrame, landin
 	const hip = anchor.points[`${side}_hip`];
 	if (!lifts.length) return observation('waiting');
 	const lift = Math.min(...lifts);
-	if (lift > 0.18 && hip?.score >= 0.25 && hip.y - h.y > 0.08 * scale)
-		return observation('jump', (lift - 0.18) / 0.17);
+	if (lift > 0.12 && hip?.score >= 0.25 && hip.y - h.y > 0.08 * scale)
+		return observation('jump', (lift - 0.12) / 0.23);
 	// An athlete absorbing impact can already be crouching. One ankle must
 	// regain its ground height, the other close behind, and the hips sink.
 	if (
 		landing &&
 		knee < 125 &&
 		hip?.score >= 0.25 &&
-		h.y - hip.y > 0.2 * scale &&
+		h.y - hip.y > 0.12 * scale &&
 		lifts.every((v) => Math.abs(v) < 0.16) &&
-		lifts.some((v) => Math.abs(v) < 0.09)
+		lifts.some((v) => Math.abs(v) < 0.12)
 	)
 		return observation('standing', 1);
 	if (lifts.some((v) => !(Math.abs(v) < 0.09))) return observation('waiting');
 	if (landing) return observation('standing', 1);
+}
+
+// Looking down the mat from the head, feet disappear behind knees. Use shoulder
+// width as the scale and require the opposite thigh to lower with the arm.
+export function endOnBug(f: PoseFrame) {
+	const p = f.points;
+	const width = Math.abs(p.left_shoulder.x - p.right_shoulder.x);
+	return (
+		width > 2 &&
+		sides.every((s) => {
+			const dy = p[`${s}_shoulder`].y - p[`${s}_hip`].y;
+			return dy > 0.22 * width && distance(p[`${s}_shoulder`], p[`${s}_hip`]) < width;
+		})
+	);
+}
+
+function endOnPosture(f: PoseFrame) {
+	const p = f.points;
+	const width = Math.abs(p.left_shoulder.x - p.right_shoulder.x);
+	const limbs = sides.map((s) => {
+		const hip = p[`${s}_hip`],
+			knee = p[`${s}_knee`],
+			wrist = p[`${s}_wrist`];
+		return { thigh: (hip.y - knee.y) / width, hand: (hip.y - wrist.y) / width };
+	});
+	if (limbs.every((v) => v.hand > 0.65 && v.thigh > 0.55)) return observation('neutral', 1);
+	for (const [i, v] of limbs.entries()) {
+		const other = limbs[1 - i];
+		if (
+			v.hand < 0.43 &&
+			other.hand > 0.65 &&
+			v.thigh > 0.6 &&
+			other.thigh > 0 &&
+			v.thigh - other.thigh > 0.09
+		)
+			return observation(sides[i], Math.min(0.75, 0.65 - v.hand));
+	}
+	return observation('waiting');
 }
 
 /** Input joints have passed the tracker's confidence gate. Distances below are in torso lengths. */
@@ -77,6 +115,7 @@ export function compoundPosture(
 	heelReach?: { frame: PoseFrame; side: Side }
 ) {
 	const p = f.points;
+	if (id === 'dead-bug' && endOnBug(f)) return endOnPosture(f);
 	const limb = (side: Side) => {
 		const [s, e, w, h, k, a] = ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'].map(
 			(j) => p[`${side}_${j}`]
@@ -165,13 +204,15 @@ export function compoundPosture(
 			if (!seen[i] || !usable(ref[wrist])) continue;
 			const other = sides[1 - i];
 			const isolated = gaps[1 - i] > 0.53;
-			// With overlapping wrists, favor the foreground arm only when its shoulder
-			// also bends toward that planted heel. Proximity alone could be leg motion.
-			const foreground =
-				ref[shoulder].y > ref[`${other}_shoulder`].y && travel(shoulder, hip) > 0.07;
+			// Overlapping wrists: corroborate the foreground reach with its own
+			// shoulder, or the far reach with differential shoulder travel.
+			const bending =
+				travel(shoulder, hip) > 0.07 &&
+				(ref[shoulder].y > ref[`${other}_shoulder`].y ||
+					travel(shoulder, `${other}_shoulder`) > 0.06);
 			if (
 				gaps[i] < 0.53 &&
-				(isolated || foreground) &&
+				(isolated || bending) &&
 				travel(wrist, hip) > 0.14 &&
 				travel(wrist, foot) > 0.14 &&
 				travel(wrist, `${other}_shoulder`) > 0.08
@@ -189,7 +230,6 @@ export function compoundPosture(
 					travel(wrist, hip, heelReach.frame.points) < -0.14);
 			if (
 				!usable(legs[1 - i].w) &&
-				ref[shoulder].y > ref[far].y &&
 				distance(legs[i].a, legs[1 - i].a) < 0.3 * unit &&
 				retracted &&
 				travel(far, `${other}_hip`) > 0.08 &&
@@ -206,11 +246,11 @@ export function compoundPosture(
 		const tabletop = (v: typeof l) =>
 			v.k.y < v.h.y - 0.35 * v.scale && v.knee < 125 && v.a.y < v.h.y - 0.18 * v.scale;
 		const longLeg = (v: typeof l) =>
-			v.knee > 143 &&
-			(v.a.x - v.h.x) * v.direction > 0.78 * v.scale &&
-			v.a.y < v.h.y + 0.15 * v.scale;
+			v.knee > 135 &&
+			(v.a.x - v.h.x) * v.direction > 0.72 * v.scale &&
+			v.a.y < v.h.y + 0.25 * v.scale;
 		const armsUp = (v: typeof l) =>
-			v.s.y - v.w.y > 0.56 * v.scale && Math.abs(v.s.x - v.w.x) < 0.55 * v.scale;
+			v.s.y - v.w.y > 0.48 * v.scale && Math.abs(v.s.x - v.w.x) < 0.6 * v.scale;
 		if (id === 'bicycle-crunch') {
 			const handAtHead = (v: typeof l) =>
 				v.w?.score >= 0.25 && distance(v.w, v.s) < Math.min(0.9 * v.scale, distance(v.w, v.h));
@@ -268,12 +308,11 @@ export function compoundPosture(
 			return tabletop(v) &&
 				longLeg(other) &&
 				armsUp(other) &&
-				bend(v.s, v.e, v.w) > 135 &&
-				Math.abs(v.s.y - v.w.y) < 0.55 * v.scale
+				Math.abs(v.s.y - v.w.y) < 0.7 * v.scale
 				? ((v.s.x - v.w.x) * v.direction) / v.scale
 				: 0;
 		});
-		const threshold = 0.66;
+		const threshold = 0.55;
 		for (const [i, value] of evidence.entries())
 			if (value > threshold && evidence[1 - i] < threshold) return observation(sides[i], value);
 		if (legs.every((v) => tabletop(v) && armsUp(v))) return observation('neutral', 1);
@@ -298,37 +337,43 @@ export function compoundPosture(
 		// The rear shin angles toward the front foot. Infer facing from both shins
 		// rather than assuming the athlete faces image-right (or using optional depth).
 		const shins = legs.reduce((sum, v) => sum + (v.k.x - v.a.x) / v.scale, 0);
-		const i = Math.abs(steps[0].x) > Math.abs(steps[1].x) ? 0 : 1;
+		const i = travel[0] > travel[1] ? 0 : 1;
 		const step = steps[i];
 		const stepsForward = step.x * shins > 0;
-		if (stepsForward !== (id === 'forward-lunge')) return waiting;
 		const sideView =
 			feet >= 0.78 &&
 			legs.every((v) => v.knee <= 139 && v.knee >= 55) &&
 			Math.abs(step.x) >= 0.6 &&
 			Math.abs(steps[1 - i].x) <= 0.4 &&
 			Math.abs(shins) >= 0.32;
-		// Oblique front view: the nearer foot lands lower in the image. Require
-		// agreement with the shins, a stationary support ankle and a lowered pelvis.
+		// A step toward the camera lands lower, even when the far leg crosses
+		// behind the near one and horizontal shin travel is ambiguous.
+		// Overlapping feet can flatten the vertical step. The rear knee then
+		// projects near the ankle, well below the stationary leg's knee.
+		const rearKnee =
+			step.y < 0 &&
+			!stepsForward &&
+			Math.abs(step.x) > 0.32 &&
+			Math.abs(legs[i].k.y - legs[i].a.y) < 0.15 * scale &&
+			legs[i].k.y - legs[1 - i].k.y > 0.4 * scale &&
+			legs[i].knee < 110;
 		const oblique =
-			Math.abs(step.x) > 0.3 &&
-			Math.abs(step.y) > 0.3 &&
-			travel[i] > 0.5 &&
-			step.y > 0 === stepsForward &&
+			((Math.abs(step.y) > 0.3 && travel[i] > 0.4) || rearKnee) &&
 			travel[1 - i] < 0.2 &&
-			Math.abs(shins) > 0.2 &&
 			legs.every(
-				(v, j) => v.knee < 150 && v.h.y - anchor.points[`${sides[j]}_hip`].y > 0.45 * scale
+				(v, j) => v.knee < 155 && v.h.y - anchor.points[`${sides[j]}_hip`].y > 0.4 * scale
 			) &&
 			Math.min(...legs.map((v) => v.knee)) < 110;
 		if (!sideView && !oblique) return waiting;
+		if ((oblique ? step.y > 0 : stepsForward) !== (id === 'forward-lunge')) return waiting;
 		return observation('split', 1 - Math.abs(legs[i].knee - 90) / 75);
 	}
-	const bent = legs.every((v) => v.knee < 132 && v.a.y > v.h.y + 0.17 * v.scale);
+	const bent = legs.every((v) => v.knee < 145 && v.a.y > v.h.y + 0.17 * v.scale);
 	const kneeDepth = Math.min(...legs.map((v) => 1 - Math.abs(v.knee - 90) / 75));
+	const soft = legs.every((v) => v.knee > 133 && v.a.y > v.h.y + 0.65 * v.scale);
 	if (!anchor) {
 		if (id === 'squat-jump' && bent) return observation('lowered', kneeDepth);
-		return tall ? observation('standing', 1) : waiting;
+		return (id === 'pogo-jump' ? soft : tall) ? observation('standing', 1) : waiting;
 	}
 	const reference = anchor.points;
 	const travel = legs.map((v, i) => {
@@ -349,23 +394,25 @@ export function compoundPosture(
 	const grounded = travel.every((t) => Math.abs(t.ankle) < 0.075);
 	const hipRise = travel.every((t) => t.hip > t.ankle * 0.4);
 	const depth = Math.min(...travel.map((t) => -t.hip));
-	const soft = legs.every((v) => v.knee > 140 && v.a.y > v.h.y + 0.65 * v.scale);
 	if (id === 'pogo-jump') {
-		if (!soft || depth > 0.25 || travel.some((t) => t.ankle > 0.31))
+		if (!soft || depth > 0.25 || travel.some((t) => t.ankle > 0.45))
 			return observation('waiting', 0, true);
-		if (altitude > 0.09 && hipRise) return observation('hop', altitude / 0.2);
-		return grounded ? observation('standing', 1) : waiting;
+		// Ankle estimates can lag behind the pelvis on short hops. Require
+		// corroborating body rise and both feet clear for the lower threshold.
+		const smallHop = altitude > 0.035 && travel.every((t) => t.hip > 0.18);
+		if ((altitude > 0.07 && hipRise) || smallHop) return observation('hop', altitude / 0.2);
+		return travel.every((t) => Math.abs(t.ankle) < 0.055) ? observation('standing', 1) : waiting;
 	} else {
 		const crouchReference = sides.every(
-			(s) => bend(reference[`${s}_hip`], reference[`${s}_knee`], reference[`${s}_ankle`]) < 132
+			(s) => bend(reference[`${s}_hip`], reference[`${s}_knee`], reference[`${s}_ankle`]) < 145
 		);
 		// From a crouch, the hips rise both with takeoff and with leg extension.
 		const extended = !crouchReference || travel.every((t) => t.hip > t.ankle + 0.12);
 		if (altitude > 0.1 && hipRise && extended && legs.every((v) => v.knee > 133))
 			return observation('jump', altitude / 0.52);
 		// From the front, knees may travel toward the camera without a visible 2D bend.
-		if (grounded && (depth > 0.36 || (bent && (crouchReference || depth > 0.15))))
-			return observation('lowered', depth > 0.15 ? depth / 0.5 : kneeDepth);
+		if (grounded && (depth > 0.23 || (bent && (crouchReference || depth > 0.11))))
+			return observation('lowered', crouchReference ? kneeDepth : (depth - 0.1) / 0.4);
 		if (grounded && landing) return observation('standing', 1);
 	}
 	return grounded && tall ? observation('standing', 1) : waiting;
