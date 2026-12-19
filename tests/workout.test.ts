@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { eligible, quickWorkout } from '../src/lib/minimal-workout.ts';
 import {
 	Session,
 	example,
@@ -34,6 +35,53 @@ function visit(s: Session, frames: PoseFrame[], t: number, epoch = s.epoch) {
 function near(actual: number, expected: number) {
 	assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
 }
+
+test('quick filters exclude floor work across overlapping groups and handle small pools', () => {
+	assert.deepEqual(eligible([], []), exercises);
+	assert.deepEqual(eligible([], ['floor']), eligible(['standing'], []));
+	assert.deepEqual(eligible(['upper'], ['floor']), []);
+	assert.throws(() => quickWorkout(3, 1, 0, []));
+	const pool = eligible(['full'], ['floor']);
+	const workout = quickWorkout(5, 2, 0, pool);
+	assert.deepEqual(workout.repeat, { rounds: 2 });
+	assert.equal(workout.steps.length, 5);
+	workout.steps.forEach((s, i) => {
+		assert.ok('exercise' in s && pool.includes(s.exercise));
+		if (i) assert.notDeepEqual(s, workout.steps[i - 1]);
+	});
+});
+
+test('group links preserve the recipe and the session uses the preview draw', () => {
+	const plan = parseWorkout({ v: 1, steps: [{ group: 'standing', duration: 20 }] });
+	const encoded = encodeWorkout(plan);
+	const preview = decodeWorkout(encoded);
+	assert.equal(encodeWorkout(preview), encoded);
+	const step = preview.steps[0];
+	assert.ok(
+		'group' in step &&
+			step.group === 'standing' &&
+			eligible(['standing'], []).includes(step.exercise)
+	);
+	assert.deepEqual(new Session(preview).step, step);
+	for (const bad of [
+		{ group: 'unknown', duration: 1 },
+		{ group: 'core', reps: 5 },
+		{ group: 'standing', exercise: 'plank', duration: 1 }
+	])
+		assert.throws(() => parseWorkout({ v: 1, steps: [bad] }));
+});
+
+test('duration mode keeps cycling for the combined active budget without promising a phantom exercise', () => {
+	const session = new Session(quickWorkout(3, 2, 10, ['squat', 'plank'], 60));
+	session.start(0);
+	session.tick(80);
+	assert.equal(session.state, 'exercise');
+	assert.equal(session.results.length, 2);
+	assert.equal(session.nextExercise, null);
+	session.tick(125);
+	assert.equal(session.elapsed, 120);
+	assert.equal(session.state, 'finished');
+});
 
 test('previously shared links stay canonical when the planner default changes', () => {
 	const shared: Workout = {

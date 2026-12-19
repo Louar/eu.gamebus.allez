@@ -1,5 +1,17 @@
 import * as m from '#lib/paraglide/messages.js';
 import type { ExerciseId } from './motion';
+import type { Group } from './exercise-categories';
+const headings = {
+	upper: m.picker_upper_body,
+	lower: m.picker_lower_body,
+	core: m.picker_core,
+	full: m.picker_full_body,
+	cardio: m.picker_cardio,
+	stability: m.picker_stability,
+	floor: m.picker_floor,
+	standing: m.picker_standing
+};
+export const groupName = (group: Group) => headings[group]();
 
 const names = {
 	'bicycle-crunch': m.exercise_bicycle_crunch,

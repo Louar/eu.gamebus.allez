@@ -1,4 +1,5 @@
 import { randomWorkout, workoutDefaults } from './minimal-workout.ts';
+import { groups, members, type Group } from './exercise-categories.ts';
 import {
 	exercises,
 	Tracker,
@@ -8,7 +9,7 @@ import {
 } from './motion.ts';
 
 type ExerciseStep = { exercise: ExerciseId } & (
-	{ reps: number } | { hold: number } | { duration: number }
+	{ reps: number } | { hold: number } | { duration: number; group?: Group }
 );
 export type Step = ExerciseStep | { rest: number };
 export type Workout = {
@@ -61,6 +62,18 @@ export function parseWorkout(raw: unknown): Workout {
 		invalid();
 	const steps = Array.from(raw.steps, (s: unknown): Step => {
 		if (record(s, ['rest'])) return { rest: integer(s.rest) };
+		// A link carries the group only. Keep its draw stable through preview, practice and tracking.
+		if (record(s, ['group', 'duration', 'exercise']) && 'group' in s) {
+			const group = s.group as Group;
+			if (!groups.includes(group)) invalid();
+			const pool = members[group];
+			const exercise =
+				'exercise' in s
+					? (s.exercise as ExerciseId)
+					: pool[Math.floor(Math.random() * pool.length)];
+			if (!pool.includes(exercise)) invalid();
+			return { exercise, group, duration: integer(s.duration) };
+		}
 		if (
 			!record(s, ['exercise', 'reps', 'hold', 'duration']) ||
 			Object.keys(s).length !== 2 ||
@@ -96,7 +109,11 @@ function base64url(bytes: Uint8Array): string {
 		.replace(/=+$/, '');
 }
 export function encodeWorkout(workout: Workout): string {
-	const bytes = new TextEncoder().encode(JSON.stringify(parseWorkout(workout)));
+	const plan = parseWorkout(workout);
+	const steps = plan.steps.map((s) =>
+		'group' in s ? { group: s.group, duration: s.duration } : s
+	);
+	const bytes = new TextEncoder().encode(JSON.stringify({ ...plan, steps }));
 	if (Math.ceil((bytes.length * 4) / 3) > maxEncodedLength) invalid();
 	return base64url(bytes);
 }
@@ -155,8 +172,8 @@ export class Session {
 	private tracked = 0;
 	private seenAt: number | null = null;
 
-	private readonly onExerciseComplete?: () => void;
-	constructor(workout: Workout, onExerciseComplete?: () => void) {
+	private readonly onExerciseComplete?: (quality: number | null) => void;
+	constructor(workout: Workout, onExerciseComplete?: (quality: number | null) => void) {
 		this.onExerciseComplete = onExerciseComplete;
 		this.workout = parseWorkout(workout);
 		this.step = this.workout.steps[0];
@@ -172,12 +189,22 @@ export class Session {
 	}
 	get nextExercise(): ExerciseId | null {
 		const { steps, repeat } = this.workout;
-		const next = steps
-			.slice(this.stepIndex + (this.automaticRest ? 0 : 1))
-			.find((s) => 'exercise' in s);
-		if (next) return next.exercise;
-		if (!repeat || ('rounds' in repeat && this.round >= repeat.rounds)) return null;
-		return steps.find((s) => 'exercise' in s)!.exercise;
+		let delay = this.remaining ?? 0;
+		let index = this.stepIndex + (this.automaticRest ? 0 : 1);
+		let adjacent = 'exercise' in this.step;
+		for (; ; index++) {
+			if (index === steps.length) {
+				if (!repeat || ('rounds' in repeat && this.round >= repeat.rounds)) return null;
+				index = 0;
+			}
+			const next = steps[index];
+			if ('exercise' in next) {
+				if (adjacent) delay += this.workout.rest ?? 0;
+				return delay >= (this.circuitRemaining ?? Infinity) ? null : next.exercise;
+			}
+			adjacent = false;
+			delay += next.rest;
+		}
 	}
 	start(timestamp: number) {
 		if (this.state !== 'ready' || !Number.isFinite(timestamp)) return;
@@ -226,13 +253,14 @@ export class Session {
 	}
 	private advance() {
 		const { steps, rest, repeat } = this.workout;
+		const quality = this.current?.quality ?? null;
 		this.save(false);
 		if (this.automaticRest) {
 			this.automaticRest = false;
 		} else {
 			const last = this.stepIndex + 1 === steps.length;
 			if (last) this.completedRounds++;
-			if ('exercise' in this.step) this.onExerciseComplete?.();
+			if ('exercise' in this.step) this.onExerciseComplete?.(quality);
 			if (last) {
 				if (
 					!repeat ||

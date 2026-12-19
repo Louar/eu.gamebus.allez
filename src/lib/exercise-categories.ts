@@ -1,31 +1,48 @@
-import * as m from '#lib/paraglide/messages.js';
-import type { ExerciseId } from './motion';
+import { exercises, type ExerciseId } from './motion.ts';
 
-export const exerciseCategories = [
-	{ heading: m.picker_upper_body, exercises: ['push-up', 'plank', 'burpee'] },
-	{
-		heading: m.picker_lower_body,
-		exercises: [
-			'glute-bridge',
-			'squat',
-			'squat-hold',
-			'reverse-lunge',
-			'forward-lunge',
-			'pogo-jump',
-			'squat-jump'
-		]
-	},
-	{
-		heading: m.picker_core,
-		exercises: ['dead-bug', 'heel-tap', 'glute-bridge', 'plank', 'sit-up', 'bicycle-crunch']
-	},
-	{ heading: m.picker_full_body, exercises: ['front-jack', 'jumping-jack', 'burpee'] },
-	{
-		heading: m.picker_cardio,
-		exercises: ['front-jack', 'jumping-jack', 'pogo-jump', 'squat-jump', 'burpee']
-	},
-	{
-		heading: m.picker_stability,
-		exercises: ['glute-bridge', 'dead-bug', 'squat-hold', 'plank', 'reverse-lunge', 'forward-lunge']
-	}
-] satisfies { heading: () => string; exercises: ExerciseId[] }[];
+const floor: ExerciseId[] = [
+	'push-up',
+	'plank',
+	'burpee',
+	'dead-bug',
+	'heel-tap',
+	'glute-bridge',
+	'sit-up',
+	'bicycle-crunch'
+];
+export const members: Record<Group, ExerciseId[]> = {
+	upper: ['push-up', 'plank', 'burpee'],
+	lower: [
+		'glute-bridge',
+		'squat',
+		'squat-hold',
+		'reverse-lunge',
+		'forward-lunge',
+		'pogo-jump',
+		'squat-jump'
+	],
+	core: ['dead-bug', 'heel-tap', 'glute-bridge', 'plank', 'sit-up', 'bicycle-crunch'],
+	full: ['front-jack', 'jumping-jack', 'burpee'],
+	cardio: ['front-jack', 'jumping-jack', 'pogo-jump', 'squat-jump', 'burpee'],
+	stability: ['glute-bridge', 'dead-bug', 'squat-hold', 'plank', 'reverse-lunge', 'forward-lunge'],
+	floor,
+	standing: exercises.filter((id) => !floor.includes(id))
+};
+export const groups = [
+	'upper',
+	'lower',
+	'core',
+	'full',
+	'cardio',
+	'stability',
+	'floor',
+	'standing'
+] as const;
+export type Group = (typeof groups)[number];
+export function eligible(include: Group[], avoid: Group[]) {
+	return exercises.filter(
+		(id) =>
+			(!include.length || include.some((g) => members[g].includes(id))) &&
+			!avoid.some((g) => members[g].includes(id))
+	);
+}

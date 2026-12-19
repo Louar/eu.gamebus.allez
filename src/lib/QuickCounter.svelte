@@ -1,0 +1,332 @@
+<script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { fly } from 'svelte/transition';
+	import { Minus, Plus } from '@lucide/svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { clock as formatTime } from '#lib/words.js';
+
+	let {
+		label,
+		value = $bindable(),
+		clock = false,
+		max = 420
+	}: {
+		label: string;
+		value: number;
+		clock?: boolean;
+		max?: number;
+	} = $props();
+	const nl = getLocale() === 'nl';
+	const id = $props.id();
+	const min = $derived(clock ? 30 : 1);
+	const step = $derived(clock ? 5 : 1);
+	const display = $derived(clock ? formatTime(value) : String(value));
+	const ticks = $derived(
+		clock ? Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step) : []
+	);
+	let direction = $state(1);
+	let position = $state<number | null>(null);
+	let drag:
+		| { id: number; start: number; origin: number; last: number; time: number; speed: number }
+		| undefined;
+	let timer: ReturnType<typeof setTimeout>;
+	let repeated = false;
+
+	function clamp(n: number) {
+		return Math.max(min, Math.min(max, n));
+	}
+	function set(n: number) {
+		const next = clamp(Math.round(n / step) * step);
+		if (next === value) return;
+		direction = Math.sign(next - value);
+		value = next;
+	}
+	function stop() {
+		clearTimeout(timer);
+	}
+	onDestroy(stop);
+	function hold(event: PointerEvent, delta: number) {
+		if (event.button !== 0 || !event.isPrimary) return;
+		stop();
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		repeated = false;
+		const start = performance.now();
+		function repeat() {
+			repeated = true;
+			set(value + delta);
+			if (clamp(value + delta) !== value)
+				timer = setTimeout(repeat, performance.now() - start > 900 ? 55 : 100);
+		}
+		timer = setTimeout(repeat, 380);
+	}
+	function coordinate(e: PointerEvent) {
+		return clock ? e.clientX : e.clientY;
+	}
+	function begin(e: PointerEvent) {
+		if (!e.isPrimary || e.button !== 0) return;
+		const el = e.currentTarget as HTMLElement;
+		el.setPointerCapture(e.pointerId);
+		el.focus({ preventScroll: true });
+		const start = coordinate(e);
+		drag = { id: e.pointerId, start, origin: value, last: start, time: e.timeStamp, speed: 0 };
+		position = value;
+	}
+	function move(e: PointerEvent) {
+		if (!drag || drag.id !== e.pointerId) return;
+		const point = coordinate(e);
+		const scale = clock ? 2 : 14;
+		drag.speed = (drag.last - point) / scale / Math.max(8, e.timeStamp - drag.time);
+		drag.last = point;
+		drag.time = e.timeStamp;
+		position = clamp(drag.origin + (drag.start - point) / scale);
+		set(position);
+	}
+	function end(e: PointerEvent) {
+		if (!drag || drag.id !== e.pointerId) return;
+		if (e.type === 'pointerup') {
+			if (clock && Math.abs(drag.start - drag.last) < 3) {
+				const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+				set(drag.origin + (e.clientX - rect.left - rect.width / 2) / 2);
+			} else if (e.timeStamp - drag.time < 70 && !prefersReducedMotion.current) {
+				const limit = clock ? 60 : 4;
+				set((position ?? value) + Math.max(-limit, Math.min(limit, drag.speed * 85)));
+			}
+		}
+		drag = undefined;
+		position = null;
+	}
+	function key(e: KeyboardEvent) {
+		const targets: Record<string, number> = {
+			Home: min,
+			End: max,
+			ArrowUp: value + step,
+			ArrowRight: value + step,
+			ArrowDown: value - step,
+			ArrowLeft: value - step,
+			PageUp: value + (clock ? 60 : 5),
+			PageDown: value - (clock ? 60 : 5)
+		};
+		if (!Object.hasOwn(targets, e.key)) return;
+		e.preventDefault();
+		set(targets[e.key]);
+	}
+</script>
+
+{#snippet button(delta: number)}
+	<Button
+		variant="secondary"
+		size="icon"
+		class="h-[46px] w-10 touch-manipulation rounded-[11px] motion-safe:active:scale-90"
+		aria-label={`${label}: ${delta < 0 ? (nl ? 'minder' : 'decrease') : nl ? 'meer' : 'increase'}`}
+		disabled={clamp(value + delta) === value}
+		onpointerdown={(e: PointerEvent) => hold(e, delta)}
+		onlostpointercapture={stop}
+		onpointerup={stop}
+		onpointercancel={stop}
+		onblur={stop}
+		onclick={(e: MouseEvent) => {
+			if (!repeated || !e.detail) set(value + delta);
+			repeated = false;
+		}}
+	>
+		{#if delta < 0}<Minus />{:else}<Plus />{/if}
+	</Button>
+{/snippet}
+
+{#snippet digits()}
+	<span class="digits" aria-hidden="true">
+		{#each display.split('') as char, i (display.length - i)}
+			{@const place = display.length - i - 1}
+			<span class:colon={char === ':'} class="window">
+				{#key char}
+					<span
+						in:fly={{
+							y: direction * 42,
+							duration: prefersReducedMotion.current ? 0 : 220,
+							delay: prefersReducedMotion.current ? 0 : place * 30
+						}}
+						out:fly={{ y: -direction * 42, duration: prefersReducedMotion.current ? 0 : 150 }}
+					>
+						{char}
+					</span>
+				{/key}
+			</span>
+		{/each}
+	</span>
+{/snippet}
+
+<Field.Field class={clock ? 'items-center gap-2' : 'w-auto items-center gap-2'}>
+	<Field.Title {id}>{label}</Field.Title>
+	<div class="control" class:clock>
+		{#if clock}{@render digits()}{:else}{@render button(-1)}{/if}
+		<div
+			role="slider"
+			tabindex="0"
+			aria-labelledby={id}
+			aria-valuenow={value}
+			aria-valuemin={min}
+			aria-valuemax={max}
+			aria-valuetext={clock ? `${Math.floor(value / 60)} min ${value % 60} s` : display}
+			aria-orientation={clock ? 'horizontal' : 'vertical'}
+			class={clock ? 'ruler' : 'number'}
+			class:dragging={position !== null}
+			onpointerdown={begin}
+			onpointermove={move}
+			onpointerup={end}
+			onlostpointercapture={end}
+			onkeydown={key}
+		>
+			{#if clock}
+				<div
+					class="track"
+					aria-hidden="true"
+					style:transform={`translateX(${-2 * (position ?? value)}px)`}
+				>
+					{#each ticks as tick (tick)}
+						<span
+							style:left={`${tick * 2}px`}
+							class:major={tick % 60 === 0 || tick === min}
+							class:quarter={tick % 15 === 0}
+						>
+							{#if tick % 60 === 0 || tick === min}<small>{formatTime(tick).slice(1)}</small>{/if}
+						</span>
+					{/each}
+				</div>
+			{:else}{@render digits()}{/if}
+		</div>
+		{#if !clock}{@render button(1)}{/if}
+	</div>
+</Field.Field>
+
+<style>
+	/*! Adapted from Bencho's Rolling Counter and Time Scrubber (MIT).
+	 * Copyright (c) 2026 Lorenzo Cabra
+	 * Permission is hereby granted, free of charge, to any person obtaining a copy
+	 * of this software and associated documentation files (the "Software"), to deal
+	 * in the Software without restriction, including without limitation the rights
+	 * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+	 * copies of the Software, and to permit persons to whom the Software is
+	 * furnished to do so, subject to the following conditions:
+	 * The above copyright notice and this permission notice shall be included in all
+	 * copies or substantial portions of the Software.
+	 * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+	 * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+	 * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+	 * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+	 * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+	 * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+	 * SOFTWARE.
+	 */
+	.control {
+		display: flex;
+		align-items: center;
+		padding: 5px;
+		border-radius: 16px;
+		background: var(--card);
+		box-shadow:
+			0 0 0 1px var(--border),
+			0 2px 4px color-mix(in srgb, var(--foreground) 5%, transparent);
+		user-select: none;
+		-webkit-user-select: none;
+	}
+	.control:focus-within {
+		outline: 2px solid var(--ring);
+		outline-offset: 3px;
+	}
+	.number {
+		cursor: ns-resize;
+		touch-action: none;
+		padding: 0 clamp(6px, calc(25vw - 87px), 14px);
+		outline: none;
+	}
+	.digits {
+		display: flex;
+		justify-content: center;
+		font-size: 30px;
+		font-weight: 500;
+		line-height: 46px;
+		font-variant-numeric: tabular-nums;
+		letter-spacing: -0.03em;
+		mask-image: linear-gradient(transparent, black 23%, black 77%, transparent);
+	}
+	.window {
+		display: grid;
+		width: 0.64em;
+		height: 46px;
+		text-align: center;
+	}
+	.window > span {
+		grid-area: 1/1;
+	}
+	.colon {
+		width: 0.3em;
+	}
+	.clock {
+		width: min(100%, 300px);
+		flex-direction: column;
+		border-radius: 20px;
+		padding: 12px 20px 14px;
+		gap: 8px;
+	}
+	.ruler {
+		position: relative;
+		width: 100%;
+		height: 58px;
+		overflow: hidden;
+		cursor: grab;
+		outline: none;
+		touch-action: pan-y;
+		mask-image: linear-gradient(90deg, transparent, black 22%, black 78%, transparent);
+	}
+	.dragging {
+		cursor: grabbing;
+	}
+	.track {
+		position: absolute;
+		left: 50%;
+		top: 8px;
+		pointer-events: none;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.ruler:not(.dragging) .track {
+			transition: transform 300ms cubic-bezier(0.18, 0.86, 0.27, 1.08);
+		}
+	}
+	.track span {
+		position: absolute;
+		width: 2px;
+		height: 10px;
+		border-radius: 2px;
+		background: currentColor;
+		margin-left: -1px;
+	}
+	.track .quarter {
+		height: 17px;
+	}
+	.track .major {
+		height: 25px;
+	}
+	small {
+		position: absolute;
+		top: 30px;
+		left: 50%;
+		transform: translateX(-50%);
+		color: var(--muted-foreground);
+		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+	}
+	.ruler::after {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: 2px;
+		width: 3px;
+		height: 32px;
+		transform: translateX(-50%);
+		background: var(--destructive);
+		border-radius: 2px;
+	}
+</style>

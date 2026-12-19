@@ -174,6 +174,12 @@
 	"picker_full_body": "Hele lichaam",
 	"picker_cardio": "Cardio",
 	"picker_stability": "Stabiliteit",
+	"picker_floor": "Op de grond",
+	"picker_standing": "Staand",
+	"picker_random": "Willekeurig",
+	"planner_copy": "Workoutlink kopiëren",
+	"planner_copied": "Link gekopieerd",
+	"planner_home": "Snelle workout",
 	"picker_search": "Zoek oefeningen of categorieën",
 	"picker_empty": "Geen oefeningen gevonden.",
 	"picker_close": "Sluiten"

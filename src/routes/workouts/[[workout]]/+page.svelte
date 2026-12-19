@@ -32,14 +32,20 @@
 		model = value;
 		const url = new URL(page.url.href);
 		url.searchParams.set('model', value);
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- Current URL already includes the app base path.
-		void replaceState(url, page.state);
+		void replaceState(
+			resolve(
+				page.params.workout
+					? `workouts/${page.params.workout}/?${url.searchParams}${url.hash}`
+					: `workouts/?${url.searchParams}${url.hash}`
+			),
+			page.state
+		);
 	}
 	let sound = $state(true);
-	let plannerQuery = $derived<`?${string}` | ''>(
+	let plannerPath = $derived(
 		workout
-			? `?${new URLSearchParams({ workout: encodeWorkout(workout), model, sound: sound ? '1' : '0' })}`
-			: ''
+			? (`workouts/create/${encodeWorkout(workout)}/?model=${model}&sound=${sound ? '1' : '0'}` as const)
+			: ('/' as const)
 	);
 
 	afterNavigate(({ type, from }) => {
@@ -57,7 +63,9 @@
 			void goto(resolve(`workouts/${generated}/${page.url.search}`), { replace: true });
 			return;
 		}
-		const fromPlanner = type === 'goto' && from?.route.id === '/';
+		const fromPlanner =
+			type === 'goto' &&
+			(from?.route.id === '/' || from?.route.id === '/workouts/create/[[workout]]');
 		let fallback = encoded ?? page.url.searchParams.get('workout');
 		const configure = (host: Record<string, unknown>) => {
 			if (entered) return;
@@ -93,7 +101,7 @@
 				bind:cameraId
 				onmodelchange={changeModel}
 				bind:sound
-				onexit={() => void goto(resolve(`/${plannerQuery}`))}
+				onexit={() => void goto(resolve(plannerPath))}
 			/>
 		{/key}
 	{:else if workout || invalid}
@@ -156,7 +164,7 @@
 								size="lg"
 								class="w-full md:w-fit"
 								variant="outline"
-								href={resolve(`/${plannerQuery}`)}
+								href={resolve(plannerPath)}
 							>
 								<ArrowLeft data-icon="inline-start" />{m.back_setup()}
 							</Button>

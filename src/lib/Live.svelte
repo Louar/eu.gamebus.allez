@@ -2,6 +2,8 @@
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { workoutAudio } from './workout-audio';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -48,7 +50,10 @@
 	} = $props();
 	const session = new Session(
 		untrack(() => workout),
-		() => activity('step')
+		(score) => {
+			activity('step');
+			audio.complete(score);
+		}
 	);
 	function activity(event: Parameters<ActivityListener>[0]) {
 		onactivity?.(event, activitySnapshot(session));
@@ -67,9 +72,11 @@
 		hold = $state(0),
 		signal = $state<TrackingUpdate | null>(null),
 		image = $state.raw<PoseFrame | null>(null);
-	let video: HTMLVideoElement,
-		source: ReturnType<typeof camera> | undefined,
-		audio: AudioContext | undefined;
+	let video: HTMLVideoElement, source: ReturnType<typeof camera> | undefined;
+	const audio = workoutAudio(() => sound && !paused && !gone && !document.hidden, getLocale, name);
+	$effect(() => {
+		if (sound && !paused) return audio.stop;
+	});
 	let deadline = 0,
 		countdown = $state(3),
 		virtual = 0,
@@ -113,24 +120,6 @@
 	}
 	const now = () => (replay ? virtual : performance.now() / 1000);
 	const epoch = () => (stage === 'practice' ? -1 - generation : session.epoch);
-	function beep(freq = 620) {
-		if (!sound) return;
-		try {
-			audio ??= new AudioContext();
-			void audio.resume();
-			const o = audio.createOscillator(),
-				g = audio.createGain();
-			o.connect(g);
-			g.connect(audio.destination);
-			o.frequency.value = freq;
-			g.gain.setValueAtTime(0.055, audio.currentTime);
-			g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.1);
-			o.start();
-			o.stop(audio.currentTime + 0.12);
-		} catch {
-			/* Audio is optional. */
-		}
-	}
 	function clearMotion() {
 		image = null;
 		signal = null;
@@ -154,14 +143,13 @@
 	}
 	function snapshot() {
 		if (session.state === 'finished') {
-			if (stage !== 'summary') beep(840);
+			if (stage !== 'summary') audio.finish(session.results.at(-1)?.partial ?? true);
 			showSummary();
 			return;
 		}
 		if (session.state === 'ready') return;
 		if (lastBeatEpoch !== session.epoch) {
 			clearMotion();
-			if (lastBeatEpoch >= 0 && !paused) beep(440);
 			lastBeatEpoch = session.epoch;
 		}
 		const s = session.step,
@@ -174,6 +162,7 @@
 		elapsed = clock(Math.floor(session.elapsed));
 		interval = 'duration' in s ? clock(session.remaining ?? 0) : '';
 		next = session.nextExercise;
+		audio.update(session, next);
 		if ('rest' in s) {
 			readout = clock(session.remaining ?? 0);
 			return;
@@ -193,6 +182,7 @@
 	function step(t: number) {
 		if (stage === 'countdown' && !paused) {
 			countdown = Math.max(0, deadline - t);
+			audio.countdown(countdown);
 			if (countdown <= 0) {
 				session.start(deadline);
 				session.tick(t);
@@ -233,7 +223,7 @@
 			hold += signal.held;
 			if (signal.rep || Math.floor(hold) > Math.floor(prev)) {
 				beat++;
-				beep();
+				audio.rep();
 			}
 		} else {
 			const r = session.current,
@@ -242,7 +232,7 @@
 			session.observe(frame, token);
 			if (r && (r.reps > prev || Math.floor(r.held) > h)) {
 				beat++;
-				beep();
+				if (r === session.current) audio.rep();
 			}
 			snapshot();
 		}
@@ -269,6 +259,7 @@
 	}
 	function visibility(hidden: boolean) {
 		if (!hidden) return;
+		audio.stop();
 		if (stage === 'practice') {
 			tracker.breakContinuity();
 			clearMotion();
@@ -285,10 +276,11 @@
 		countdown = 3;
 		stage = 'countdown';
 		activity('start');
-		beep(440);
+		audio.countdown(countdown);
 	}
 	function finish() {
 		session.finish(now());
+		audio.stop();
 		showSummary();
 	}
 	async function connect(selectedModel = model, selectedCamera = cameraId) {
@@ -341,6 +333,7 @@
 		const vis = () => visibility(document.hidden);
 		document.addEventListener('visibilitychange', vis);
 		const exit = () => {
+			audio.stop();
 			source?.close();
 		};
 		window.addEventListener('pagehide', exit);
@@ -370,7 +363,6 @@
 			cancelAnimationFrame(raf);
 			document.removeEventListener('visibilitychange', vis);
 			window.removeEventListener('pagehide', exit);
-			if (audio) void audio.close();
 			if (replay) Reflect.deleteProperty(window, '__alez');
 		};
 	});

@@ -65,6 +65,18 @@
 			"required": ["exercise", "duration"],
 			"additionalProperties": false
 		},
+		"groupStep": {
+			"type": "object",
+			"description": "Draw one exercise from this group when opening the workout.",
+			"properties": {
+				"group": {
+					"enum": ["upper", "lower", "core", "full", "cardio", "stability", "floor", "standing"]
+				},
+				"duration": { "$ref": "#/$defs/positiveInteger" }
+			},
+			"required": ["group", "duration"],
+			"additionalProperties": false
+		},
 		"restStep": {
 			"type": "object",
 			"properties": {
@@ -80,7 +92,8 @@
 			"oneOf": [
 				{ "$ref": "#/$defs/repetitionStep" },
 				{ "$ref": "#/$defs/holdStep" },
-				{ "$ref": "#/$defs/timedStep" }
+				{ "$ref": "#/$defs/timedStep" },
+				{ "$ref": "#/$defs/groupStep" }
 			]
 		},
 		"step": { "oneOf": [{ "$ref": "#/$defs/exerciseStep" }, { "$ref": "#/$defs/restStep" }] },

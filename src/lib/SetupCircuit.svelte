@@ -14,6 +14,7 @@
 		Check,
 		Coffee,
 		GripVertical,
+		Link2,
 		Pencil,
 		Play,
 		Plus,
@@ -28,7 +29,9 @@
 	import Offline from './Offline.svelte';
 	import type { ExerciseId } from './motion';
 	import { updateLocked } from './offline';
-	import { name } from './words';
+	import { name, groupName } from './words';
+	import type { Group } from './exercise-categories';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { encodeWorkout, parseWorkout, type Workout } from './workout';
 
 	let {
@@ -39,7 +42,19 @@
 		planner: { model: 'mediapipe' | 'movenet'; sound: boolean };
 	} = $props();
 	type Kind = 'reps' | 'duration' | 'hold' | 'rest';
-	type Row = { id: number; exercise: ExerciseId; kind: Kind; value: number | undefined };
+	type Row = {
+		id: number;
+		exercise: ExerciseId;
+		group?: Group;
+		kind: Kind;
+		value: number | undefined;
+	};
+	const rowName = (row: Row) =>
+		row.kind === 'rest'
+			? m.setup_rest()
+			: row.group
+				? `${m.picker_random()} · ${groupName(row.group)}`
+				: name(row.exercise);
 	const seed = untrack(() => workout);
 	let serial = 0;
 	let rows = $state<Row[]>(
@@ -48,6 +63,7 @@
 			return {
 				id: ++serial,
 				exercise: 'exercise' in s ? s.exercise : 'squat',
+				group: 'group' in s ? s.group : undefined,
 				kind,
 				value: 'rest' in s ? s.rest : 'reps' in s ? s.reps : 'hold' in s ? s.hold : s.duration
 			};
@@ -64,7 +80,9 @@
 	);
 	let rest = $state<number | undefined>(seed.rest ?? 0);
 	let model = $state(untrack(() => planner.model)),
-		edit = $state(false);
+		edit = $state(page.route.id === '/workouts/create/[[workout]]');
+	let copied = $state(false),
+		manualLink = $state('');
 	const sound = untrack(() => planner.sound);
 	let invalid = $state(false),
 		tooLong = $state(false);
@@ -92,7 +110,11 @@
 			return parseWorkout({
 				v: 1,
 				steps: rows.map((r) =>
-					r.kind === 'rest' ? { rest: r.value } : { exercise: r.exercise, [r.kind]: r.value }
+					r.kind === 'rest'
+						? { rest: r.value }
+						: r.group
+							? { group: r.group, duration: r.value }
+							: { exercise: r.exercise, [r.kind]: r.value }
 				),
 				...(seed.rest !== undefined || rest ? { rest } : {}),
 				...(seed.repeat || mode === 'duration' || rounds !== 1
@@ -122,6 +144,20 @@
 		const encoded = encodedWorkout(w);
 		if (encoded) void goto(resolve(plannerPath(encoded)));
 	}
+	async function share() {
+		const w = validated();
+		if (!w) return;
+		const encoded = encodedWorkout(w);
+		if (!encoded) return;
+		const link = new URL(resolve(plannerPath(encoded)), location.href).href;
+		try {
+			await navigator.clipboard.writeText(link);
+			copied = true;
+			manualLink = '';
+		} catch {
+			manualLink = link;
+		}
+	}
 	async function add(kind: 'reps' | 'rest') {
 		const row = { id: ++serial, exercise: 'squat' as const, kind, value: 10 };
 		rows.push(row);
@@ -140,6 +176,8 @@
 		else form.querySelector<HTMLButtonElement>('[data-add]')?.focus();
 	}
 	function clear() {
+		copied = false;
+		manualLink = '';
 		invalid = false;
 		tooLong = false;
 	}
@@ -148,6 +186,8 @@
 		clear();
 	}
 	function changeExercise(row: Row, id: ExerciseId) {
+		clear();
+		row.group = undefined;
 		row.exercise = id;
 		if (row.kind !== 'duration' && (row.kind === 'hold') !== isStatic(id)) {
 			row.kind = isStatic(id) ? 'hold' : 'reps';
@@ -178,6 +218,7 @@
 					size="sm"
 					aria-expanded={edit}
 					onclick={() => {
+						clear();
 						if (!edit || validated()) edit = !edit;
 					}}
 				>
@@ -319,7 +360,7 @@
 							edit && 'max-[520px]:items-start'
 						)}
 						data-row={row.id}
-						aria-label={row.kind === 'rest' ? m.setup_rest() : name(row.exercise)}
+						aria-label={rowName(row)}
 					>
 						{#if edit}<div
 								role="button"
@@ -352,21 +393,30 @@
 										<ExercisePicker
 											label={m.setup_exercise_label({ n: i + 1 })}
 											value={row.exercise}
+											random={row.group}
+											onrandom={(group: Group) => {
+												clear();
+												row.group = group;
+												if (row.kind !== 'duration') row.value = 30;
+												row.kind = 'duration';
+											}}
 											onchange={(v: ExerciseId) => changeExercise(row, v)}
 										/>
 									</Field.Field>
 									<Field.Field>
-										<LocalizedSelect
-											label={m.setup_type_label({ n: i + 1 })}
-											value={row.kind}
-											onchange={(v: Kind) => (row.kind = v)}
-											options={[
-												isStatic(row.exercise)
-													? { value: 'hold', label: m.setup_hold() }
-													: { value: 'reps', label: m.setup_reps() },
-												{ value: 'duration', label: m.setup_interval() }
-											] as const}
-										/>
+										{#if row.group}<span class="text-sm text-muted-foreground">
+												{m.setup_interval()}
+											</span>{:else}<LocalizedSelect
+												label={m.setup_type_label({ n: i + 1 })}
+												value={row.kind}
+												onchange={(v: Kind) => (row.kind = v)}
+												options={[
+													isStatic(row.exercise)
+														? { value: 'hold', label: m.setup_hold() }
+														: { value: 'reps', label: m.setup_reps() },
+													{ value: 'duration', label: m.setup_interval() }
+												] as const}
+											/>{/if}
 									</Field.Field>
 								{/if}
 								<Field.Field>
@@ -400,7 +450,7 @@
 										row.kind === 'rest' && 'text-sm text-muted-foreground'
 									)}
 								>
-									{row.kind === 'rest' ? m.setup_rest() : name(row.exercise)}
+									{rowName(row)}
 								</strong>{#if row.kind !== 'rest'}<small class="text-xs text-muted-foreground">
 										{kindName(row.kind)}
 									</small>{/if}
@@ -433,6 +483,21 @@
 		<Card.Root>
 			<h2 id={`${id}-settings-title`} class="sr-only">{m.setup_settings()}</h2>
 			<Card.Content class="flex flex-col gap-5">
+				{#if edit}<Button size="lg" disabled={$updateLocked} onclick={practice}>
+						<Play data-icon="inline-start" />{m.start_workout()}
+					</Button>{/if}
+				<Button variant="outline" onclick={share}>
+					<Link2 data-icon="inline-start" />{copied ? m.planner_copied() : m.planner_copy()}
+				</Button>
+				{#if manualLink}<Input
+						readonly
+						aria-label={m.planner_copy()}
+						value={manualLink}
+						onfocus={(e: FocusEvent) => {
+							if (e.currentTarget instanceof HTMLInputElement) e.currentTarget.select();
+						}}
+					/>{/if}
+				{#if edit && tooLong}<p role="alert">{m.setup_too_long()}</p>{/if}
 				<Field.Group class="gap-4">
 					<Field.Field>
 						<Field.Label>{m.setup_model()}</Field.Label><LocalizedSelect
@@ -440,10 +505,20 @@
 							value={model}
 							onchange={(v: 'mediapipe' | 'movenet') => {
 								model = v;
+								clear();
 								const url = new URL(location.href);
 								url.searchParams.set('model', v);
-								// eslint-disable-next-line svelte/no-navigation-without-resolve -- Current URL already includes the app base path.
-								void goto(url, { shallow: true, replace: true, state: page.state });
+								const query = `?${url.searchParams}${url.hash}` as const;
+								void goto(
+									resolve(
+										page.params.workout
+											? `workouts/create/${page.params.workout}/${query}`
+											: page.route.id === '/'
+												? `/${query}`
+												: `workouts/create/${query}`
+									),
+									{ shallow: true, replace: true, state: page.state }
+								);
 							}}
 							options={[
 								{ value: 'mediapipe', label: m.setup_mp() },
