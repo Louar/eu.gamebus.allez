@@ -4,6 +4,7 @@
 	import { fly } from 'svelte/transition';
 	import { Minus, Plus } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { cn } from '#lib/utils.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { clock as formatTime } from '#lib/words.js';
@@ -16,14 +17,16 @@
 	}: {
 		label: string;
 		value: number;
-		clock?: boolean;
+		clock?: boolean | 'rest';
 		max?: number;
 	} = $props();
 	const nl = getLocale() === 'nl';
 	const id = $props.id();
-	const min = $derived(clock ? 30 : 1);
-	const step = $derived(clock ? 5 : 1);
-	const display = $derived(clock ? formatTime(value) : String(value));
+	const min = $derived(clock === 'rest' ? 0 : clock ? 30 : 1);
+	const step = $derived(clock === true ? 5 : 1);
+	const scale = $derived(clock ? 10 / step : 14);
+	const labelInterval = $derived(clock === 'rest' ? 10 : 60);
+	const display = $derived(clock ? formatTime(value) : String(value).padStart(2, '0'));
 	const ticks = $derived(
 		clock ? Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step) : []
 	);
@@ -69,7 +72,7 @@
 		if (!e.isPrimary || e.button !== 0) return;
 		const el = e.currentTarget as HTMLElement;
 		el.setPointerCapture(e.pointerId);
-		el.focus({ preventScroll: true });
+		if (clock) el.focus({ preventScroll: true });
 		const start = coordinate(e);
 		drag = { id: e.pointerId, start, origin: value, last: start, time: e.timeStamp, speed: 0 };
 		position = value;
@@ -77,7 +80,6 @@
 	function move(e: PointerEvent) {
 		if (!drag || drag.id !== e.pointerId) return;
 		const point = coordinate(e);
-		const scale = clock ? 2 : 14;
 		drag.speed = (drag.last - point) / scale / Math.max(8, e.timeStamp - drag.time);
 		drag.last = point;
 		drag.time = e.timeStamp;
@@ -89,9 +91,9 @@
 		if (e.type === 'pointerup') {
 			if (clock && Math.abs(drag.start - drag.last) < 3) {
 				const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-				set(drag.origin + (e.clientX - rect.left - rect.width / 2) / 2);
+				set(drag.origin + (e.clientX - rect.left - rect.width / 2) / scale);
 			} else if (e.timeStamp - drag.time < 70 && !prefersReducedMotion.current) {
-				const limit = clock ? 60 : 4;
+				const limit = clock ? 12 * step : 4;
 				set((position ?? value) + Math.max(-limit, Math.min(limit, drag.speed * 85)));
 			}
 		}
@@ -106,8 +108,8 @@
 			ArrowRight: value + step,
 			ArrowDown: value - step,
 			ArrowLeft: value - step,
-			PageUp: value + (clock ? 60 : 5),
-			PageDown: value - (clock ? 60 : 5)
+			PageUp: value + 60,
+			PageDown: value - 60
 		};
 		if (!Object.hasOwn(targets, e.key)) return;
 		e.preventDefault();
@@ -119,7 +121,7 @@
 	<Button
 		variant="secondary"
 		size="icon"
-		class="h-[46px] w-10 touch-manipulation rounded-[11px] motion-safe:active:scale-90"
+		class="size-10 touch-manipulation rounded-xl shadow-xs motion-safe:active:scale-90 max-[375px]:w-8"
 		aria-label={`${label}: ${delta < 0 ? (nl ? 'minder' : 'decrease') : nl ? 'meer' : 'increase'}`}
 		disabled={clamp(value + delta) === value}
 		onpointerdown={(e: PointerEvent) => hold(e, delta)}
@@ -158,46 +160,67 @@
 	</span>
 {/snippet}
 
-<Field.Field class={clock ? 'items-center gap-2' : 'w-auto items-center gap-2'}>
-	<Field.Title {id}>{label}</Field.Title>
+<Field.Field
+	class={cn(
+		'min-w-0 items-center justify-center gap-2 rounded-[20px] bg-studio-paper px-2 py-5',
+		clock && 'col-span-2 gap-0 px-4 py-4'
+	)}
+>
+	<Field.Title {id} class="justify-center">
+		<span class="text-muted-foreground">{label}</span>
+	</Field.Title>
 	<div class="control" class:clock>
-		{#if clock}{@render digits()}{:else}{@render button(-1)}{/if}
-		<div
-			role="slider"
-			tabindex="0"
-			aria-labelledby={id}
-			aria-valuenow={value}
-			aria-valuemin={min}
-			aria-valuemax={max}
-			aria-valuetext={clock ? `${Math.floor(value / 60)} min ${value % 60} s` : display}
-			aria-orientation={clock ? 'horizontal' : 'vertical'}
-			class={clock ? 'ruler' : 'number'}
-			class:dragging={position !== null}
-			onpointerdown={begin}
-			onpointermove={move}
-			onpointerup={end}
-			onlostpointercapture={end}
-			onkeydown={key}
-		>
-			{#if clock}
+		{#if clock}
+			{@render digits()}
+			<div
+				role="slider"
+				tabindex="0"
+				aria-labelledby={id}
+				aria-valuenow={value}
+				aria-valuemin={min}
+				aria-valuemax={max}
+				aria-valuetext={`${Math.floor(value / 60)} min ${value % 60} s`}
+				class="ruler"
+				class:dragging={position !== null}
+				onpointerdown={begin}
+				onpointermove={move}
+				onpointerup={end}
+				onlostpointercapture={end}
+				onkeydown={key}
+			>
 				<div
 					class="track"
 					aria-hidden="true"
-					style:transform={`translateX(${-2 * (position ?? value)}px)`}
+					style:transform={`translateX(${-scale * (position ?? value)}px)`}
 				>
 					{#each ticks as tick (tick)}
 						<span
-							style:left={`${tick * 2}px`}
-							class:major={tick % 60 === 0 || tick === min}
-							class:quarter={tick % 15 === 0}
+							style:left={`${tick * scale}px`}
+							class:major={tick % labelInterval === 0 || tick === min}
+							class:quarter={tick % (clock === 'rest' ? 5 : 15) === 0}
 						>
-							{#if tick % 60 === 0 || tick === min}<small>{formatTime(tick).slice(1)}</small>{/if}
+							{#if tick % labelInterval === 0 || tick === min}<small>
+									{formatTime(tick).slice(1)}
+								</small>{/if}
 						</span>
 					{/each}
 				</div>
-			{:else}{@render digits()}{/if}
-		</div>
-		{#if !clock}{@render button(1)}{/if}
+			</div>
+		{:else}
+			{@render button(-1)}
+			<output
+				class="number"
+				aria-labelledby={id}
+				onpointerdown={begin}
+				onpointermove={move}
+				onpointerup={end}
+				onlostpointercapture={end}
+			>
+				<span class="sr-only">{value}</span>
+				{@render digits()}
+			</output>
+			{@render button(1)}
+		{/if}
 	</div>
 </Field.Field>
 
@@ -221,31 +244,24 @@
 	 * SOFTWARE.
 	 */
 	.control {
+		--secondary: var(--card);
 		display: flex;
 		align-items: center;
-		padding: 5px;
-		border-radius: 16px;
-		background: var(--card);
-		box-shadow:
-			0 0 0 1px var(--border),
-			0 2px 4px color-mix(in srgb, var(--foreground) 5%, transparent);
+		justify-content: center;
+		border-radius: 12px;
 		user-select: none;
 		-webkit-user-select: none;
-	}
-	.control:focus-within {
-		outline: 2px solid var(--ring);
-		outline-offset: 3px;
 	}
 	.number {
 		cursor: ns-resize;
 		touch-action: none;
-		padding: 0 clamp(6px, calc(25vw - 87px), 14px);
-		outline: none;
+		flex: 1;
+		max-width: 5rem;
 	}
 	.digits {
 		display: flex;
 		justify-content: center;
-		font-size: 30px;
+		font-size: clamp(26px, 8vw, 32px);
 		font-weight: 500;
 		line-height: 46px;
 		font-variant-numeric: tabular-nums;
@@ -265,11 +281,9 @@
 		width: 0.3em;
 	}
 	.clock {
-		width: min(100%, 300px);
+		max-width: 24rem;
 		flex-direction: column;
-		border-radius: 20px;
-		padding: 12px 20px 14px;
-		gap: 8px;
+		gap: 4px;
 	}
 	.ruler {
 		position: relative;
@@ -328,5 +342,9 @@
 		transform: translateX(-50%);
 		background: var(--destructive);
 		border-radius: 2px;
+	}
+	.ruler:focus::after {
+		width: 5px;
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 18%, transparent);
 	}
 </style>

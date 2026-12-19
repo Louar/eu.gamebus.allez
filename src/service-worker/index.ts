@@ -211,6 +211,7 @@ self.addEventListener('message', (event) => {
 								...data[model].map((asset) => ({ url: path(asset.path), asset }))
 							];
 							let done = 0;
+							progress({ done, total: required.length });
 							for (const item of required) {
 								if (item.asset) {
 									if (!(await content.match(contentKey(item.asset))))

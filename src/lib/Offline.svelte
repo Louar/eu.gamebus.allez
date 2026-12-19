@@ -88,7 +88,9 @@
 		<Alert.Root role="status">
 			<Spinner aria-hidden="true" />
 			<Alert.Title>
-				{m.offline_progress({ done: progress.done, total: progress.total })}
+				{progress.total
+					? m.offline_progress({ done: progress.done, total: progress.total })
+					: m.offline_checking()}
 			</Alert.Title>
 			<Alert.Description class="col-start-2 min-w-0 pt-2">
 				<Progress

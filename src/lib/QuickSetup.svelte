@@ -29,7 +29,7 @@
 	import { updateLocked } from '#lib/offline.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { groupName } from '#lib/words.js';
+	import { clock, groupName } from '#lib/words.js';
 	import { encodeWorkout } from '#lib/workout.js';
 	import LocalizedSelect from './LocalizedSelect.svelte';
 	import QuickCounter from './QuickCounter.svelte';
@@ -42,8 +42,8 @@
 	let timed = $state(false);
 	let count = $state<number>(workoutDefaults.steps);
 	let rounds = $state<number>(workoutDefaults.rounds);
-	let rest = $state(30);
-	let duration = $state(180);
+	let rest = $state(10);
+	let duration = $state(90);
 	let include = $state<Group[]>([]);
 	let avoid = $state<Group[]>([]);
 	const pool = $derived(eligible(include, avoid));
@@ -84,7 +84,7 @@
 			spacing={2}
 			class="flex-wrap"
 			aria-label={label}
-			value={selected}
+			value={[...selected]}
 			onValueChange={(values: string[]) => {
 				const next = groups.filter((group) => values.includes(group));
 				if (isAvoid) {
@@ -107,68 +107,73 @@
 {/snippet}
 
 <section class="quick mx-auto flex max-w-xl flex-col gap-4" data-testid="stage" data-stage="setup">
-	<h1 class="text-center text-3xl font-semibold tracking-tight sm:text-4xl">
-		{nl ? 'Snelle training' : 'Quick workout'}
-	</h1>
-	<Card.Root class="gap-4">
-		<Card.Content class="flex flex-col gap-4 max-sm:px-4">
+	<Card.Root class="gap-5 rounded-3xl">
+		<Card.Header class="gap-4 max-sm:px-4">
+			<Card.Title>
+				<h1 class="text-2xl font-semibold tracking-tight">
+					{nl ? 'Snelle training' : 'Quick workout'}
+				</h1>
+			</Card.Title>
 			<ToggleGroup.Root
 				type="single"
-				variant="outline"
-				class="w-full"
+				spacing={1}
+				class="modes w-full rounded-xl bg-muted p-1"
 				aria-label={nl ? 'Trainingsvorm' : 'Workout mode'}
-				value={timed ? 'time' : 'count'}
-				onValueChange={(v: string) => {
-					if (v) timed = v === 'time';
-				}}
+				bind:value={
+					() => (timed ? 'time' : 'count'),
+					(v: string) => {
+						if (v) timed = v === 'time';
+					}
+				}
 			>
-				<ToggleGroup.Item value="count" class="h-11 flex-1">
-					<ListOrdered />{nl ? 'Oefeningen' : 'Exercises'}
+				<ToggleGroup.Item value="count" class="h-11 flex-1 rounded-lg">
+					{#if !timed}<Check />{:else}<ListOrdered />{/if}{nl ? 'Oefeningen' : 'Exercises'}
 				</ToggleGroup.Item>
-				<ToggleGroup.Item value="time" class="h-11 flex-1">
-					<Timer />{nl ? 'Tijdsduur' : 'Duration'}
+				<ToggleGroup.Item value="time" class="h-11 flex-1 rounded-lg">
+					{#if timed}<Check />{:else}<Timer />{/if}{nl ? 'Tijdsduur' : 'Duration'}
 				</ToggleGroup.Item>
 			</ToggleGroup.Root>
-			<Field.Group class="gap-5 py-2">
-				<Field.Group class="flex-row flex-wrap items-end justify-evenly gap-4">
-					{#if !timed}
-						<QuickCounter
-							label={nl ? 'Oefeningen per ronde' : 'Exercises per round'}
-							bind:value={count}
-							max={25}
-						/>
-					{/if}
-					<QuickCounter label={nl ? 'Rondes' : 'Rounds'} bind:value={rounds} max={10} />
-				</Field.Group>
-				<Field.Group class="grid gap-4">
-					{#if timed}
-						<QuickCounter
-							clock
-							label={nl ? 'Tijd per ronde' : 'Time per round'}
-							bind:value={duration}
-						/>
-					{/if}
+		</Card.Header>
+		<Card.Content class="flex flex-col gap-3 max-sm:px-4">
+			<Field.Group class="grid grid-cols-2 gap-3">
+				{#if timed}
 					<QuickCounter
 						clock
-						label={nl ? 'Rust tussen oefeningen' : 'Rest between exercises'}
-						bind:value={rest}
+						label={nl ? 'Tijd per ronde' : 'Time per round'}
+						bind:value={duration}
 					/>
-				</Field.Group>
-				{#if timed}
-					<Field.Description class="text-center" role="status">
-						{nl ? 'Totaal' : 'Total'}: {Math.floor(total / 60)}:{String(total % 60).padStart(
-							2,
-							'0'
-						)} · {nl
-							? '30 s per oefening, inclusief rust in de totale tijd'
-							: '30 s per exercise, rests included in total'}
-					</Field.Description>
+				{:else}
+					<QuickCounter label={nl ? 'Oefeningen' : 'Exercises'} bind:value={count} max={25} />
 				{/if}
+				<QuickCounter label={nl ? 'Rondes' : 'Rounds'} bind:value={rounds} max={10} />
+				{#if timed}
+					<output
+						class="flex flex-col items-center justify-center rounded-[20px] bg-primary/15 py-3 text-studio-rust"
+						aria-live="polite"
+						aria-atomic="true"
+					>
+						<span class="text-sm font-medium">{nl ? 'Totale tijd' : 'Total time'}</span>
+						<strong class="text-3xl font-semibold tracking-tight tabular-nums">
+							{clock(total)}
+						</strong>
+						<span class="text-xs">{nl ? 'Incl. rust' : 'Includes rest'}</span>
+					</output>
+				{/if}
+				<QuickCounter
+					clock="rest"
+					max={60}
+					label={nl ? 'Rust tussen oefeningen' : 'Rest between exercises'}
+					bind:value={rest}
+				/>
 			</Field.Group>
 			<Collapsible.Root>
 				<Collapsible.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} variant="secondary" class="group h-11 w-full justify-start">
+						<Button
+							{...props}
+							variant="secondary"
+							class="group h-12 w-full justify-start rounded-2xl px-4"
+						>
 							<SlidersHorizontal data-icon="inline-start" />{nl
 								? 'Oefengroepen'
 								: 'Exercise groups'}
@@ -204,7 +209,7 @@
 				</Alert.Root>
 			{/if}
 		</Card.Content>
-		<Card.Footer class="flex-col gap-1 max-sm:px-4" data-testid="planner-start">
+		<Card.Footer class="flex-col gap-3 max-sm:px-4" data-testid="planner-start">
 			<Button
 				class="h-14 w-full"
 				size="lg"
@@ -213,7 +218,7 @@
 			>
 				<Play data-icon="inline-start" />{m.start_workout()}
 			</Button>
-			<Button variant="ghost" href={resolve(`workouts/create/${query}`)}>
+			<Button variant="ghost" size="lg" class="w-full" href={resolve(`workouts/create/${query}`)}>
 				{nl ? 'Zelf een training maken' : 'Build your own workout'}<ArrowUpRight
 					data-icon="inline-end"
 				/>
@@ -225,7 +230,7 @@
 		<Alert.Title>{m.setup_privacy_title()}</Alert.Title>
 		<Alert.Description>{m.setup_privacy()}</Alert.Description>
 	</Alert.Root>
-	<Collapsible.Root class="mx-auto w-full max-w-xs">
+	<Collapsible.Root class="w-full">
 		<Collapsible.Trigger>
 			{#snippet child({ props })}
 				<Button {...props} variant="ghost" class="group w-full">
@@ -238,7 +243,7 @@
 				</Button>
 			{/snippet}
 		</Collapsible.Trigger>
-		<Collapsible.Content>
+		<Collapsible.Content class="flex flex-col gap-3 pt-3">
 			<LocalizedSelect
 				label={m.setup_model()}
 				value={model}
@@ -255,10 +260,14 @@
 
 <style>
 	.quick {
+		--secondary: var(--studio-paper);
 		--primary: #fc9252;
 		--primary-foreground: #211d18;
 		--ring: #b94f16;
-		--accent: var(--foreground);
-		--accent-foreground: var(--background);
+	}
+	.quick :global(.modes [data-state='on']) {
+		background: var(--foreground);
+		color: var(--background);
+		box-shadow: var(--shadow-sm);
 	}
 </style>
