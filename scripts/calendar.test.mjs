@@ -81,9 +81,25 @@ for (const seconds of [30, 60, 90, 120]) {
 		assert.equal(importTime(field('DTSTART')), start.getTime());
 		assert.equal(importTime(field('DTEND')) - start.getTime(), seconds * 1000);
 		const url = new URL(field('URL'));
-		assert.equal(field('DESCRIPTION'), `Squat\\n${url}`);
+		assert.equal(field('DESCRIPTION'), 'Squat');
+		assert.deepEqual(
+			lines.filter((line) => line.includes('https://')),
+			[`URL:${link}`]
+		);
 		assert.match(url.pathname, /^\/eu\.gamebus\.allez\/workouts\/[\w-]+\/$/);
 		assert.equal(url.search, '?camera=0&sound=1');
 		assert.deepEqual(decodeWorkout(url.pathname.split('/').at(-2)), workout);
 	});
 }
+
+test('ICS includes exactly two display reminders 15 and 5 minutes before start', () => {
+	const ics = calendarEvent(new Date(), 60, 'Alez, workout', 'Squat', root.origin);
+	const event = ics.split('BEGIN:VEVENT\r\n')[1].split('END:VEVENT')[0];
+	const alarms = event.split('BEGIN:VALARM\r\n').slice(1);
+	assert.deepEqual(
+		alarms.map((alarm) => alarm.split('END:VALARM\r\n')[0]),
+		[15, 5].map(
+			(minutes) => `TRIGGER:-PT${minutes}M\r\nACTION:DISPLAY\r\nDESCRIPTION:Alez\\, workout\r\n`
+		)
+	);
+});

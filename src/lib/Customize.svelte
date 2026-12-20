@@ -1,19 +1,24 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { ArrowUp, ArrowUpRight, Plus, SlidersHorizontal, X } from '@lucide/svelte';
+	import { ArrowUpRight, ChevronDown, SlidersHorizontal } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import type { ExerciseId } from './motion.ts';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { groups, members } from './exercise-categories.ts';
+	import { exercises } from './motion.ts';
 	import { quickLimits } from './minimal-workout.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { clock, name, groupName } from './words.js';
-	import { maxSeconds, replacementOptions, sequence, type Choices } from './today.js';
+	import { name, groupName } from './words.js';
+	import {
+		maxSeconds,
+		muscleGroups,
+		randomizedSequence,
+		replacementOptions,
+		type Choices
+	} from './today.js';
 	import QuickCounter from './QuickCounter.svelte';
-	import LocalizedSelect from './LocalizedSelect.svelte';
 	import { preferences } from './preferences.js';
 
 	let {
@@ -32,13 +37,15 @@
 	let draft = $state<Choices>();
 	let duration = $state(30);
 	const options = $derived(draft ? replacementOptions(draft) : []);
-	const unused = $derived(options.filter((id) => !draft?.list.includes(id)));
 	function changeOpen(value: boolean) {
 		if (value) {
-			draft = { ...choices, list: [...choices.list] };
+			draft = $state.snapshot(choices);
 			duration = seconds;
 		}
 		open = value;
+	}
+	function toggle<T>(values: T[] = [], id: T, checked: boolean) {
+		return checked ? [...values, id] : values.filter((value) => value !== id);
 	}
 </script>
 
@@ -51,9 +58,9 @@
 		{/snippet}
 	</Dialog.Trigger>
 	<Dialog.Content
-		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-3xl max-sm:p-4"
+		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl p-0"
 	>
-		<Dialog.Header>
+		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 			<Dialog.Title>{nl ? 'Training aanpassen' : 'Customize workout'}</Dialog.Title>
 			<Dialog.Description>
 				{nl ? 'Totale tijd inclusief rust' : 'Total time including rest'}
@@ -61,140 +68,127 @@
 		</Dialog.Header>
 		{#if draft}
 			{@const edit = draft}
-			<Field.Group class="gap-2">
-				<QuickCounter
-					clock
-					label={nl ? 'Trainingsduur' : 'Workout duration'}
-					bind:value={duration}
-					max={Math.max(maxSeconds, seconds)}
-				/>
-				<ToggleGroup.Root
-					type="single"
-					variant="outline"
-					spacing={1}
-					class="workout-modes w-full"
-					aria-label={nl ? 'Snelle keuzes' : 'Quick choices'}
-					value={String(duration)}
-					onValueChange={(v: string) => {
-						if (v) duration = Number(v);
-					}}
-				>
-					{#each [30, 60, 90, 120] as n (n)}
-						<ToggleGroup.Item class="h-11 min-w-0 flex-1 px-0" value={String(n)}>
-							{clock(n)}
-						</ToggleGroup.Item>
-					{/each}
-				</ToggleGroup.Root>
-				<Field.Set class="gap-0">
-					<Field.Legend class="sr-only">{nl ? 'Voorkeuren' : 'Preferences'}</Field.Legend>
-					{#each filters as [key, label] (key)}
-						<Field.Label class="min-h-11 cursor-pointer justify-between">
-							{label}
-							<Checkbox
-								checked={edit[key]}
-								onCheckedChange={(checked: boolean) => {
-									edit[key] = checked;
-									edit.list = sequence(edit);
-								}}
-							/>
-						</Field.Label>
-					{/each}
-				</Field.Set>
+			<div class="overflow-y-auto overscroll-contain px-5 py-4">
+				<Field.Group class="gap-3">
+					<QuickCounter
+						clock
+						label={nl ? 'Trainingsduur' : 'Workout duration'}
+						bind:value={duration}
+						max={Math.max(maxSeconds, seconds)}
+					/>
+					<ToggleGroup.Root
+						type="single"
+						variant="outline"
+						spacing={1}
+						class="workout-modes w-full"
+						aria-label={nl ? 'Snelle keuzes' : 'Quick choices'}
+						value={String(duration)}
+						onValueChange={(v: string) => {
+							if (v) duration = Number(v);
+						}}
+					>
+						{#each [1, 2, 5, 7] as minutes (minutes)}
+							<ToggleGroup.Item class="h-11 min-w-0 flex-1 px-0" value={String(minutes * 60)}>
+								{minutes} min
+							</ToggleGroup.Item>
+						{/each}
+					</ToggleGroup.Root>
+					<Field.Set class="gap-0">
+						<Field.Legend class="sr-only">{nl ? 'Voorkeuren' : 'Preferences'}</Field.Legend>
+						{#each filters as [key, label] (key)}
+							<Field.Label class="min-h-11 cursor-pointer justify-between">
+								{label}<Switch bind:checked={edit[key]} />
+							</Field.Label>
+						{/each}
+					</Field.Set>
+					<Collapsible.Root>
+						<Collapsible.Trigger>
+							{#snippet child({ props })}
+								<Button
+									{...props}
+									variant="outline"
+									class="group h-auto min-h-11 w-full justify-between whitespace-normal"
+								>
+									{nl ? 'Rust en uitsluitingen' : 'Rest and exclusions'}<ChevronDown
+										data-icon="inline-end"
+										class="group-aria-expanded:rotate-180"
+									/>
+								</Button>
+							{/snippet}
+						</Collapsible.Trigger>
+						<Collapsible.Content>
+							<Field.Group class="gap-4 pt-4">
+								<QuickCounter
+									clock="rest"
+									label={nl ? 'Rust tussen oefeningen' : 'Rest between exercises'}
+									max={quickLimits.rest}
+									bind:value={edit.rest}
+								/>
+								<Field.Set class="gap-0">
+									<Field.Legend>
+										{nl ? 'Spiergroepen uitsluiten' : 'Exclude muscle groups'}
+									</Field.Legend>
+									{#each muscleGroups as group (group)}
+										<Field.Label class="min-h-11 cursor-pointer justify-between">
+											{groupName(group)}<Switch
+												checked={edit.excludedGroups?.includes(group) ?? false}
+												onCheckedChange={(checked: boolean) =>
+													(edit.excludedGroups = toggle(edit.excludedGroups, group, checked))}
+											/>
+										</Field.Label>
+									{/each}
+								</Field.Set>
+								<Field.Set class="gap-0">
+									<Field.Legend>{nl ? 'Oefeningen uitsluiten' : 'Exclude exercises'}</Field.Legend>
+									{#each exercises as id (id)}
+										<Field.Label class="min-h-11 cursor-pointer justify-between">
+											{name(id)}<Switch
+												checked={edit.excludedExercises?.includes(id) ?? false}
+												onCheckedChange={(checked: boolean) =>
+													(edit.excludedExercises = toggle(edit.excludedExercises, id, checked))}
+											/>
+										</Field.Label>
+									{/each}
+								</Field.Set>
+							</Field.Group>
+						</Collapsible.Content>
+					</Collapsible.Root>
+					<Field.Description>
+						{nl
+							? 'Bij het bijwerken kiezen we willekeurig uit de passende oefeningen.'
+							: 'Updating picks exercises at random from those that match your preferences.'}
+					</Field.Description>
+					<Button
+						variant="ghost"
+						class="min-h-11 whitespace-normal"
+						href={resolve(`workouts/create/?sound=${$preferences.sound ? 1 : 0}`)}
+					>
+						{nl ? 'Zelf een training maken' : 'Build your own workout'}<ArrowUpRight
+							data-icon="inline-end"
+						/>
+					</Button>
+				</Field.Group>
+			</div>
+			<Dialog.Footer class="flex-row flex-wrap justify-end border-t px-5 py-4">
 				{#if !options.length}
-					<p role="alert">
+					<p role="alert" class="w-full text-sm text-destructive">
 						{nl
 							? 'Geen passende oefeningen. Pas je voorkeuren aan.'
 							: 'No exercises match. Change your preferences.'}
 					</p>
-				{:else}
-					<details>
-						<summary class="cursor-pointer py-3 font-medium">
-							{nl ? 'Oefeningen bewerken' : 'Edit exercises'} · {edit.list.length}
-						</summary>
-						<Field.Group class="gap-2">
-							<Field.Description>
-								{nl
-									? 'De reeks herhaalt zich tot de tijd om is. Bij een korte training doe je soms maar één oefening.'
-									: 'The sequence repeats until time runs out. Short workouts may only fit one exercise.'}
-							</Field.Description>
-							{#each edit.list as id, i (i)}
-								<div class="flex items-center gap-1">
-									<div class="min-w-0 flex-1">
-										<LocalizedSelect
-											label={`${nl ? 'Oefening' : 'Exercise'} ${i + 1}`}
-											value={id}
-											options={options
-												.filter((x) => x === id || unused.includes(x))
-												.map((value) => ({
-													value,
-													label: `${name(value)} · ${groups
-														.filter((g) => members[g].includes(value))
-														.map(groupName)
-														.join(', ')}`
-												}))}
-											onchange={(value: ExerciseId) => (edit.list[i] = value)}
-										/>
-									</div>
-									{#if i > 0}<Button
-											variant="ghost"
-											size="icon"
-											class="size-11"
-											aria-label={`${nl ? 'Omhoog' : 'Move up'}: ${name(id)}`}
-											onclick={() => {
-												edit.list.splice(i - 1, 2, id, edit.list[i - 1]);
-											}}
-										>
-											<ArrowUp />
-										</Button>{/if}
-									{#if edit.list.length > 1}<Button
-											variant="ghost"
-											size="icon"
-											class="size-11"
-											aria-label={`${nl ? 'Verwijderen' : 'Remove exercise'}: ${name(id)}`}
-											onclick={() => edit.list.splice(i, 1)}
-										>
-											<X />
-										</Button>{/if}
-								</div>
-							{/each}
-							{#if unused.length}<Button
-									variant="outline"
-									class="h-11"
-									onclick={() => edit.list.push(unused[0])}
-								>
-									<Plus data-icon="inline-start" />{nl ? 'Oefening toevoegen' : 'Add exercise'}
-								</Button>{/if}
-							<QuickCounter
-								clock="rest"
-								label={nl ? 'Rust tussen oefeningen' : 'Rest between exercises'}
-								max={quickLimits.rest}
-								bind:value={edit.rest}
-							/>
-						</Field.Group>
-					</details>
 				{/if}
-				<Button
-					variant="ghost"
-					class="min-h-11 whitespace-normal"
-					href={resolve(`workouts/create/?sound=${$preferences.sound ? 1 : 0}`)}
-				>
-					{nl ? 'Zelf een training maken' : 'Build your own workout'}<ArrowUpRight
-						data-icon="inline-end"
-					/>
-				</Button>
-			</Field.Group>
-			<Dialog.Footer>
 				<Dialog.Close>
 					{#snippet child({ props })}
 						<Button {...props} variant="ghost" class="h-11">{nl ? 'Annuleren' : 'Cancel'}</Button>
 					{/snippet}
 				</Dialog.Close>
 				<Button
-					class="h-12"
-					style="--primary:#fc9252;--primary-foreground:var(--studio-ink)"
+					class="h-11"
 					disabled={!options.length}
 					onclick={() => {
-						apply($state.snapshot(edit), duration);
+						const list = randomizedSequence(edit, duration);
+						if (!list.length) return;
+						apply({ ...$state.snapshot(edit), list }, duration);
 						open = false;
 					}}
 				>

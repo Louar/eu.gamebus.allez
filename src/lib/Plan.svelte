@@ -1,8 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { parseDate, type DateValue } from '@internationalized/date';
+	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
 	import Download from '@lucide/svelte/icons/download';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Calendar } from '#lib/components/ui/calendar/index.js';
+	import * as Popover from '#lib/components/ui/popover/index.js';
+	import QuickCounter from './QuickCounter.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -18,8 +24,12 @@
 	const label = nl ? 'Plan voor later' : 'Plan for later';
 	let title = $state('');
 	let date = $state('');
-	let time = $state('');
 	let today = $state('');
+	let minutes = $state(480);
+	let picking = $state(false);
+	let nextMinute = $state(0);
+	const earliest = $derived(date === today ? nextMinute : 0);
+	const time = $derived(clock(Math.max(earliest, minutes)));
 	let invalid = $state(false);
 	let failed = $state(false);
 	let downloaded = $state(false);
@@ -41,10 +51,13 @@
 	function choose(tomorrow: boolean) {
 		const now = new Date();
 		today = localMinute(now).slice(0, 10);
+		nextMinute = Math.min(1439, now.getHours() * 60 + now.getMinutes() + 1);
 		const start = tomorrow
 			? new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8)
 			: new Date(now.getTime() + 3600000);
-		[date, time] = localMinute(start).split('T');
+		date = localMinute(start).slice(0, 10);
+		minutes = start.getHours() * 60 + start.getMinutes();
+		picking = false;
 		resetStatus();
 	}
 
@@ -92,15 +105,14 @@
 				{...props}
 				type="button"
 				variant="outline"
-				class="h-auto min-h-11 min-w-0 flex-1 px-1 whitespace-normal"
+				class="h-auto min-h-11 w-full min-w-0 flex-1 px-1 whitespace-normal"
 			>
 				<CalendarPlus data-icon="inline-start" />{label}
 			</Button>
 		{/snippet}
 	</Dialog.Trigger>
 	<Dialog.Content
-		showCloseButton={false}
-		class="max-h-[95dvh] grid-cols-1 overflow-y-auto rounded-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] motion-reduce:animate-none max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none"
+		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-3xl max-sm:p-4"
 	>
 		<Dialog.Header>
 			<Dialog.Title>{label}</Dialog.Title>
@@ -130,31 +142,62 @@
 						{nl ? 'Morgen' : 'Tomorrow'} 08:00
 					</Button>
 				</div>
-				<div class="flex flex-wrap gap-3">
-					<Field.Field class="flex-1 basis-36" data-invalid={invalid || undefined}>
-						<Field.Label for="{id}-date">{nl ? 'Datum' : 'Date'}</Field.Label>
-						<Input
-							id="{id}-date"
-							type="date"
-							min={today}
-							bind:value={date}
-							required
-							aria-invalid={invalid}
-							class="min-h-11"
-						/>
-					</Field.Field>
-					<Field.Field class="flex-1 basis-28" data-invalid={invalid || undefined}>
-						<Field.Label for="{id}-time">{nl ? 'Lokale tijd' : 'Local time'}</Field.Label>
-						<Input
-							id="{id}-time"
-							type="time"
-							bind:value={time}
-							required
-							aria-invalid={invalid}
-							class="min-h-11"
-						/>
-					</Field.Field>
-				</div>
+				<Field.Field data-invalid={invalid || undefined}>
+					<Field.Label for="{id}-date">{nl ? 'Datum' : 'Date'}</Field.Label>
+					<Popover.Root bind:open={picking}>
+						<Popover.Trigger id="{id}-date">
+							{#snippet child({ props })}
+								<Button
+									{...props}
+									type="button"
+									variant="outline"
+									aria-invalid={invalid}
+									class="min-h-11 w-full justify-start"
+								>
+									<CalendarDays data-icon="inline-start" />
+									{new Date(date).toLocaleDateString(getLocale(), {
+										dateStyle: 'long',
+										timeZone: 'UTC'
+									})}
+									<ChevronDown class="ml-auto" data-icon="inline-end" />
+								</Button>
+							{/snippet}
+						</Popover.Trigger>
+						<Popover.Content
+							class="max-h-[var(--bits-popover-content-available-height)] w-auto overflow-y-auto p-0"
+							collisionPadding={8}
+						>
+							<Calendar
+								type="single"
+								locale={getLocale()}
+								weekStartsOn={1}
+								initialFocus
+								captionLayout="dropdown"
+								value={parseDate(date)}
+								minValue={parseDate(today)}
+								preventDeselect
+								onValueChange={(day?: DateValue) => {
+									if (day) date = day.toString();
+									picking = false;
+									resetStatus();
+								}}
+							/>
+						</Popover.Content>
+					</Popover.Root>
+				</Field.Field>
+				<QuickCounter
+					label={nl ? 'Lokale tijd' : 'Local time'}
+					clock="time"
+					{earliest}
+					max={1439}
+					bind:value={
+						() => Math.max(earliest, minutes),
+						(value: number) => {
+							minutes = value;
+							resetStatus();
+						}
+					}
+				/>
 				{#if invalid}
 					<p role="alert" class="text-destructive">
 						{nl
@@ -176,18 +219,20 @@
 							: 'You can edit the event in your calendar. Alez needs no calendar access.'}
 				</p>
 			</Field.Group>
-			<Button type="submit" class="min-h-12 whitespace-normal">
-				<Download data-icon="inline-start" />{nl
-					? 'Download agendabestand'
-					: 'Download calendar event'}
-			</Button>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button {...props} type="button" variant="ghost" class="min-h-11">
-						{downloaded ? (nl ? 'Klaar' : 'Done') : nl ? 'Annuleren' : 'Cancel'}
-					</Button>
-				{/snippet}
-			</Dialog.Close>
+			<Dialog.Footer>
+				<Dialog.Close>
+					{#snippet child({ props })}
+						<Button {...props} type="button" variant="ghost" class="min-h-11">
+							{downloaded ? (nl ? 'Klaar' : 'Done') : nl ? 'Annuleren' : 'Cancel'}
+						</Button>
+					{/snippet}
+				</Dialog.Close>
+				<Button type="submit" class="min-h-12 whitespace-normal">
+					<Download data-icon="inline-start" />{nl
+						? 'Download agendabestand'
+						: 'Download calendar event'}
+				</Button>
+			</Dialog.Footer>
 		</form>
 	</Dialog.Content>
 </Dialog.Root>

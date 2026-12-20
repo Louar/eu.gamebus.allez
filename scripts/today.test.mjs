@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
 	circuit,
 	prepareToday,
+	randomizedSequence,
+	readChoices,
 	replacementOptions,
 	sequence,
 	maxSeconds
@@ -32,7 +34,7 @@ test('intro and quick choices preserve exact total including inter-exercise rest
 	assert.equal(fresh.suggested, 30);
 	assert.equal(fresh.workout.rest, 0);
 	assert.deepEqual(fresh.workout.steps, [{ exercise: 'squat', duration: 30 }]);
-	for (const seconds of [30, 35, 60, 90, 120, 415, 600, maxSeconds]) {
+	for (const seconds of [30, 35, 60, 90, 120, 300, 415, 420, 600, maxSeconds]) {
 		const workout = decodeWorkout(encodeWorkout(circuit(choices, seconds)));
 		assert.equal(workout.repeat.duration, seconds);
 		assert.equal(
@@ -57,6 +59,56 @@ test('standing and no jumping apply to generation, swaps and depleted selections
 		assert.ok(sequence(settings).every((id) => allowed.includes(id)));
 		assert.ok(circuit(settings, 600).steps.every((s) => allowed.includes(s.exercise)));
 	}
+});
+
+test('randomize on apply, not when rendering or starting a workout', (t) => {
+	const random = t.mock.method(Math, 'random', () => 0.99);
+	const list = randomizedSequence(choices, 420);
+	assert.deepEqual(list, replacementOptions(choices).reverse());
+	assert.equal(randomizedSequence(choices, 30)[0], 'squat');
+	const calls = random.mock.callCount();
+	const saved = { ...choices, list, seconds: 420 };
+	const preview = prepareToday({ goals: [], workouts: [] }, today, saved);
+	assert.deepEqual(preview.workout, circuit(saved, 420));
+	assert.equal(random.mock.callCount(), calls);
+});
+
+test('saved exclusions constrain swaps, stale lists and random generation', (t) => {
+	const saved = {
+		...choices,
+		excludedGroups: ['lower', 'core', 'unknown'],
+		excludedExercises: ['jumping-jack']
+	};
+	const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+	Object.defineProperty(globalThis, 'localStorage', {
+		configurable: true,
+		value: { getItem: () => JSON.stringify(saved) }
+	});
+	t.after(() => {
+		if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+		else delete globalThis.localStorage;
+	});
+	const allowed = replacementOptions();
+	assert.ok(allowed.includes('push-up'));
+	assert.ok(
+		allowed.every(
+			(id) => !members.lower.includes(id) && !members.core.includes(id) && id !== 'jumping-jack'
+		)
+	);
+	assert.ok(readChoices().list.every((id) => allowed.includes(id)));
+	assert.ok(randomizedSequence(readChoices(), 30).every((id) => allowed.includes(id)));
+	assert.ok(circuit(readChoices(), 420).steps.every((s) => allowed.includes(s.exercise)));
+});
+
+test('never relax exclusions when only one or no exercises remain', () => {
+	const single = { ...choices, easy: true, excludedGroups: ['core'] };
+	assert.deepEqual(randomizedSequence(single, 300), ['squat']);
+	assert.ok(circuit(single, 300).steps.every((step) => step.exercise === 'squat'));
+	const empty = { ...single, excludedExercises: ['squat'] };
+	assert.deepEqual(replacementOptions(empty), []);
+	assert.deepEqual(sequence(empty), []);
+	assert.deepEqual(randomizedSequence(empty, 30), []);
+	assert.throws(() => circuit(empty, 30), /no-exercises/);
 });
 
 test('goal overrides previous preferences, separate short sessions do not qualify', () => {

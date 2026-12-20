@@ -30,7 +30,10 @@ classDiagram
       updatedAt: datetime?
   }
   class Workout {
+      sessionId: string?
       status: completed | aborted
+      effort: (too-easy | just-right | too-hard)?
+      verificationEligible: boolean?
       quality: integer?
       start: datetime
       end: datetime
@@ -72,4 +75,6 @@ classDiagram
 
 Durations are seconds. Workout duration includes rest but not pauses; active exercise time excludes both. Explicit rests have step templates without an exercise. Quality is 0–100; workout quality is the rounded mean of scored steps, absent if none were scored.
 
-IndexedDB stores a template snapshot per recorded session with auto-incrementing IDs and references. Recording is off by default. Goals use inclusive local calendar dates and a unique start date. A new goal replaces a same-day start, closes an overlapping predecessor and stops before the next scheduled goal. Periods start on the goal's start date. Only completed workouts count; `minimumNrOfExercises` counts completed steps across rounds, not repetitions.
+IndexedDB stores a template snapshot per recorded session with auto-incrementing IDs and references. Recording is off by default. With recording enabled, the optional recap answer (`effort`) is stored in the recoverable draft and the finalized workout. It is local only, is absent for unanswered or older workouts, and never affects technique, verification or goal credit.
+
+Goals use inclusive local calendar dates and a unique start date. A new goal replaces a same-day start, closes an overlapping predecessor and stops before the next scheduled goal. Periods start on the goal's start date. Finalized partial workouts with a session ID are evaluated alongside completed workouts; `minimumNrOfExercises` counts completed steps across rounds, not repetitions.

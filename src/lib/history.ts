@@ -66,7 +66,9 @@ type Timing = {
 	activeExerciseTime: number;
 	quality?: number;
 };
+export type Effort = 'too-easy' | 'just-right' | 'too-hard';
 type Workout = Timing & {
+	effort?: Effort;
 	id?: number;
 	sessionId?: string;
 	verificationEligible?: boolean;
@@ -163,7 +165,8 @@ export async function saveWorkout(
 	origin: number,
 	startClock: number,
 	endClock: number,
-	model: string
+	model: string,
+	effort?: Effort
 ) {
 	if (!recording()) return false;
 	const { workout: plan, results, sessionId, isCompleted } = snapshot;
@@ -206,6 +209,7 @@ export async function saveWorkout(
 				workoutTemplateId,
 				status: isCompleted ? 'completed' : 'aborted',
 				...entry,
+				...(effort && { effort }),
 				sessionId,
 				verificationEligible: verificationEligible(snapshot),
 				end: date(endClock),

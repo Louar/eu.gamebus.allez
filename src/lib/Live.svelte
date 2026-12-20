@@ -17,7 +17,15 @@
 		type ActivityListener,
 		type ActivitySnapshot
 	} from './lifecycle';
-	import { recording, saveWorkout, saveDraft, loadDraft, discardDraft, history } from './history';
+	import {
+		recording,
+		saveWorkout,
+		saveDraft,
+		loadDraft,
+		discardDraft,
+		history,
+		type Effort
+	} from './history';
 	import { localDay, progress, shortfalls, meets } from './goals';
 	import { Tracker, type ExerciseId, type PoseFrame, type TrackingUpdate } from './motion';
 	import { camera } from './camera';
@@ -116,6 +124,7 @@
 	let lastSaved = -1,
 		writes = Promise.resolve();
 	type Draft = {
+		effort?: Effort;
 		snapshot: ActivitySnapshot;
 		origin: number;
 		clock: number;
@@ -127,7 +136,8 @@
 	let recovery = $state.raw<{ sessionId: string; state: Draft }>();
 	let target = $state(0),
 		period = $state(''),
-		rating = $state('');
+		rating = $state<Effort>();
+	const effortChoices: Effort[] = ['too-easy', 'just-right', 'too-hard'];
 	let summary = $state.raw<ActivitySnapshot>();
 	function snapshot(): ActivitySnapshot {
 		const data = activitySnapshot(session);
@@ -151,6 +161,7 @@
 			return;
 		lastSaved = session.elapsed;
 		const draft: Draft = {
+			effort: rating,
 			snapshot: snapshot(),
 			origin,
 			clock: startClock,
@@ -191,7 +202,8 @@
 		if (!resume) {
 			try {
 				if (d.state.current) d.snapshot.results.push({ ...d.state.current, endedAt: d.end });
-				if (hasEffort(d.snapshot)) await saveWorkout(d.snapshot, d.origin, d.clock, d.end, model);
+				if (hasEffort(d.snapshot))
+					await saveWorkout(d.snapshot, d.origin, d.clock, d.end, model, d.effort);
 				else await discardDraft(id);
 			} catch {
 				storageFailed = true;
@@ -200,6 +212,7 @@
 			return;
 		}
 		sessionId = id;
+		rating = d.effort;
 		session = create(d.snapshot.workout);
 		// Rebase timestamps from the previous page's monotonic clock.
 		origin = Date.now() - now() * 1000;
@@ -506,7 +519,6 @@
 		checkpoint(true);
 		target = 0;
 		period = '';
-		rating = '';
 		void goalInfo(summary);
 	}
 	function extend() {
@@ -527,7 +539,10 @@
 		if (canSave) {
 			try {
 				await writes;
-				if (!(await saveWorkout(result, origin, startClock, endClock, model)) && !recording()) {
+				if (
+					!(await saveWorkout(result, origin, startClock, endClock, model, rating)) &&
+					!recording()
+				) {
 					canSave = false;
 					stage = 'summary';
 					return;
@@ -602,8 +617,17 @@
 	}
 </script>
 
-<section class="player" data-testid="stage" data-stage={stage} data-immersive="true">
-	<div class="sheet">
+<section
+	class="player"
+	class:immersive={!recovery && !summary}
+	data-testid="stage"
+	data-stage={stage}
+	data-immersive="true"
+>
+	<div
+		class={recovery || summary ? 'sheet' : 'hud dark'}
+		class:timer={timer && !summary && !recovery}
+	>
 		{#if recovery}
 			<h1 tabindex="-1" {@attach focusTitle}>
 				{nl ? 'Onderbroken training' : 'Interrupted workout'} · {clock(
@@ -696,20 +720,24 @@
 			<div class="actions">
 				{#each nl ? ['Te makkelijk', 'Precies goed', 'Te zwaar'] : ['Too easy', 'Just right', 'Too hard'] as label, i (label)}
 					<Button
-						variant="outline"
-						aria-pressed={rating === String(i)}
-						onclick={() => (rating = String(i))}
+						variant={rating === effortChoices[i] ? 'default' : 'outline'}
+						aria-pressed={rating === effortChoices[i]}
+						disabled={stage === 'finalizing'}
+						onclick={() => {
+							rating = rating === effortChoices[i] ? undefined : effortChoices[i];
+							checkpoint(true);
+						}}
 					>
 						{label}
 					</Button>
 				{/each}
 			</div>
 			{#if rating}<p role="status">
-					{rating === '0'
+					{rating === 'too-easy'
 						? nl
 							? 'Probeer een langere duur via Aanpassen.'
 							: 'Try a longer duration in Customize.'
-						: rating === '2'
+						: rating === 'too-hard'
 							? nl
 								? 'Kies de volgende keer rustigere oefeningen via Aanpassen.'
 								: 'Choose gentler moves in Customize next time.'
@@ -718,9 +746,36 @@
 								: 'Keep this pace next time.'}
 				</p>{/if}
 		{:else}
-			<header data-testid="session-controls">
+			<div class="preview" hidden={timer || !!error || connecting}>
+				<video {@attach preview} muted autoplay playsinline aria-label={m.preview()}></video>
+				{#if image && !paused && stage !== 'rest'}<div class="overlay">
+						<Skeleton frame={image} />
+					</div>{/if}
+				{#if lost}<div class="tracking-shade" data-testid="tracking-overlay"></div>{/if}
+			</div>
+			<header class="pane" data-testid="session-controls">
+				{#if !panel && !error && !connecting}
+					{#if stage === 'practice'}
+						<Button onclick={prepare}>{m.start_workout()}</Button>
+					{:else}
+						<Button
+							size="icon-lg"
+							aria-label={paused ? m.resume() : m.pause()}
+							title={paused ? m.resume() : m.pause()}
+							onclick={() => (paused ? play() : pause())}
+						>
+							{#if paused}<Play />{:else}<Pause />{/if}
+						</Button>
+					{/if}
+				{/if}
+				<span class="font-mono" class:sr-only={stage === 'practice'} data-testid="workout-clock">
+					{clock(live.elapsed)}{#if total}/{clock(total)}{/if}
+				</span>
 				<Button
-					variant="outline"
+					variant="ghost"
+					size="icon-lg"
+					aria-label={m.setup_sound()}
+					title={m.setup_sound()}
 					aria-pressed={sound}
 					onclick={() => {
 						sound = !sound;
@@ -728,9 +783,7 @@
 						else if (activeId) audio.prepare(activeId);
 					}}
 				>
-					{#if sound}<Volume data-icon="inline-start" />{:else}<Muted
-							data-icon="inline-start"
-						/>{/if}{m.setup_sound()}
+					{#if sound}<Volume />{:else}<Muted />{/if}
 				</Button>
 				<Button
 					variant="outline"
@@ -741,25 +794,13 @@
 				>
 					{m.finish()}
 				</Button>
+				{#if total}<Progress
+						value={(100 * live.elapsed) / total}
+						aria-label={m.active_time()}
+					/>{/if}
 			</header>
-			<div class="line">
-				<strong>
-					{stage === 'practice'
-						? m.practice_title()
-						: prep
-							? m.ready()
-							: stage === 'rest'
-								? m.rest_title()
-								: m.current_exercise()}
-				</strong>
-				<span data-testid="workout-clock">
-					{clock(live.elapsed)}{#if total}
-						/ {clock(total)}{/if}
-				</span>
-			</div>
-			{#if total}<Progress value={(100 * live.elapsed) / total} aria-label={m.active_time()} />{/if}
 			{#if !quick && !prep && stage !== 'practice'}
-				<details>
+				<details class="pane circuit">
 					<summary>{m.round_progress({ round: live.round, step: live.stepIndex + 1 })}</summary>
 					{#each live.workout.steps as s, i (i)}<p
 							aria-current={i === live.stepIndex ? 'step' : undefined}
@@ -770,7 +811,26 @@
 						</p>{/each}
 				</details>
 			{/if}
-			<div class="soft" data-testid="current-exercise">
+			{#if lost && !timer && !panel}
+				<strong class="pane warning" role="status" data-testid="tracking-warning">
+					{m.lost()}
+				</strong>
+			{/if}
+			{#if timer && activeId}
+				<div class="demonstration">
+					<Demo exercise={activeId} practice={stage === 'practice'} />
+				</div>
+			{/if}
+			<div class="pane identity" data-testid="current-exercise">
+				<small>
+					{stage === 'practice'
+						? m.practice_title()
+						: prep
+							? m.ready()
+							: stage === 'rest'
+								? m.rest_title()
+								: m.current_exercise()}
+				</small>
 				{#if stage === 'practice'}<ExercisePicker
 						label={m.practice_select()}
 						value={practice}
@@ -779,48 +839,9 @@
 				{:else}<h1 tabindex="-1" {@attach focusTitle}>
 						{stage === 'rest' ? m.rest_title() : activeId ? name(activeId) : m.ready()}
 					</h1>{/if}
-				<div class="visual" class:camera={!timer && !error && !connecting}>
-					<div class="preview" hidden={timer || !!error || connecting}>
-						<video {@attach preview} muted autoplay playsinline aria-label={m.preview()}></video>
-						{#if image && !paused && stage !== 'rest'}<div class="overlay">
-								<Skeleton frame={image} />
-							</div>{/if}
-					</div>
-					{#if activeId}<div class="demo">
-							<Demo exercise={activeId} practice={stage === 'practice'} />
-						</div>{/if}
-				</div>
-				<div data-testid="exercise-progress">
-					<strong class="digits" data-testid="counter">
-						{#if paused && !error}{m.paused()}
-						{:else if prep}{Math.ceil(countdown)}
-						{:else if stage === 'rest'}<span data-testid="rest-clock">{clock(live.remaining)}</span>
-						{:else if stage === 'practice'}{timer
-								? ''
-								: staticExercise(practice)
-									? m.held_s({ n: Math.floor(held) })
-									: reps(count)}
-						{:else if timer || 'duration' in live.step}{clock(live.remaining)}
-						{:else if 'reps' in live.step}{m.rep_target({ now: count, target: live.step.reps })}
-						{:else if 'hold' in live.step}{m.hold_target({
-								now: Math.floor(live.current?.continuous ?? 0),
-								target: live.step.hold
-							})}{/if}
-					</strong>
-					{#if stage === 'exercise' && timer && 'reps' in live.step}<p>
-							{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
-						</p>{/if}
-					{#if !timer && (stage === 'exercise' || stage === 'practice')}
-						<p data-testid="quality-score">
-							{#if 'duration' in live.step && activeId}{staticExercise(activeId)
-									? m.held_s({ n: Math.floor(held) })
-									: reps(count)} ·
-							{/if}{m.form_quality()}: {quality === null ? m.not_scored() : `${quality}/100`}
-						</p>
-					{/if}
-				</div>
+				{#if !timer && activeId}<Demo exercise={activeId} practice={stage === 'practice'} />{/if}
 				{#if activeId && stage !== 'rest'}
-					<p class="guide" role="status" data-testid="feedback">
+					<p class="guide" class:sr-only={!timer && prep} role="status" data-testid="feedback">
 						{timer || prep ? movementGuide(activeId).movement : feedback(activeId, signal)}
 					</p>
 				{/if}
@@ -828,118 +849,142 @@
 						{m.next_ex({ exercise: name(live.nextExercise) })}
 					</p>{/if}
 			</div>
-			{#if panel === 'end'}
-				<strong tabindex="-1" {@attach focusTitle}>
-					{nl ? 'Training beëindigen?' : 'End workout?'}
+			<div class="pane telemetry" data-testid="exercise-progress">
+				<strong class="digits" data-testid="counter">
+					{#if paused && !error}{m.paused()}
+					{:else if prep}{Math.ceil(countdown)}
+					{:else if stage === 'rest'}<span data-testid="rest-clock">{clock(live.remaining)}</span>
+					{:else if stage === 'practice'}{timer
+							? ''
+							: staticExercise(practice)
+								? m.held_s({ n: Math.floor(held) })
+								: reps(count)}
+					{:else if timer || 'duration' in live.step}{clock(live.remaining)}
+					{:else if 'reps' in live.step}{m.rep_target({ now: count, target: live.step.reps })}
+					{:else if 'hold' in live.step}{m.hold_target({
+							now: Math.floor(live.current?.continuous ?? 0),
+							target: live.step.hold
+						})}{/if}
 				</strong>
-				<Button class="primary" onclick={play}>{m.resume()}</Button>
-				<Button variant="outline" onclick={finish}>
-					{live.elapsed
-						? `${m.finish()} · ${clock(live.elapsed)}`
-						: nl
-							? 'Training verlaten'
-							: 'Leave workout'}
-				</Button>
-			{:else if panel === 'swap'}
-				<strong tabindex="-1" {@attach focusTitle}>
-					{nl ? 'Oefening vervangen' : 'Replace exercise'}
-				</strong>
-				<Button onclick={play}>{m.resume()}</Button>
-				{#each choices as id (id)}<Button variant="outline" onclick={() => replace(id)}>
-						{name(id)}
-					</Button>
-				{:else}<p>
-						{nl
-							? 'Geen alternatief binnen je voorkeuren.'
-							: 'No alternative matches your preferences.'}
-					</p>{/each}
-			{:else}
-				{#if error || connecting}
-					<p role="status">
-						{error === 'camera'
-							? m.camera_error()
-							: error === 'model'
-								? nl
-									? 'Bewegingsherkenning niet beschikbaar.'
-									: 'Motion tracking unavailable.'
-								: m.loading()}
-					</p>
-					{#if error && import.meta.env.DEV && onmodelchange}
-						<Button
-							variant="outline"
-							onclick={() => onmodelchange?.(model === 'mediapipe' ? 'movenet' : 'mediapipe')}
-						>
-							{model}
-						</Button>
-					{/if}
-					{#if error}<Button variant="outline" onclick={() => void connect()}>
-							{m.retry()}
-						</Button>{/if}
-				{:else if stage === 'practice'}<Button class="primary" onclick={prepare}>
-						{m.start_workout()}
-					</Button>
-				{:else}
-					<Button class="primary" onclick={() => (paused ? play() : pause())}>
-						{#if paused}<Play data-icon="inline-start" />{m.resume()}{:else}<Pause
-								data-icon="inline-start"
-							/>{m.pause()}{/if}
-					</Button>
-					<div class="actions">
-						{#if stage === 'countdown' && !extension}<Button
-								variant="outline"
-								onclick={() => {
-									if (activeId) practiceMove(activeId);
-								}}
-							>
-								{m.practice_title()}
-							</Button>{/if}
-						{#if stage === 'exercise' && !campaign}<Button
-								variant="outline"
-								onclick={() => {
-									pause();
-									panel = 'swap';
-								}}
-							>
-								{nl ? 'Vervangen' : 'Replace'}
-							</Button>{/if}
-						{#if !campaign || prep}<Button variant="outline" onclick={() => skip()}>
-								{prep
-									? nl
-										? 'Nu starten'
-										: 'Start now'
-									: stage === 'rest'
-										? nl
-											? 'Rust overslaan'
-											: 'Skip rest'
-										: nl
-											? 'Overslaan'
-											: 'Skip'}
-							</Button>{/if}
-						{#if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}<Button
-								variant="outline"
-								onclick={() => skip(true)}
-							>
-								{nl ? 'Oefening voltooid' : 'Mark complete'}
-							</Button>{/if}
+				{#if stage === 'exercise' && timer && 'reps' in live.step}<p>
+						{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
+					</p>{/if}
+				{#if !timer && (stage === 'exercise' || stage === 'practice')}
+					{#if stage === 'exercise' && 'duration' in live.step && activeId}<strong>
+							{staticExercise(activeId) ? m.held_s({ n: Math.floor(held) }) : reps(count)}
+						</strong>{/if}
+					<div class="quality" data-testid="quality-score" title={m.form_quality()}>
+						<Progress value={quality ?? 0} aria-label={m.form_quality()} />
+						<span class="sr-only">{m.form_quality()}: </span>
+						{quality === null ? m.not_scored() : `${quality}/100`}
 					</div>
 				{/if}
-				{#if !timer}
-					{#if lost}<strong data-testid="tracking-warning">{m.lost()}</strong>{/if}
-					{#if campaign}<p>
-							{nl
-								? 'Zonder camera geen geverifieerd GameBus-resultaat.'
-								: 'Timer mode cannot earn verified GameBus credit.'}
-						</p>{/if}
-					<Button variant={error ? 'default' : 'outline'} onclick={() => useTimer()}>
-						{nl ? 'Verder zonder camera' : 'Continue without camera'}
+			</div>
+			<div class="pane options" class:expanded={!!panel}>
+				{#if panel === 'end'}
+					<strong tabindex="-1" {@attach focusTitle}>
+						{nl ? 'Training beëindigen?' : 'End workout?'}
+					</strong>
+					<Button class="primary" onclick={play}>{m.resume()}</Button>
+					<Button variant="outline" onclick={finish}>
+						{live.elapsed
+							? `${m.finish()} · ${clock(live.elapsed)}`
+							: nl
+								? 'Training verlaten'
+								: 'Leave workout'}
 					</Button>
-					{#if prep}<p>
+				{:else if panel === 'swap'}
+					<strong tabindex="-1" {@attach focusTitle}>
+						{nl ? 'Oefening vervangen' : 'Replace exercise'}
+					</strong>
+					<Button onclick={play}>{m.resume()}</Button>
+					{#each choices as id (id)}<Button variant="outline" onclick={() => replace(id)}>
+							{name(id)}
+						</Button>
+					{:else}<p>
 							{nl
-								? 'De camera volgt je bewegingen. Video blijft op dit apparaat.'
-								: 'The camera tracks movement. Video stays on this device.'}
-						</p>{/if}
-				{:else}<p>{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}</p>{/if}
-			{/if}
+								? 'Geen alternatief binnen je voorkeuren.'
+								: 'No alternative matches your preferences.'}
+						</p>{/each}
+				{:else}
+					{#if error || connecting}
+						<p role="status">
+							{error === 'camera'
+								? m.camera_error()
+								: error === 'model'
+									? nl
+										? 'Bewegingsherkenning niet beschikbaar.'
+										: 'Motion tracking unavailable.'
+									: m.loading()}
+						</p>
+						{#if error && import.meta.env.DEV && onmodelchange}
+							<Button
+								variant="outline"
+								onclick={() => onmodelchange?.(model === 'mediapipe' ? 'movenet' : 'mediapipe')}
+							>
+								{model}
+							</Button>
+						{/if}
+						{#if error}<Button variant="outline" onclick={() => void connect()}>
+								{m.retry()}
+							</Button>{/if}
+					{:else if stage !== 'practice'}
+						<div class="actions">
+							{#if stage === 'countdown' && !extension}<Button
+									variant="outline"
+									onclick={() => {
+										if (activeId) practiceMove(activeId);
+									}}
+								>
+									{m.practice_title()}
+								</Button>{/if}
+							{#if stage === 'exercise' && !campaign}<Button
+									variant="outline"
+									onclick={() => {
+										pause();
+										panel = 'swap';
+									}}
+								>
+									{nl ? 'Vervangen' : 'Replace'}
+								</Button>{/if}
+							{#if !campaign || prep}<Button variant="outline" onclick={() => skip()}>
+									{prep
+										? nl
+											? 'Nu starten'
+											: 'Start now'
+										: stage === 'rest'
+											? nl
+												? 'Rust overslaan'
+												: 'Skip rest'
+											: nl
+												? 'Overslaan'
+												: 'Skip'}
+								</Button>{/if}
+							{#if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}<Button
+									variant="outline"
+									onclick={() => skip(true)}
+								>
+									{nl ? 'Oefening voltooid' : 'Mark complete'}
+								</Button>{/if}
+						</div>
+					{/if}
+					{#if !timer}
+						{#if campaign}<p>
+								{nl
+									? 'Zonder camera geen geverifieerd GameBus-resultaat.'
+									: 'Timer mode cannot earn verified GameBus credit.'}
+							</p>{/if}
+						<Button variant={error ? 'default' : 'outline'} onclick={() => useTimer()}>
+							{nl ? 'Verder zonder camera' : 'Continue without camera'}
+						</Button>
+						{#if prep}<p>
+								{nl
+									? 'De camera volgt je bewegingen. Video blijft op dit apparaat.'
+									: 'The camera tracks movement. Video stays on this device.'}
+							</p>{/if}
+					{:else}<p>{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}</p>{/if}
+				{/if}
+			</div>
 		{/if}
 		{#if storageFailed}<p role="alert">{m.goal_storage_error()}</p>{/if}
 	</div>
@@ -984,27 +1029,18 @@
 		color: var(--muted-foreground);
 		font-size: 0.92rem;
 	}
-	.guide {
-		font-size: clamp(1rem, 3vw, 1.35rem);
-		color: inherit;
-		line-height: 1.35;
-	}
 	header,
-	.actions,
-	.line {
+	.actions {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.45rem;
 		flex-wrap: wrap;
 	}
-	.line {
-		font-size: 0.95rem;
-	}
 	.actions :global(button) {
 		flex: 1;
 	}
-	.sheet :global(button),
+	.player :global(button),
 	summary {
 		min-height: 2.75rem;
 		height: auto;
@@ -1031,17 +1067,22 @@
 		line-height: 1.05;
 		letter-spacing: -0.055em;
 	}
-	.visual {
-		position: relative;
-		width: 100%;
-		border-radius: 0.875rem;
-		overflow: hidden;
-		background: var(--color-studio-ink);
+	.immersive {
+		position: fixed;
+		inset: 0;
+		height: 100dvh;
+		overflow: auto;
+		overscroll-behavior: contain;
+		isolation: isolate;
+		padding: 0;
+		background: #25323a;
 	}
-	.camera {
-		height: clamp(10rem, 30dvh, 25rem);
+	.preview {
+		position: fixed;
+		inset: 0;
+		z-index: -1;
+		background: #182026;
 	}
-	.preview,
 	video,
 	.overlay {
 		position: absolute;
@@ -1049,38 +1090,197 @@
 		width: 100%;
 		height: 100%;
 		object-fit: contain;
-	}
-	video,
-	.overlay {
 		transform: scaleX(-1);
 	}
-	.camera .demo {
+	.tracking-shade {
 		position: absolute;
-		right: 0;
-		bottom: 0;
-		background: var(--color-studio-ink);
-		width: 26%;
-		border-radius: 0.75rem;
+		inset: 0;
+		background: rgb(155 24 18 / 65%);
 	}
-	.visual :global(.docked .poses) {
-		height: clamp(6rem, 18dvh, 12rem);
+	.hud {
+		--gutter: clamp(0.5rem, 2vw, 2rem);
+		--primary: #fc9252;
+		--primary-foreground: #172026;
+		--deck: clamp(21rem, 32vw, 32rem);
+		color-scheme: dark;
+		color: white;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: clamp(0.375rem, 1.2dvh, 0.75rem);
+		min-height: 100%;
+		padding: max(var(--gutter), env(safe-area-inset-top))
+			max(var(--gutter), env(safe-area-inset-right)) max(var(--gutter), env(safe-area-inset-bottom))
+			max(var(--gutter), env(safe-area-inset-left));
 	}
-	.camera :global(.docked .poses) {
-		height: clamp(4rem, 10dvh, 7rem);
+	.pane,
+	.hud [role='alert'] {
+		width: min(100%, var(--deck));
+		border-radius: 1rem;
+		background: #172026;
+		padding: clamp(0.625rem, 1.35vw, 1.5rem);
 	}
-	@media (max-height: 500px) and (orientation: landscape) {
-		.soft {
-			display: grid;
-			grid-template-columns: 1fr 1fr;
+	.hud p {
+		color: #ced7dc;
+		line-height: 1.3;
+	}
+	.hud h1:focus {
+		outline: none;
+	}
+	.hud :global(:focus-visible:not(h1)) {
+		outline: 3px solid #ffc789;
+		outline-offset: 2px;
+	}
+	header.pane,
+	.options {
+		padding: 0.375rem;
+		gap: 0.375rem;
+	}
+	header.pane {
+		font-size: 0.875rem;
+	}
+	.circuit {
+		padding-block: 0;
+	}
+	.circuit p {
+		padding-block: 0.35rem;
+	}
+	.circuit [aria-current],
+	small {
+		color: #ffc789;
+		font-weight: 750;
+	}
+	small {
+		font-size: clamp(0.72rem, 1vw, 1rem);
+		text-transform: uppercase;
+		letter-spacing: 0.09em;
+	}
+	.warning {
+		color: #ffb4a7;
+	}
+	.identity,
+	.options {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.identity {
+		margin-top: auto;
+		gap: 0.35rem;
+	}
+	.identity h1 {
+		font-size: clamp(1.5rem, 3.2vw, 3.75rem);
+	}
+	.identity .guide {
+		color: white;
+		font-size: clamp(1rem, 1.3vw, 1.3rem);
+	}
+	.identity :global(.exercise-picker) {
+		width: 100%;
+		font-size: 1.2rem;
+	}
+	.telemetry {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		container-type: inline-size;
+	}
+	.telemetry .digits {
+		font-size: min(18cqi, 6.5rem);
+		font-weight: 720;
+		text-wrap: balance;
+	}
+	.telemetry:has(.quality) .digits {
+		font-size: min(15cqi, 5rem);
+	}
+	.telemetry > :not(.quality) {
+		grid-column: 1;
+	}
+	.quality {
+		grid-area: 1 / 2 / 3;
+		display: grid;
+		gap: 0.4rem;
+		width: 5rem;
+		font-size: 0.8rem;
+		text-align: center;
+	}
+	.options {
+		text-align: center;
+	}
+	.options.expanded {
+		max-height: 45dvh;
+		overflow-y: auto;
+	}
+	.options p {
+		font-size: 0.8rem;
+		padding: 0.2rem;
+	}
+	.demonstration {
+		position: fixed;
+		inset: 0 var(--deck) 0 0;
+		display: grid;
+		place-items: center;
+		padding: var(--gutter);
+		z-index: -1;
+	}
+	.demonstration :global(.docked .poses) {
+		height: 55dvh;
+	}
+	@media (max-width: 900px) and (orientation: portrait), (max-width: 480px) {
+		.hud {
+			--deck: 100%;
 		}
-		.visual {
-			grid-row: 1/5;
+		.demonstration {
+			position: static;
+			width: 100%;
+			margin-block: auto;
 		}
-		.camera {
-			height: 42dvh;
+		.demonstration :global(.docked .poses) {
+			height: clamp(5rem, 100dvh - 28rem, 35dvh);
 		}
-		.digits {
-			font-size: 2.4rem;
+		.preview {
+			position: relative;
+			flex: 1 0 25dvh;
+			width: calc(100% + 2 * var(--gutter));
+			margin-inline: calc(-1 * var(--gutter));
+		}
+		header,
+		.circuit {
+			order: -1;
+		}
+		.identity :global(.docked) {
+			grid-area: 1 / 2 / 3;
+			width: 27vw;
+		}
+		.identity p {
+			grid-column: 1 / -1;
+		}
+		.telemetry .digits {
+			font-size: min(14cqi, 4rem);
+		}
+		.telemetry:has(> strong + strong) {
+			grid-template-columns: minmax(0, 1fr) auto 5rem;
+			gap: 0.4rem;
+		}
+		.telemetry > strong + strong {
+			grid-column: 2;
+		}
+		.telemetry:has(> strong + strong) .quality {
+			grid-area: 1 / 3;
+		}
+		.telemetry:has(> strong + strong) .digits {
+			font-size: min(11cqi, 3rem);
+		}
+		.hud:has(.expanded) .preview,
+		.hud:has(.expanded) .demonstration {
+			display: none;
+		}
+		.hud:not(.timer) .identity {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+	}
+	@media (orientation: landscape) and (min-width: 481px) and (max-width: 1100px) {
+		.preview {
+			right: calc(var(--deck) + var(--gutter));
 		}
 	}
 </style>

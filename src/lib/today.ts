@@ -1,15 +1,19 @@
 import { eligible, members } from './exercise-categories.ts';
 import { dayOffset, localDay, type Entry, type Goal } from './goals.ts';
 import { quickLimits } from './minimal-workout.ts';
-import type { ExerciseId } from './motion.ts';
+import { exercises, type ExerciseId } from './motion.ts';
 import type { Workout } from './workout.ts';
 
 export const maxSeconds = quickLimits.seconds * quickLimits.rounds;
+export const muscleGroups = ['upper', 'lower', 'core', 'full'] as const;
+type MuscleGroup = (typeof muscleGroups)[number];
 export type Choices = {
 	standing: boolean;
 	quiet: boolean;
 	easy: boolean;
 	list: ExerciseId[];
+	excludedExercises?: ExerciseId[];
+	excludedGroups?: MuscleGroup[];
 	seconds?: number;
 	rest: number;
 };
@@ -26,9 +30,22 @@ let temporary: Choices | undefined;
 
 export function replacementOptions(choices = readChoices()): ExerciseId[] {
 	// The current cardio group includes both jacks, both jumps and burpees.
-	return eligible(choices.standing ? ['standing'] : [], choices.quiet ? ['cardio'] : []).filter(
-		(id) => !choices.easy || gentle.includes(id)
+	return eligible(choices.standing ? ['standing'] : [], [
+		...(choices.excludedGroups ?? []),
+		...(choices.quiet ? ['cardio' as const] : [])
+	]).filter(
+		(id) => (!choices.easy || gentle.includes(id)) && !choices.excludedExercises?.includes(id)
 	);
+}
+
+// Shuffle only on Apply. Previews, links and starts reuse this order.
+export function randomizedSequence(choices: Choices, seconds: number): ExerciseId[] {
+	const pool = replacementOptions(choices);
+	const first = seconds === 30 ? choices.list[0] : undefined;
+	const list: ExerciseId[] = [];
+	if (first && pool.includes(first)) list.push(...pool.splice(pool.indexOf(first), 1));
+	while (pool.length) list.push(...pool.splice(Math.floor(Math.random() * pool.length), 1));
+	return list;
 }
 
 export function sequence(choices: Choices): ExerciseId[] {
@@ -50,6 +67,12 @@ export function readChoices(): Choices {
 				quiet: saved.quiet === true,
 				easy: saved.easy === true,
 				list: Array.isArray(saved.list) ? saved.list : defaults.list,
+				excludedExercises: exercises.filter(
+					(id) => Array.isArray(saved.excludedExercises) && saved.excludedExercises.includes(id)
+				),
+				excludedGroups: muscleGroups.filter(
+					(group) => Array.isArray(saved.excludedGroups) && saved.excludedGroups.includes(group)
+				),
 				rest:
 					Number.isInteger(saved.rest) && saved.rest >= 0 && saved.rest <= quickLimits.rest
 						? saved.rest

@@ -88,8 +88,15 @@ export function calendarEvent(
 		`DTSTART:${utc(start)}`,
 		`DTEND:${utc(end)}`,
 		`SUMMARY:${text(title)}`,
-		`DESCRIPTION:${text(details + '\n' + link)}`,
+		`DESCRIPTION:${text(details)}`,
 		`URL:${link}`,
+		...[15, 5].flatMap((minutes) => [
+			'BEGIN:VALARM',
+			`TRIGGER:-PT${minutes}M`,
+			'ACTION:DISPLAY',
+			`DESCRIPTION:${text(title)}`,
+			'END:VALARM'
+		]),
 		'END:VEVENT',
 		'END:VCALENDAR',
 		''

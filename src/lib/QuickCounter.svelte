@@ -319,8 +319,9 @@
 		flex-direction: column;
 		gap: 4px;
 	}
-	.ruler:focus-visible {
-		box-shadow: inset 0 0 0 2px var(--ring);
+	.ruler:focus-visible:not(.dragging) {
+		outline: 2px solid var(--ring);
+		outline-offset: -2px;
 		border-radius: 8px;
 	}
 	.ruler {
@@ -330,6 +331,7 @@
 		overflow: hidden;
 		cursor: grab;
 		outline: none;
+		-webkit-tap-highlight-color: transparent;
 		touch-action: pan-y;
 		mask-image: linear-gradient(90deg, transparent, black 22%, black 78%, transparent);
 	}

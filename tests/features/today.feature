@@ -17,3 +17,12 @@ Feature: Today and quick sessions
   Scenario: Remember explicit opt-outs without requiring tracking
     Given Today is open in "en" at 390 pixels
     Then sound and camera opt-outs survive reload and player navigation
+
+  Scenario: Recorded effort and activity remain available locally
+    Given Today is open in "en" at 390 pixels
+    Then I can revise my effort response before saving
+    And I can inspect my recent workout without leaving Today
+
+  Scenario: Customize a randomized workout or schedule it instead
+    Given Today is open in "en" at 320 pixels
+    Then I can choose a suggested duration and open the planner from Today
