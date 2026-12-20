@@ -16,7 +16,7 @@
 	{@const day = localDay(w.start)}
 	{@const goal = goals.find((g) => g.start <= day && (!g.end || day <= g.end))}
 	<button
-		class="flex w-full cursor-pointer items-center justify-between gap-2 border-t py-3 text-left text-sm hover:bg-muted"
+		class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-3 text-left text-sm transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4"
 		onclick={() => inspect(day)}
 	>
 		<span>

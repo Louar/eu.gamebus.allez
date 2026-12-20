@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { cn } from '#lib/utils.js';
 	import { page } from '$app/state';
 	import { liveQuery } from 'dexie';
 	import {
@@ -357,7 +358,11 @@
 		bind:ref={content}
 		tabindex={-1}
 		showCloseButton={false}
-		class="max-h-[min(92%,92dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain rounded-2xl p-4 motion-reduce:animate-none sm:max-w-lg sm:p-6"
+		class={cn(
+			'max-h-[min(92%,92dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain rounded-2xl p-4 motion-reduce:animate-none sm:max-w-lg sm:p-6',
+			view === 'editor' &&
+				'grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-xl sm:p-0'
+		)}
 		onCloseAutoFocus={(event: Event) => {
 			event.preventDefault();
 			(trigger?.isConnected ? trigger : document.querySelector('h1'))?.focus({
@@ -453,17 +458,22 @@
 					</Button>{/if}
 			{:else if view === 'review' && reviewSlot}
 				{@const period = reviewSlot.row}
-				<Dialog.Title>{m.dash_period()}</Dialog.Title><Dialog.Description>
-					{range(period.start, period.end)} · {period.count}/{reviewSlot.goal.minimumNrOfWorkouts}
-				</Dialog.Description>
-				<div>
+				<Dialog.Header class="border-b pr-8 pb-4 text-left">
+					<Dialog.Title>{m.dash_period()}</Dialog.Title><Dialog.Description>
+						{range(period.start, period.end)} · {period.count}/{reviewSlot.goal.minimumNrOfWorkouts}
+					</Dialog.Description>
+				</Dialog.Header>
+				<div class="min-h-0 overflow-y-auto">
 					<Sessions
 						workouts={period.entries.flatMap((e) => e.attempts.map((a) => a.workout))}
 						goals={[reviewSlot.goal]}
 						{inspect}
 					/>
 				</div>
-				<p>{m.dash_rule()}</p>
+				<Dialog.Footer class="items-center border-t pt-4">
+					<p class="text-sm text-muted-foreground">{m.dash_rule()}</p>
+					<Button variant="outline" onclick={close}>{m.dash_done()}</Button>
+				</Dialog.Footer>
 			{:else if view === 'day'}
 				{@const day = index?.days.get(selected)}
 				{@const goal = day?.slot?.goal}

@@ -92,7 +92,7 @@
 	<Dialog.Root onOpenChangeComplete={afterChange}>
 		<Dialog.Trigger
 			type="button"
-			class="group flex min-w-0 flex-col gap-1.5 p-5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+			class="group flex min-w-0 flex-col gap-1.5 rounded-xl px-4 py-4 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 		>
 			<span
 				class="flex w-full items-center justify-between gap-2 font-semibold group-hover:text-studio-rust"
@@ -110,9 +110,9 @@
 		</Dialog.Trigger>
 		<Dialog.Content
 			showCloseButton={false}
-			class="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto"
+			class="max-h-[min(90%,90dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-2xl"
 		>
-			<Dialog.Header>
+			<Dialog.Header class="border-b pb-4">
 				<Dialog.Title>{heading}</Dialog.Title>
 				<Dialog.Description>
 					{description}
@@ -120,7 +120,7 @@
 				</Dialog.Description>
 			</Dialog.Header>
 			<div class="flex flex-col gap-2 overflow-y-auto p-1">{@render details()}</div>
-			<Dialog.Footer>
+			<Dialog.Footer class="border-t pt-4">
 				<Dialog.Close>
 					{#snippet child({ props })}<Button {...props} variant="outline">
 							{m.dash_close()}
@@ -210,7 +210,7 @@
 {/snippet}
 
 <Card.Root role="region" aria-label={m.measure_summary()} class="gap-0 py-0">
-	<Card.Content class="grid divide-y px-0 md:grid-cols-3 md:divide-x md:divide-y-0">
+	<Card.Content class="grid gap-2 p-2 md:grid-cols-3">
 		{@render metric(
 			m.measure_consistency(),
 			Layers,

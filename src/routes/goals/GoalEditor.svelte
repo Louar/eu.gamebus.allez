@@ -8,6 +8,9 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import QuickCounter from '#lib/QuickCounter.svelte';
+	import GoalDate from './GoalDate.svelte';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { Timer, Dumbbell } from '@lucide/svelte';
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import Simulation from './Simulation.svelte';
@@ -85,13 +88,13 @@
 	}
 </script>
 
-<Dialog.Header>
+<Dialog.Header class="border-b py-4 pr-12 pl-5 text-left">
 	<Dialog.Title>{editing ? m.edit_title() : m.goal_new()}</Dialog.Title>
 	<Dialog.Description>{m.goal_hint()}</Dialog.Description>
 </Dialog.Header>
-<form onsubmit={submit} class="min-w-0">
-	<Field.Group class="gap-4">
-		<div class="grid min-w-0 items-center gap-3 sm:grid-cols-2">
+<form onsubmit={submit} class="flex min-h-0 min-w-0 flex-col">
+	<Field.Group class="min-h-0 gap-5 overflow-y-auto overscroll-contain p-4 sm:p-5">
+		<Field.Group class="grid min-w-0 items-center gap-3 sm:grid-cols-2">
 			<QuickCounter label={m.goal_count()} bind:value={frequency} max={Number.MAX_SAFE_INTEGER} />
 			<Field.Field>
 				<Field.Title>{m.edit_repeat()}</Field.Title>
@@ -102,24 +105,37 @@
 					onchange={(v: Goal['period']) => (period = v)}
 				/>
 			</Field.Field>
-			<Field.Field>
-				<Field.Title>{m.edit_measure()}</Field.Title>
-				<LocalizedSelect
-					label={m.edit_measure()}
-					value={byTime ? 'minutes' : 'steps'}
-					options={[
-						{ value: 'minutes', label: m.goal_minutes() },
-						{ value: 'steps', label: m.goal_steps() }
-					]}
-					onchange={(v) => (byTime = v === 'minutes')}
-				/>
-			</Field.Field>
+		</Field.Group>
+		<Field.Set class="gap-3">
+			<Field.Legend>{m.goal_per()}</Field.Legend>
+			<ToggleGroup.Root
+				type="single"
+				variant="outline"
+				class="grid w-full grid-cols-2"
+				aria-label={m.edit_measure()}
+				value={byTime ? 'minutes' : 'steps'}
+				onValueChange={(v: string) => {
+					if (v) byTime = v === 'minutes';
+				}}
+			>
+				<ToggleGroup.Item class="h-auto min-h-10 w-full whitespace-normal" value="minutes">
+					<Timer />{m.edit_duration()}
+				</ToggleGroup.Item>
+				<ToggleGroup.Item class="h-auto min-h-10 w-full whitespace-normal" value="steps">
+					<Dumbbell />{m.goal_steps()}
+				</ToggleGroup.Item>
+			</ToggleGroup.Root>
 			{#if byTime}
-				<QuickCounter label={m.goal_minutes()} bind:value={minutes} max={Number.MAX_SAFE_INTEGER} />
+				<QuickCounter
+					clock="minutes"
+					label={m.goal_minutes()}
+					bind:value={minutes}
+					max={Math.floor(Number.MAX_SAFE_INTEGER / 60)}
+				/>
 			{:else}
 				<QuickCounter label={m.goal_steps()} bind:value={exercises} max={Number.MAX_SAFE_INTEGER} />
 			{/if}
-		</div>
+		</Field.Set>
 		<Field.Field data-invalid={invalidQuality || undefined}>
 			<Field.Label for="edit-quality">{m.edit_form()}</Field.Label>
 			<Input
@@ -133,31 +149,10 @@
 			/>
 			{#if invalidQuality}<Field.Error>{m.edit_quality_error()}</Field.Error>{/if}
 		</Field.Field>
-		<div class="grid gap-3 sm:grid-cols-2">
-			<Field.Field data-invalid={invalidStart || undefined}>
-				<Field.Label for="edit-start">{m.goal_start()}</Field.Label>
-				<Input
-					id="edit-start"
-					type="date"
-					min="1900-01-01"
-					max="9999-12-31"
-					required
-					aria-invalid={invalidStart}
-					bind:value={start}
-				/>
-			</Field.Field>
-			<Field.Field data-invalid={invalidEnd || undefined}>
-				<Field.Label for="edit-end">{m.goal_end()}</Field.Label>
-				<Input
-					id="edit-end"
-					type="date"
-					min={start}
-					max="9999-12-31"
-					aria-invalid={invalidEnd}
-					bind:value={end}
-				/>
-			</Field.Field>
-		</div>
+		<Field.Group class="grid gap-3 sm:grid-cols-2">
+			<GoalDate label={m.goal_start()} bind:value={start} invalid={invalidStart} />
+			<GoalDate label={m.goal_end()} bind:value={end} invalid={invalidEnd} min={start} />
+		</Field.Group>
 		{#if invalidStart || invalidEnd}
 			<Field.Error>{m.edit_dates()}</Field.Error>
 		{:else if change}
@@ -167,13 +162,13 @@
 			<Field.Error>{m.edit_changed()}</Field.Error>
 		{/if}
 		{#if error}<Field.Error>{error}</Field.Error>{/if}
-		<Dialog.Footer>
-			<Button variant="outline" type="button" disabled={saving} onclick={close}>
-				{m.edit_cancel()}
-			</Button>
-			<Button type="submit" disabled={!change || saving}>
-				{change?.review ? m.edit_review() : m.goal_save()}
-			</Button>
-		</Dialog.Footer>
 	</Field.Group>
+	<Dialog.Footer class="shrink-0 flex-row justify-end border-t p-4">
+		<Button variant="outline" type="button" disabled={saving} onclick={close}>
+			{m.edit_cancel()}
+		</Button>
+		<Button type="submit" disabled={!change || saving}>
+			{change?.review ? m.edit_review() : m.goal_save()}
+		</Button>
+	</Dialog.Footer>
 </form>
