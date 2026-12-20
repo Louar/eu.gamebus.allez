@@ -39,7 +39,7 @@ Feature: Focused session planner
     Given I open the focused session planner
     Then the mobile start action stays visible while scrolling the planner
 
-  Scenario: The homepage keeps the essentials without studio chrome
+  Scenario: The advanced planner keeps the essentials without studio chrome
     Given I open the focused session planner
     Then only the planner and language controls are shown
 

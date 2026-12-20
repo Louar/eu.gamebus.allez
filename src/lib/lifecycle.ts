@@ -1,12 +1,45 @@
 import type { Result, Session, Workout } from './workout';
 
 export type ActivitySnapshot = {
+	sessionId?: string;
+	verificationEligible?: boolean;
 	workout: Workout;
 	elapsed: number;
 	completedRounds: number;
 	isCompleted: boolean;
 	results: Result[];
 };
+
+export function activeSeconds({ results }: ActivitySnapshot) {
+	return Math.floor(results.reduce((sum, r) => sum + r.elapsed, 0) + 1e-8);
+}
+
+export function hasEffort(snapshot: ActivitySnapshot) {
+	return activeSeconds(snapshot) > 0 || snapshot.results.some((r) => r.reps > 0 || r.held > 0);
+}
+
+export function verificationEligible(snapshot: ActivitySnapshot) {
+	return (
+		snapshot.verificationEligible === true &&
+		snapshot.results.length > 0 &&
+		snapshot.results.every((r) => r.source === 'camera')
+	);
+}
+
+/** Use the same measurements for recap projections and committed goal history. */
+export function activityEntry(snapshot: ActivitySnapshot, start: Date) {
+	const scores = snapshot.results.flatMap((r) =>
+		r.source && r.source !== 'camera' ? [] : (r.quality ?? [])
+	);
+	return {
+		start,
+		duration: Math.floor(snapshot.elapsed + 1e-8),
+		exercises: snapshot.results.filter((r) => !r.partial).length,
+		quality: scores.length
+			? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+			: undefined
+	};
+}
 
 export type ActivityListener = (
 	event: 'start' | 'step' | 'finish',

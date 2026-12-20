@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
+import { demoFrames, type PoseFrame } from '../../src/lib/motion';
 
 const { Given, When, Then } = createBdd();
 const embed = (page: Page) => page.frameLocator('iframe');
@@ -167,6 +168,7 @@ Then(
 		await expect(preview).toContainText('Between exercises: 0 s');
 		await expect(child.getByRole('button', { name: 'Edit circuit' })).toHaveCount(0);
 		await child.getByRole('button', { name: 'Enable camera to start', exact: true }).click();
+		await child.getByRole('button', { name: 'Practice room' }).click();
 		await expect(child.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
 	}
 );
@@ -217,6 +219,7 @@ Then(
 );
 When('I enter practice in the embed', async ({ page }) => {
 	await embed(page).getByRole('button', { name: 'Start workout', exact: true }).click();
+	await embed(page).getByRole('button', { name: 'Practice room' }).click();
 	await expect(embed(page).getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
 });
 Then(
@@ -250,13 +253,42 @@ When('I complete both timed exercises', async ({ page }) => {
 			(s) => (window as Window & { __alez: { advance(seconds: number): void } }).__alez.advance(s),
 			seconds
 		);
+	const perform = (exercise: 'squat' | 'jumping-jack', seconds: number) =>
+		frame.evaluate(
+			({ poses, seconds }) => {
+				const replay = (
+					window as Window & {
+						__alez: { now(): number; frame(f: PoseFrame): void; advance(s: number): void };
+					}
+				).__alez;
+				const start = replay.now();
+				for (let i = 1; i < seconds * 20; i++)
+					replay.frame({ ...poses[Math.floor(i / 4) % poses.length], timestamp: start + i / 20 });
+				replay.advance(start + seconds - replay.now());
+			},
+			{ poses: demoFrames(exercise), seconds }
+		);
 	await advance(3);
-	await advance(2);
+	await perform('squat', 2);
 	await expect(embed(page).getByTestId('rest-clock')).toContainText('00:15');
 	expect(await writes(page)).toEqual([]);
 	await advance(15);
-	await advance(3);
+	await perform('jumping-jack', 3);
 	await expect(embed(page).getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
+	expect(await writes(page)).toEqual([]);
+	await embed(page).getByRole('button', { name: 'Close task', exact: true }).click();
+});
+When('I finish the campaign using the timer instead', async ({ page }) => {
+	const child = embed(page);
+	await child.getByRole('button', { name: 'Continue without camera' }).click();
+	await child.locator('body').evaluate(() => {
+		const replay = (window as Window & { __alez: { advance(s: number): void } }).__alez;
+		replay.advance(3);
+		replay.advance(20);
+	});
+	await expect(child.getByText('No verified GameBus result.')).toBeVisible();
+	await child.getByRole('button', { name: 'Close task' }).click();
+	await expect(child.getByRole('button', { name: 'Close task' })).toBeDisabled();
 });
 async function acknowledge(page: Page, write: Write) {
 	await page.evaluate(
@@ -307,7 +339,9 @@ Then(
 			template: 'duration',
 			obj: { value: 20, unit: 'seconds' }
 		});
-		// Timed exercises without tracked movement have no quality samples.
-		expect(final.data.properties).toContainEqual({ template: 'workoutQuality', obj: { value: 0 } });
+		expect(final.data.properties).toContainEqual({
+			template: 'workoutQuality',
+			obj: { value: expect.any(Number) }
+		});
 	}
 );

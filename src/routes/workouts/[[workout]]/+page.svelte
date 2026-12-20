@@ -12,12 +12,15 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { name, reps } from '#lib/words.js';
 	import { encodeWorkout, type Workout } from '#lib/workout.js';
-	import WorkoutSettings from '#lib/WorkoutSettings.svelte';
+	import TodaySettings from '#lib/TodaySettings.svelte';
+	import { applyOverrides, preferredModel, remember } from '#lib/preferences.js';
+	import { recommendation } from '#lib/today.js';
+	import { primeAudio } from '#lib/start.js';
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	import Camera from '@lucide/svelte/icons/camera';
+	import Play from '@lucide/svelte/icons/play';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 
 	let workout = $state.raw<Workout | null>(null);
@@ -27,13 +30,33 @@
 	let cameraId = $state('');
 	let embedded = $state(false);
 	let fromGoal = $state(false);
+	let quick = $state(false);
+	let cameraEnabled = $state(true);
+	const nl = getLocale() === 'nl';
 	const embed = getEmbed();
 	let unsubscribe: (() => void) | undefined;
-	onDestroy(() => unsubscribe?.());
+	let generation = 0;
+	onDestroy(() => {
+		generation++;
+		unsubscribe?.();
+	});
+	function changePreference(key: 'camera' | 'sound', value: boolean) {
+		if (key === 'camera') cameraEnabled = value;
+		else sound = value;
+		if (embedded) return;
+		if (page.url.searchParams.has(key)) updateQuery(key, value ? '1' : '0');
+	}
+	function mute(value: boolean) {
+		if (!embedded) remember('sound', value);
+		changePreference('sound', value);
+	}
 	function changeModel(value: 'mediapipe' | 'movenet') {
 		model = value;
+		updateQuery('model', value);
+	}
+	function updateQuery(key: string, value: string) {
 		const url = new URL(page.url.href);
-		url.searchParams.set('model', value);
+		url.searchParams.set(key, value);
 		void replaceState(
 			resolve(
 				page.params.workout
@@ -51,37 +74,59 @@
 	);
 
 	afterNavigate(({ type, from }) => {
+		const current = ++generation;
 		embedded = window.parent !== window;
 		unsubscribe?.();
 		document.documentElement.lang = getLocale();
-		sound = page.url.searchParams.get('sound') !== '0';
-		model = page.url.searchParams.get('model') === 'movenet' ? 'movenet' : 'mediapipe';
+		const params = page.url.searchParams;
+		const choices = applyOverrides(params);
 		const encoded = page.params.workout;
 		invalid = false;
 		entered = false;
 		workout = null;
-		if (!encoded && !embedded) {
-			const generated = encodeWorkout(randomWorkout());
-			void goto(resolve(`workouts/${generated}/${page.url.search}`), { replace: true });
-			return;
-		}
+		quick = !embedded && (params.get('quick') === '1' || (!encoded && !params.has('workout')));
 		fromGoal = type === 'goto' && from?.route.id === '/goals';
 		const fromPlanner =
 			type === 'goto' &&
 			(from?.route.id === '/' || from?.route.id === '/workouts/create/[[workout]]');
-		let fallback = encoded ?? page.url.searchParams.get('workout');
-		const configure = (host: Record<string, unknown>) => {
+		let fallback = encoded ?? params.get('workout');
+		const configure = (host: Record<string, unknown>, auto = false) => {
 			if (entered) return;
 			if (fallback === null && host.workout == null) fallback = encodeWorkout(randomWorkout());
-			const launch = launchSettings(page.url.searchParams, fallback, host);
+			const launch = launchSettings(params, fallback, { sound: choices.sound, ...host });
 			invalid = launch.error;
 			workout = invalid ? null : launch.workout;
 			({ model, sound } = launch.planner);
+			cameraEnabled =
+				host.camera == null
+					? choices.camera
+					: ![false, 0, '0'].includes(host.camera as boolean | string | number);
+			const ready = () => {
+				if (auto && !$updateLocked && !invalid) entered = true;
+			};
+			if (!embedded && !params.has('model')) {
+				void preferredModel().then((choice) => {
+					if (current !== generation || entered) return;
+					model = choice;
+					ready();
+				});
+			} else ready();
 		};
 		// Planner navigation already carries its compiled (and possibly edited) circuit.
-		if (encoded && (fromPlanner || fromGoal)) {
+		if (!embedded && !fallback && !params.has('workout')) {
+			void recommendation()
+				.then((result) => {
+					if (current !== generation) return;
+					fallback = encodeWorkout(result);
+					configure({});
+				})
+				.catch(() => {
+					if (current === generation) invalid = true;
+				});
+		} else if (encoded && (fromPlanner || fromGoal)) {
+			configure({}, true);
+		} else if (!embedded) {
 			configure({});
-			entered = !$updateLocked && !invalid;
 		} else {
 			unsubscribe = embed.settings.subscribe(({ variables, taskReceived }) => {
 				if (encoded || taskReceived) configure(variables);
@@ -91,7 +136,7 @@
 </script>
 
 <svelte:head>
-	<title>{m.live()} · {m.brand()}</title><meta name="theme-color" content="#172026" />
+	<title>{m.live()} · {m.brand()}</title><meta name="theme-color" content="#f8f8f4" />
 </svelte:head>
 
 <main class="min-h-svh">
@@ -103,9 +148,13 @@
 				onactivity={embed.onactivity}
 				bind:cameraId
 				onmodelchange={changeModel}
-				bind:sound
+				bind:sound={() => sound, mute}
+				{cameraEnabled}
+				campaign={embedded}
+				{quick}
 				{fromGoal}
 				onexit={() => {
+					if (quick) return void goto(resolve('/'));
 					if (!fromGoal) return void goto(resolve(plannerPath));
 					Object.assign(quickChoices, { model, sound });
 					void goto(resolve('/goals'), { replace: true });
@@ -113,15 +162,12 @@
 			/>
 		{/key}
 	{:else if workout || invalid}
-		<section
-			class="grid min-h-svh place-items-center bg-studio-ink bg-[radial-gradient(#ffffff16_1px,transparent_1px)] bg-size-[18px_18px] p-[clamp(1rem,5vw,3rem)]"
-			data-testid="workout-preview"
-		>
-			<Card.Root class="w-full max-w-xl  [--card:var(--studio-paper)]">
+		<section class="mx-auto max-w-[38rem] px-3 py-6" data-testid="workout-preview">
+			<Card.Root class="mx-auto w-full max-w-xl rounded-3xl">
 				<Card.Header>
 					{#if workout}
 						<Card.Action>
-							<WorkoutSettings {model} bind:cameraId bind:sound onmodelchange={changeModel} />
+							<TodaySettings onchange={changePreference} />
 						</Card.Action>
 					{/if}
 					<Card.Title>
@@ -139,7 +185,7 @@
 								{ n: workout.rest ?? 0 }
 							)}
 						</p>
-						<ol>
+						<ol class="max-h-[40dvh] overflow-y-auto">
 							{#each workout.steps as step, i (i)}
 								<li class="flex flex-wrap items-baseline gap-3 border-b py-2.5">
 									<span
@@ -172,7 +218,7 @@
 								size="lg"
 								class="w-full md:w-fit"
 								variant="outline"
-								href={resolve(plannerPath)}
+								href={resolve(quick ? '/' : plannerPath)}
 							>
 								<ArrowLeft data-icon="inline-start" />{m.back_setup()}
 							</Button>
@@ -180,11 +226,18 @@
 						{#if workout}
 							<Button
 								size="lg"
-								class="ml-auto w-full md:w-fit"
+								class="ml-auto min-h-12 w-full [--primary-foreground:var(--studio-ink)] [--primary:#FC9252] md:w-fit"
 								disabled={$updateLocked}
-								onclick={() => (entered = true)}
+								onclick={() => {
+									if (sound) primeAudio();
+									entered = true;
+								}}
 							>
-								<Camera data-icon="inline-start" />{m.camera_enable()}
+								<Play data-icon="inline-start" />{embedded && cameraEnabled
+									? m.camera_enable()
+									: nl
+										? 'Workout starten'
+										: 'Start workout'}
 							</Button>
 						{/if}
 					</div>
@@ -194,7 +247,18 @@
 					>
 						<ShieldCheck />
 						<Alert.Title>{m.setup_privacy_title()}</Alert.Title>
-						<Alert.Description>{m.setup_privacy()}</Alert.Description>
+						<Alert.Description>
+							{cameraEnabled
+								? nl
+									? 'Bij de start vragen we cameratoegang. Video blijft op je apparaat.'
+									: 'Starting requests camera access. Video stays on your device.'
+								: nl
+									? 'Alleen timer, zonder camera.'
+									: 'Timer only, no camera.'}
+							{#if embedded}{nl
+									? 'Alleen geverifieerde resultaten gaan naar GameBus, ook zonder lokaal opslaan.'
+									: 'Only verified results go to GameBus, even when local saving is off.'}{/if}
+						</Alert.Description>
 					</Alert.Root>
 				</Card.Footer>
 			</Card.Root>

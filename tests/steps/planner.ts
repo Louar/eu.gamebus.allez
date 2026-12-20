@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 import { decodeWorkout, encodeWorkout } from '../../src/lib/workout';
 import { exercises } from '../../src/lib/motion';
+import { members } from '../../src/lib/exercise-categories';
 
 const { Given, When, Then } = createBdd();
 const circuit = (page: Page) => page.getByRole('list', { name: 'Your circuit', exact: true });
@@ -9,8 +10,9 @@ const handle = (page: Page, n: number) =>
 	page.getByRole('button', { name: `Reorder step ${n}`, exact: true });
 
 Given('I open the focused session planner', async ({ page }) => {
-	await page.goto('./');
+	await page.goto('workouts/create/');
 	await expect(circuit(page)).toBeVisible();
+	await page.getByRole('button', { name: 'Done editing' }).click();
 });
 
 Given('I open a planner URL prescribing only 2 random exercises', async ({ page }) => {
@@ -72,10 +74,14 @@ Then(
 				'plank',
 				'reverse-lunge',
 				'forward-lunge'
-			]
+			],
+			Floor: members.floor,
+			Standing: members.standing
 		};
-		await expect(groups).toHaveCount(6);
-		for (const [i, [category, ids]] of Object.entries(expected).entries()) {
+		await expect(groups).toHaveCount(9);
+		await expect(groups.first()).toHaveAccessibleName('Random');
+		for (const [index, [category, ids]] of Object.entries(expected).entries()) {
+			const i = index + 1;
 			await expect(groups.nth(i)).toHaveAccessibleName(category);
 			expect(
 				await groups
@@ -89,7 +95,7 @@ Then(
 		await search.fill('no such exercise');
 		await expect(dialog.getByRole('status')).toHaveText('No matching exercises.');
 		await search.fill('dead bug');
-		await expect(dialog.getByRole('option')).toHaveCount(2);
+		await expect(dialog.getByRole('option')).toHaveCount(3);
 		await search.press('ArrowDown');
 		await search.press('Enter');
 		await expect(picker).toHaveAttribute('data-exercise', 'dead-bug');
@@ -102,14 +108,17 @@ Then(
 );
 
 Then('I can search the Dutch exercise picker for opdrukken', async ({ page }) => {
-	await page.getByRole('button', { name: 'Circuit bewerken' }).click();
+	await expect(page.getByRole('button', { name: 'Bewerken afronden' })).toBeVisible();
 	const picker = page.getByRole('button', { name: 'Oefening 1', exact: true });
 	await picker.click();
 	const search = page.getByRole('combobox', { name: 'Zoek oefeningen of categorieën' });
 	await search.fill('BOVENLICHAAM');
-	await expect(page.getByRole('option')).toHaveCount(3);
+	await expect(page.getByRole('option')).toHaveCount(4);
 	await search.fill('opdruk');
-	await page.getByRole('option', { name: 'Opdrukken' }).click();
+	await page
+		.getByRole('group', { name: 'Bovenlichaam' })
+		.getByRole('option', { name: 'Opdrukken' })
+		.click();
 	await expect(picker).toHaveText('Opdrukken');
 });
 
@@ -119,7 +128,7 @@ Then(
 		const rows = circuit(page).getByRole('listitem');
 		await expect(rows).toHaveCount(2);
 		await page.getByRole('button', { name: 'Start workout', exact: true }).click();
-		await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
+		await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
 		const workout = decodeWorkout(new URL(page.url()).pathname.split('/').at(-2)!);
 		expect(workout).toMatchObject({ rest: 15, repeat: { rounds: 1 } });
 		expect(new Set(workout.steps.filter((s) => 'exercise' in s).map((s) => s.exercise)).size).toBe(
@@ -167,7 +176,7 @@ Then('only the planner and language controls are shown', async ({ page }) => {
 	await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toBeVisible();
 	await expect(page.getByText('Private by design', { exact: true })).toBeVisible();
 	await expect(page.getByRole('switch', { name: 'Sound cues' })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Copy workout link' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Copy workout link' })).toBeVisible();
 	await expect(handle(page, 1)).toHaveCount(0);
 	await expect(circuit(page)).toHaveAttribute('tabindex', '-1');
 	const planner = page.getByRole('region', { name: 'Session planner' });
@@ -247,7 +256,7 @@ Then('the mobile start action stays visible while scrolling the planner', async 
 
 Then('starting the workout preserves the reordered steps', async ({ page }) => {
 	await page.getByRole('button', { name: 'Start workout', exact: true }).click();
-	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
 	const encoded = new URL(page.url()).pathname.split('/').at(-2)!;
 	expect(decodeWorkout(encoded).steps).toEqual([
 		{ exercise: 'plank', hold: 15 },

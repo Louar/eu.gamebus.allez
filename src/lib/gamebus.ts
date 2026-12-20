@@ -1,5 +1,5 @@
-import type { ActivitySnapshot } from './lifecycle.js';
-import { parseWorkout } from './workout.js';
+import { hasEffort, verificationEligible, type ActivitySnapshot } from './lifecycle.ts';
+import { parseWorkout } from './workout.ts';
 
 type Property = { template: string; obj: unknown };
 type Write = {
@@ -59,6 +59,7 @@ export function connectGameBus(
 	let collectionSettings: Record<string, unknown> = {};
 	let taskWorkout: ReturnType<typeof parseWorkout> | false | undefined;
 	let startedAt: string | undefined;
+	const submitted = new Set<string>();
 	let queue: Write[] = [];
 	let pending: { requestId: string; timer: number } | undefined;
 	let closed = false;
@@ -148,12 +149,20 @@ export function connectGameBus(
 		},
 		finish(snapshot: ActivitySnapshot) {
 			if (!startedAt || closed) return;
+			const start = startedAt;
+			startedAt = undefined;
+			// The create-only schema cannot distinguish verified segments in a mixed session.
+			const { sessionId } = snapshot;
+			if (!hasEffort(snapshot) || !verificationEligible(snapshot)) return;
+			if (sessionId) {
+				if (submitted.has(sessionId)) return;
+				submitted.add(sessionId);
+			}
 			queue.push({
-				start: startedAt,
+				start,
 				end: new Date().toISOString(),
 				properties: properties(snapshot)
 			});
-			startedAt = undefined;
 			flush();
 		},
 		destroy() {

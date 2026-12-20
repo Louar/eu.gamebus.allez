@@ -137,6 +137,7 @@ export function decodeWorkout(encoded: string): Workout {
 }
 
 export interface Result {
+	source?: 'manual' | 'timer' | 'camera';
 	startedAt?: number;
 	endedAt?: number;
 	model?: string;
@@ -172,6 +173,9 @@ export class Session {
 	private acceptFrom = 0; // Wall clock; a delayed observation can predate a ticking UI.
 	private lastFrame = -Infinity;
 	private automaticRest = false;
+	private timer = false;
+	private skipped = false;
+	private intervalLength: number | null = null;
 	private tracked = 0;
 	private seenAt: number | null = null;
 
@@ -182,8 +186,7 @@ export class Session {
 		this.step = this.workout.steps[0];
 	}
 	get remaining(): number | null {
-		const seconds =
-			'rest' in this.step ? this.step.rest : 'duration' in this.step ? this.step.duration : null;
+		const seconds = this.intervalLength;
 		return seconds === null ? null : Math.max(0, this.entered + seconds - this.elapsed);
 	}
 	get circuitRemaining(): number | null {
@@ -215,6 +218,16 @@ export class Session {
 		this.enter(this.step);
 	}
 	private enter(step: Step) {
+		this.intervalLength =
+			'rest' in step
+				? step.rest
+				: 'duration' in step
+					? step.duration
+					: this.timer
+						? 'hold' in step
+							? step.hold
+							: 3 * step.reps
+						: null;
 		this.epoch++;
 		this.entered = this.elapsed;
 		this.acceptFrom = this.now;
@@ -230,6 +243,7 @@ export class Session {
 			this.state = 'exercise';
 			this.tracker.reset(step.exercise);
 			this.current = {
+				...(this.timer ? { source: 'timer' as const } : {}),
 				startedAt: this.now,
 				quality: null,
 				round: this.round,
@@ -255,16 +269,18 @@ export class Session {
 		this.update = null;
 		this.epoch++;
 	}
-	private advance() {
+	private advance(skip = false) {
 		const { steps, rest, repeat } = this.workout;
 		const quality = this.current?.quality ?? null;
-		this.save(false);
+		if (skip && this.current) this.skipped = true;
+		this.save(skip);
 		if (this.automaticRest) {
 			this.automaticRest = false;
 		} else {
 			const last = this.stepIndex + 1 === steps.length;
-			if (last) this.completedRounds++;
-			if ('exercise' in this.step) this.onExerciseComplete?.(quality);
+			if (last && !this.skipped) this.completedRounds++;
+			if (last) this.skipped = false;
+			if (!skip && 'exercise' in this.step) this.onExerciseComplete?.(quality);
 			if (last) {
 				if (
 					!repeat ||
@@ -278,7 +294,7 @@ export class Session {
 				this.stepIndex = 0;
 			} else this.stepIndex++;
 			this.automaticRest = Boolean(
-				rest && 'exercise' in this.step && 'exercise' in steps[this.stepIndex]
+				!skip && rest && 'exercise' in this.step && 'exercise' in steps[this.stepIndex]
 			);
 		}
 		if (this.circuitRemaining === 0) {
@@ -301,12 +317,7 @@ export class Session {
 		if (this.state !== 'exercise' && this.state !== 'rest') return;
 		const target = this.elapsed + (timestamp - this.now);
 		while (this.state === 'exercise' || this.state === 'rest') {
-			const stepDeadline =
-				'rest' in this.step
-					? this.entered + this.step.rest
-					: 'duration' in this.step
-						? this.entered + this.step.duration
-						: Infinity;
+			const stepDeadline = this.entered + (this.intervalLength ?? Infinity);
 			const repeat = this.workout.repeat;
 			const circuitDeadline = repeat && 'duration' in repeat ? repeat.duration : Infinity;
 			const deadline = Math.min(stepDeadline, circuitDeadline);
@@ -321,6 +332,7 @@ export class Session {
 	}
 	observe(frame: PoseFrame, epoch: number) {
 		if (
+			this.timer ||
 			epoch !== this.epoch ||
 			!Number.isFinite(frame.timestamp) ||
 			frame.timestamp < this.acceptFrom ||
@@ -342,6 +354,7 @@ export class Session {
 		this.seenAt = u.status === 'lost' ? null : frame.timestamp;
 		this.refreshLost();
 		const r = this.current;
+		if (u.status === 'tracking') r.source = 'camera';
 		r.model = frame.provider;
 		r.quality = this.tracker.roundQuality;
 		r.reps += Number(u.rep);
@@ -353,6 +366,99 @@ export class Session {
 			('hold' in this.step && r.continuous >= this.step.hold)
 		)
 			this.advance();
+	}
+	/** Change mode only at a stopped clock. Keep any measurements in their own segment. */
+	useTimer() {
+		if (
+			this.timer ||
+			(this.state !== 'ready' && this.state !== 'paused' && this.state !== 'finished')
+		)
+			return;
+		this.timer = true;
+		if (!this.current) return;
+		const remaining =
+			this.remaining ??
+			('reps' in this.step
+				? (this.step.reps - this.current.reps) * 3
+				: 'hold' in this.step
+					? this.step.hold
+					: 0);
+		if (this.current.elapsed) this.save(true);
+		this.enter(this.step);
+		this.intervalLength = remaining;
+		this.state = 'paused';
+	}
+	skip(manual = false, timestamp = this.now) {
+		if (this.state !== 'paused' || !Number.isFinite(timestamp) || timestamp < this.now) return;
+		this.now = timestamp;
+		if (manual && this.timer && this.current) {
+			this.current.source = 'manual';
+			this.advance();
+		} else this.advance(true);
+	}
+	replace(exercise: ExerciseId) {
+		if (this.state !== 'paused' || !('exercise' in this.step)) return;
+		const replacement = parseWorkout({ v: 1, steps: [{ ...this.step, exercise }] }).steps[0];
+		const remaining = this.remaining;
+		if (this.current?.elapsed) this.save(true);
+		this.workout.steps[this.stepIndex] = replacement;
+		this.enter(replacement);
+		this.intervalLength = remaining;
+		this.state = 'paused';
+	}
+	/** Restart the sequence under one absolute budget without clearing the ledger. */
+	extend(total: number, timestamp: number) {
+		if (
+			this.state !== 'finished' ||
+			!Number.isSafeInteger(total) ||
+			total <= this.elapsed ||
+			!Number.isFinite(timestamp)
+		)
+			return;
+		this.workout.repeat = { duration: total };
+		this.round++;
+		this.stepIndex = this.workout.steps.findIndex((s) => 'exercise' in s);
+		this.automaticRest = this.skipped = false;
+		this.now = timestamp;
+		this.enter(this.workout.steps[this.stepIndex]);
+	}
+	checkpoint() {
+		return {
+			round: this.round,
+			stepIndex: this.stepIndex,
+			automaticRest: this.automaticRest,
+			skipped: this.skipped,
+			timer: this.timer,
+			intervalLength: this.intervalLength,
+			entered: this.entered,
+			current: this.current && { ...this.current },
+			finished: this.state === 'finished'
+		};
+	}
+	/** No tracker, camera, or wall-clock continuity survives a reload. */
+	restore(
+		saved: ReturnType<Session['checkpoint']>,
+		ledger: Pick<Session, 'elapsed' | 'completedRounds' | 'results'>,
+		timestamp: number
+	) {
+		if (this.state !== 'ready') return;
+		this.round = saved.round;
+		this.stepIndex = saved.stepIndex;
+		this.automaticRest = saved.automaticRest;
+		this.skipped = saved.skipped;
+		this.timer = saved.timer;
+		this.now = timestamp;
+		this.elapsed = ledger.elapsed;
+		this.completedRounds = ledger.completedRounds;
+		this.results.push(...ledger.results);
+		this.enter(
+			saved.automaticRest ? { rest: this.workout.rest! } : this.workout.steps[this.stepIndex]
+		);
+		this.entered = saved.entered;
+		this.intervalLength = saved.intervalLength;
+		this.current = saved.current && { ...saved.current, continuous: 0 };
+		this.tracked = this.current ? this.current.elapsed - this.current.lost : 0;
+		this.state = saved.finished ? 'finished' : 'paused';
 	}
 	/** Break motion on camera/provider interruption without stopping the active clock. */
 	interrupt(timestamp: number) {

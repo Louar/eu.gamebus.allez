@@ -121,29 +121,31 @@
 					{/if}
 				</DropdownMenu.SubContent>
 			</DropdownMenu.Sub>
-			<DropdownMenu.Sub>
-				<DropdownMenu.SubTrigger><BrainCircuit />{m.setup_model()}</DropdownMenu.SubTrigger>
-				<DropdownMenu.SubContent
-					{...submenuPosition}
-					collisionPadding={8}
-					class="w-64 max-w-[calc(100vw-1rem)]"
-				>
-					<DropdownMenu.RadioGroup
-						value={model}
-						onValueChange={(value: string) => {
-							if (value === 'mediapipe' || value === 'movenet') onmodelchange(value);
-						}}
-						aria-label={m.setup_model()}
+			{#if import.meta.env.DEV}
+				<DropdownMenu.Sub>
+					<DropdownMenu.SubTrigger><BrainCircuit />{m.setup_model()}</DropdownMenu.SubTrigger>
+					<DropdownMenu.SubContent
+						{...submenuPosition}
+						collisionPadding={8}
+						class="w-64 max-w-[calc(100vw-1rem)]"
 					>
-						<DropdownMenu.RadioItem closeOnSelect value="mediapipe">
-							{m.setup_mp()}
-						</DropdownMenu.RadioItem>
-						<DropdownMenu.RadioItem closeOnSelect value="movenet">
-							{m.setup_mn()}
-						</DropdownMenu.RadioItem>
-					</DropdownMenu.RadioGroup>
-				</DropdownMenu.SubContent>
-			</DropdownMenu.Sub>
+						<DropdownMenu.RadioGroup
+							value={model}
+							onValueChange={(value: string) => {
+								if (value === 'mediapipe' || value === 'movenet') onmodelchange(value);
+							}}
+							aria-label={m.setup_model()}
+						>
+							<DropdownMenu.RadioItem closeOnSelect value="mediapipe">
+								{m.setup_mp()}
+							</DropdownMenu.RadioItem>
+							<DropdownMenu.RadioItem closeOnSelect value="movenet">
+								{m.setup_mn()}
+							</DropdownMenu.RadioItem>
+						</DropdownMenu.RadioGroup>
+					</DropdownMenu.SubContent>
+				</DropdownMenu.Sub>
+			{/if}
 		</DropdownMenu.Group>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

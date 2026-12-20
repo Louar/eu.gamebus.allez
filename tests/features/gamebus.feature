@@ -28,3 +28,10 @@ Feature: Launch and record workouts from GameBus
     Then GameBus has received no workout activity
     When I complete both timed exercises
     Then GameBus receives a single final activity with both steps and the completed round
+
+  Scenario: Timer fallback is not a verified campaign result
+    Given a GameBus task opens a conflicting Allez link with two timed exercises
+    When I enter practice in the embed
+    And I start the embedded workout
+    And I finish the campaign using the timer instead
+    Then GameBus has received no workout activity

@@ -1,6 +1,20 @@
 import Dexie, { type Table } from 'dexie';
-import type { ActivitySnapshot } from './lifecycle';
-import { dayOffset, localDay, meets, progress, validMoment, type Goal, type Plan } from './goals';
+import {
+	activityEntry,
+	activeSeconds,
+	hasEffort,
+	verificationEligible,
+	type ActivitySnapshot
+} from './lifecycle.ts';
+import {
+	dayOffset,
+	localDay,
+	meets,
+	progress,
+	validMoment,
+	type Goal,
+	type Plan
+} from './goals.ts';
 import { goalChange } from './goal-edit.ts';
 
 const preference = 'alez.saveWorkouts';
@@ -13,7 +27,11 @@ export function recording() {
 }
 export async function setRecording(enabled: boolean) {
 	localStorage.setItem(preference, enabled ? 'on' : 'off');
-	await db.coverage.put({ at: Date.now(), enabled });
+	const at = Date.now();
+	await db.transaction('rw', db.coverage, db.drafts, async () => {
+		if (!enabled) await db.drafts.clear();
+		await db.coverage.put({ at, enabled });
+	});
 }
 
 type Created = { createdAt: Date; updatedAt?: Date };
@@ -48,12 +66,19 @@ type Timing = {
 	activeExerciseTime: number;
 	quality?: number;
 };
-type Workout = Timing & { id?: number; workoutTemplateId: number; status: 'completed' | 'aborted' };
+type Workout = Timing & {
+	id?: number;
+	sessionId?: string;
+	verificationEligible?: boolean;
+	workoutTemplateId: number;
+	status: 'completed' | 'aborted';
+};
 type Step = Timing & {
 	workoutId: number;
 	workoutStepTemplateId?: number;
 	exercise: string;
 	model?: string;
+	source?: ActivitySnapshot['results'][number]['source'];
 	round: number;
 	order: number;
 	status: 'completed' | 'skipped' | 'aborted';
@@ -69,6 +94,7 @@ const db = new Dexie('alez') as Dexie & {
 	goals: Table<Goal, string>;
 	plans: Table<Plan, string>;
 	coverage: Table<{ at: number; enabled: boolean }, number>;
+	drafts: Table<{ sessionId: string; state: unknown }, string>;
 };
 db.version(1).stores({
 	workoutTemplates: '++id',
@@ -78,6 +104,32 @@ db.version(1).stores({
 	goals: 'start'
 });
 db.version(2).stores({ plans: 'goal', coverage: 'at' });
+// Old rows lack sessionId and therefore don't participate in the unique index.
+db.version(3).stores({
+	workouts: '++id, workoutTemplateId, start, &sessionId',
+	drafts: 'sessionId'
+});
+
+export async function saveDraft<T>(sessionId: string, state: T) {
+	if (!recording() || !sessionId) return false;
+	const draft = structuredClone({ sessionId, state });
+	return db.transaction('rw', db.drafts, db.workouts, async () => {
+		if ((await db.workouts.get({ sessionId })) || !recording()) return false;
+		await db.drafts.clear();
+		await db.drafts.put(draft);
+		return true;
+	});
+}
+
+export async function loadDraft<T>() {
+	if (!recording()) return;
+	const draft = await db.drafts.toCollection().first();
+	if (draft && recording()) return { sessionId: draft.sessionId, state: draft.state as T };
+}
+
+export function discardDraft(sessionId: string) {
+	return db.drafts.delete(sessionId);
+}
 
 export async function savePlan(plan: Plan) {
 	await db.transaction('rw', db.goals, db.plans, async () => {
@@ -113,16 +165,23 @@ export async function saveWorkout(
 	endClock: number,
 	model: string
 ) {
-	if (!recording()) return;
-	const { workout: plan, results, elapsed, isCompleted } = snapshot;
+	if (!recording()) return false;
+	const { workout: plan, results, sessionId, isCompleted } = snapshot;
+	if (!hasEffort(snapshot)) {
+		if (sessionId) await discardDraft(sessionId);
+		return false;
+	}
 	const date = (seconds: number) => new Date(origin + seconds * 1000);
 	const createdAt = date(startClock);
-	const scores = results.flatMap((r) => r.quality ?? []);
+	const { exercises, ...entry } = activityEntry(snapshot, createdAt);
 	const { workoutTemplates, workoutStepTemplates, workouts, workoutSteps } = db;
-	await db.transaction(
+	return db.transaction(
 		'rw',
-		[workoutTemplates, workoutStepTemplates, workouts, workoutSteps, db.plans, db.goals],
+		[workoutTemplates, workoutStepTemplates, workouts, workoutSteps, db.plans, db.goals, db.drafts],
 		async () => {
+			if (sessionId && (await workouts.get({ sessionId }))) return false;
+			if (!recording()) return false;
+			if (sessionId) await db.drafts.delete(sessionId);
 			const workoutTemplateId = await workoutTemplates.add({
 				createdAt,
 				isVisible: true,
@@ -146,13 +205,11 @@ export async function saveWorkout(
 			const workout: Workout = {
 				workoutTemplateId,
 				status: isCompleted ? 'completed' : 'aborted',
-				start: createdAt,
+				...entry,
+				sessionId,
+				verificationEligible: verificationEligible(snapshot),
 				end: date(endClock),
-				duration: Math.floor(elapsed),
-				activeExerciseTime: Math.floor(results.reduce((sum, r) => sum + r.elapsed, 0) + 1e-8),
-				quality: scores.length
-					? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-					: undefined
+				activeExerciseTime: activeSeconds(snapshot)
 			};
 			const workoutId = await workouts.add(workout);
 			await workoutSteps.bulkAdd(
@@ -160,24 +217,28 @@ export async function saveWorkout(
 					workoutId,
 					workoutStepTemplateId: ids[r.stepIndex],
 					exercise: r.exercise,
-					model: r.model ?? model,
+					source: r.source,
+					model: r.source && r.source !== 'camera' ? undefined : (r.model ?? model),
 					round: r.round,
 					order: r.stepIndex + 1,
 					status: r.partial ? 'aborted' : 'completed',
-					repetitions: ['plank', 'squat-hold'].includes(r.exercise) ? undefined : r.reps,
+					repetitions:
+						(r.source && r.source !== 'camera') || ['plank', 'squat-hold'].includes(r.exercise)
+							? undefined
+							: r.reps,
 					duration: Math.floor(r.elapsed),
 					activeExerciseTime: Math.floor(r.elapsed),
 					start: date(r.startedAt ?? startClock),
 					end: date(r.endedAt ?? endClock),
-					quality: r.quality ?? undefined
+					quality: r.source && r.source !== 'camera' ? undefined : (r.quality ?? undefined)
 				}))
 			);
 			const pending = await db.plans.toCollection().first();
-			if (isCompleted && pending && localDay(createdAt) >= pending.period) {
+			if ((isCompleted || sessionId) && pending && localDay(createdAt) >= pending.period) {
 				const goal = await db.goals.get(pending.goal);
-				const exercises = results.filter((r) => !r.partial).length;
 				if (goal && meets({ ...workout, exercises }, goal)) await db.plans.delete(pending.goal);
 			}
+			return true;
 		}
 	);
 }
@@ -221,7 +282,7 @@ export function history() {
 			const workouts = await db.workouts
 				.orderBy('start')
 				.reverse()
-				.filter((w) => w.status === 'completed')
+				.filter((w) => w.status === 'completed' || !!w.sessionId)
 				.toArray();
 			return {
 				goals,

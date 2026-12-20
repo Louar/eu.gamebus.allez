@@ -92,6 +92,15 @@ export function camera(
 				return false;
 			}
 			const track = stream.getVideoTracks()[0];
+			track?.addEventListener?.(
+				'ended',
+				() => {
+					if (closed) return;
+					close();
+					onerror('camera');
+				},
+				{ once: true }
+			);
 			const capabilities = track?.getCapabilities?.() as
 				(MediaTrackCapabilities & { zoom?: { min: number } }) | undefined;
 			if (capabilities?.zoom) {

@@ -68,7 +68,7 @@ export function workoutAudio(
 		if (session.state !== 'exercise' && session.state !== 'rest') return;
 		const { step, elapsed, current } = session;
 		// Epochs also change on pause and camera interruptions, not just transitions.
-		const key = `${session.round}:${session.stepIndex}:${session.state}`;
+		const key = `${session.round}:${session.stepIndex}:${session.state}:${'exercise' in step ? step.exercise : ''}`;
 		if (key !== previous) {
 			silence();
 			if (resting) play('rest-complete');
@@ -98,6 +98,11 @@ export function workoutAudio(
 		}
 	}
 	return {
+		prepare(id: ExerciseId) {
+			lastSecond = Infinity;
+			resting = false;
+			say(`${locale() === 'nl' ? 'Maak je klaar voor' : 'Get ready for'}: ${name(id)}`);
+		},
 		countdown,
 		update,
 		rep: () => play('rep'),
