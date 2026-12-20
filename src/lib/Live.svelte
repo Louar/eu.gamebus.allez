@@ -8,6 +8,8 @@
 	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
 	import Volume from '@lucide/svelte/icons/volume-2';
+	import Camera from '@lucide/svelte/icons/camera';
+	import CameraOff from '@lucide/svelte/icons/camera-off';
 	import Muted from '@lucide/svelte/icons/volume-x';
 	import { Session, encodeWorkout, type Workout } from './workout';
 	import {
@@ -48,7 +50,7 @@
 		onexit,
 		fromGoal = false,
 		onactivity,
-		cameraEnabled,
+		cameraEnabled = $bindable(),
 		campaign,
 		quick
 	}: {
@@ -390,7 +392,7 @@
 		connecting = false;
 		image = signal = null;
 	}
-	async function connect() {
+	async function connect(resume = false) {
 		disconnect();
 		connecting = true;
 		error = '';
@@ -418,7 +420,21 @@
 		connecting = false;
 		lastCapture = now();
 		if (stage === 'loading') prepare();
-		else if (stage === 'practice') play();
+		else if (resume || stage === 'practice') play();
+	}
+	function toggleCamera() {
+		const resume = !paused || !!error;
+		if (!timer && !error) {
+			cameraEnabled = false;
+			useTimer(resume);
+			return;
+		}
+		pause();
+		cameraEnabled = true;
+		timer = false;
+		session.useTimer(false);
+		if (stage === 'exercise' || stage === 'rest') sync();
+		void connect(resume);
 	}
 	function useTimer(resume = true) {
 		pause();
@@ -427,6 +443,7 @@
 		timer = true;
 		eligible = false;
 		session.useTimer();
+		if (stage === 'exercise' || stage === 'rest') sync();
 		if (stage === 'loading') prepare();
 		else if (resume) play();
 	}
@@ -771,6 +788,17 @@
 				<span class="font-mono" class:sr-only={stage === 'practice'} data-testid="workout-clock">
 					{clock(live.elapsed)}{#if total}/{clock(total)}{/if}
 				</span>
+				<Button
+					variant="ghost"
+					size="icon-lg"
+					aria-label={nl ? 'Camerahulp' : 'Camera assistance'}
+					title={nl ? 'Camerahulp' : 'Camera assistance'}
+					aria-pressed={!timer && !error}
+					disabled={!!panel}
+					onclick={toggleCamera}
+				>
+					{#if timer || error}<CameraOff />{:else}<Camera />{/if}
+				</Button>
 				<Button
 					variant="ghost"
 					size="icon-lg"

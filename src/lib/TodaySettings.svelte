@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { mode, setMode } from 'mode-watcher';
 	import { page } from '$app/state';
 	import Settings from '@lucide/svelte/icons/settings';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -109,22 +110,35 @@
 						</ToggleGroup.Item>
 					</ToggleGroup.Root>
 				</Field.Field>
-				{#each ['camera', 'sound'] as key (key)}
+				{#if onchange}
+					{#each ['camera', 'sound'] as key (key)}
+						<Field.Field orientation="horizontal">
+							<Field.Label class="min-h-11 flex-1" for={key}>
+								{key === 'camera' ? (nl ? 'Camerahulp' : 'Camera assistance') : m.setup_sound()}
+							</Field.Label>
+							<Switch
+								id={key}
+								checked={key === 'camera' ? $preferences.camera : $preferences.sound}
+								onCheckedChange={(value: boolean) => {
+									const setting = key === 'camera' ? 'camera' : 'sound';
+									remember(setting, value);
+									onchange?.(setting, value);
+								}}
+							/>
+						</Field.Field>
+					{/each}
+				{:else}
 					<Field.Field orientation="horizontal">
-						<Field.Label class="min-h-11 flex-1" for={key}>
-							{key === 'camera' ? (nl ? 'Camerahulp' : 'Camera assistance') : m.setup_sound()}
+						<Field.Label class="min-h-11 flex-1" for="dark-mode">
+							{nl ? 'Donkere modus' : 'Dark mode'}
 						</Field.Label>
 						<Switch
-							id={key}
-							checked={key === 'camera' ? $preferences.camera : $preferences.sound}
-							onCheckedChange={(value: boolean) => {
-								const setting = key === 'camera' ? 'camera' : 'sound';
-								remember(setting, value);
-								onchange?.(setting, value);
-							}}
+							id="dark-mode"
+							checked={mode.current === 'dark'}
+							onCheckedChange={(dark: boolean) => setMode(dark ? 'dark' : 'light')}
 						/>
 					</Field.Field>
-				{/each}
+				{/if}
 				<Field.Field orientation="horizontal">
 					<Field.Label class="min-h-11 flex-1" for="saving">
 						{nl ? 'Workouts lokaal opslaan' : 'Save workouts locally'}

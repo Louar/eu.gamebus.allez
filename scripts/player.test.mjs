@@ -69,6 +69,26 @@ test('timer substitution and manual completion never add reps or hold measuremen
 	);
 });
 
+test('switching back to camera excludes permission waits and keeps timer work separate', () => {
+	const session = new Session(timed);
+	session.start(0);
+	session.pause(6);
+	session.useTimer();
+	session.resume(6);
+	session.pause(10);
+	session.useTimer(false);
+	assert.equal(session.remaining, 20);
+	session.resume(100);
+	session.tick(120);
+	assert.equal(session.state, 'finished');
+	assert.deepEqual(
+		session.results.map((r) => r.elapsed),
+		[6, 4, 20]
+	);
+	assert.equal(session.results[1].source, 'timer');
+	assert.notEqual(session.results[2].source, 'timer');
+});
+
 test('switching after interruption preserves measured work and the original deadline', () => {
 	const session = new Session(timed);
 	session.start(6);

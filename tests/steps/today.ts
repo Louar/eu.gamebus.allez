@@ -201,21 +201,32 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 Then('sound and camera opt-outs survive reload and player navigation', async ({ page }) => {
 	const settings = page.getByRole('button', { name: 'Settings' });
 	await settings.click();
-	for (const name of ['Camera assistance', 'Sound cues']) {
-		const box = page.getByRole('switch', { name });
-		await expect(box).toBeChecked();
-		await box.click();
-	}
+	await expect(page.getByRole('switch', { name: /Camera assistance|Sound cues/ })).toHaveCount(0);
+	await page.getByRole('switch', { name: 'Dark mode' }).click();
+	await expect(page.locator('html')).toHaveClass(/dark/);
 	await page.keyboard.press('Escape');
 	await expect(settings).toBeFocused();
 	await page.reload();
 	await settings.click();
-	await expect(page.getByRole('switch')).toHaveCount(4);
-	await expect(page.getByRole('switch', { checked: true })).toHaveCount(0);
+	const theme = page.getByRole('switch', { name: 'Dark mode' });
+	await expect(theme).toBeChecked();
+	await theme.click();
+	await expect(page.locator('html')).not.toHaveClass(/dark/);
 	await page.keyboard.press('Escape');
 	await start(page).click();
 	await expect(page.getByTestId('session-controls')).toBeVisible();
+	const camera = page.getByRole('button', { name: 'Camera assistance' });
+	const sound = page.getByRole('button', { name: 'Sound cues' });
+	await advance(page, 5);
+	for (const toggle of [camera, sound, camera, camera]) {
+		const pressed = await toggle.getAttribute('aria-pressed');
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-pressed', String(pressed !== 'true'));
+	}
+	await expect(page.getByTestId('workout-clock')).toContainText('00:02');
 	await page.reload();
 	await expect(page.getByTestId('workout-preview')).toContainText('Timer only');
+	await settings.click();
+	await expect(page.getByRole('switch', { name: 'Sound cues' })).not.toBeChecked();
 	expect(await page.evaluate(() => sessionStorage.getItem('requested'))).toBeNull();
 });

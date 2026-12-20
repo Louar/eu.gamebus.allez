@@ -50,6 +50,10 @@
 		if (!embedded) remember('sound', value);
 		changePreference('sound', value);
 	}
+	function toggleCamera(value: boolean) {
+		if (!embedded) remember('camera', value);
+		changePreference('camera', value);
+	}
 	function changeModel(value: 'mediapipe' | 'movenet') {
 		model = value;
 		updateQuery('model', value);
@@ -149,7 +153,7 @@
 				bind:cameraId
 				onmodelchange={changeModel}
 				bind:sound={() => sound, mute}
-				{cameraEnabled}
+				bind:cameraEnabled={() => cameraEnabled, toggleCamera}
 				campaign={embedded}
 				{quick}
 				{fromGoal}

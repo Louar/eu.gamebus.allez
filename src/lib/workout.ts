@@ -368,13 +368,13 @@ export class Session {
 			this.advance();
 	}
 	/** Change mode only at a stopped clock. Keep any measurements in their own segment. */
-	useTimer() {
+	useTimer(enabled = true) {
 		if (
-			this.timer ||
+			this.timer === enabled ||
 			(this.state !== 'ready' && this.state !== 'paused' && this.state !== 'finished')
 		)
 			return;
-		this.timer = true;
+		this.timer = enabled;
 		if (!this.current) return;
 		const remaining =
 			this.remaining ??
@@ -385,7 +385,7 @@ export class Session {
 					: 0);
 		if (this.current.elapsed) this.save(true);
 		this.enter(this.step);
-		this.intervalLength = remaining;
+		if (enabled || 'duration' in this.step) this.intervalLength = remaining;
 		this.state = 'paused';
 	}
 	skip(manual = false, timestamp = this.now) {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import './layout.css';
+	import { ModeWatcher } from 'mode-watcher';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 	import { resolve } from '$app/paths';
@@ -37,6 +38,7 @@
 	});
 </script>
 
+<ModeWatcher defaultMode="light" />
 <svelte:head>
 	<link rel="icon" href={favicon} />
 	<link rel="manifest" href={`${resolve('/')}manifest.webmanifest`} />
