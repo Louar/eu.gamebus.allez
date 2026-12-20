@@ -3,6 +3,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Live from '#lib/Live.svelte';
+	import { quickChoices } from '#lib/goal-launch.js';
 	import { getEmbed, launchSettings } from '#lib/embed.js';
 	import { onDestroy } from 'svelte';
 	import { randomWorkout } from '#lib/minimal-workout.js';
@@ -25,6 +26,7 @@
 	let model = $state<'mediapipe' | 'movenet'>('mediapipe');
 	let cameraId = $state('');
 	let embedded = $state(false);
+	let fromGoal = $state(false);
 	const embed = getEmbed();
 	let unsubscribe: (() => void) | undefined;
 	onDestroy(() => unsubscribe?.());
@@ -63,6 +65,7 @@
 			void goto(resolve(`workouts/${generated}/${page.url.search}`), { replace: true });
 			return;
 		}
+		fromGoal = type === 'goto' && from?.route.id === '/goals';
 		const fromPlanner =
 			type === 'goto' &&
 			(from?.route.id === '/' || from?.route.id === '/workouts/create/[[workout]]');
@@ -76,7 +79,7 @@
 			({ model, sound } = launch.planner);
 		};
 		// Planner navigation already carries its compiled (and possibly edited) circuit.
-		if (encoded && fromPlanner) {
+		if (encoded && (fromPlanner || fromGoal)) {
 			configure({});
 			entered = !$updateLocked && !invalid;
 		} else {
@@ -101,7 +104,12 @@
 				bind:cameraId
 				onmodelchange={changeModel}
 				bind:sound
-				onexit={() => void goto(resolve(plannerPath))}
+				{fromGoal}
+				onexit={() => {
+					if (!fromGoal) return void goto(resolve(plannerPath));
+					Object.assign(quickChoices, { model, sound });
+					void goto(resolve('/goals'), { replace: true });
+				}}
 			/>
 		{/key}
 	{:else if workout || invalid}

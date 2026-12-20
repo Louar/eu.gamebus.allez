@@ -39,6 +39,7 @@
 		onmodelchange,
 		sound = $bindable(),
 		onexit,
+		fromGoal = false,
 		onactivity
 	}: {
 		workout: Workout;
@@ -47,6 +48,7 @@
 		onmodelchange: (model: 'mediapipe' | 'movenet') => void;
 		sound: boolean;
 		onexit: () => void;
+		fromGoal?: boolean;
 		onactivity?: ActivityListener;
 	} = $props();
 	const session = new Session(
@@ -137,6 +139,7 @@
 	}
 	let recordStart: { origin: number; clock: number } | undefined;
 	let storageFailed = $state(false);
+	let saving = $state(false);
 	function showSummary() {
 		if (stage === 'summary') return;
 		const started = stage !== 'practice';
@@ -144,13 +147,21 @@
 		source?.close();
 		if (started) activity('finish');
 		if (recordStart && session.state === 'finished') {
+			saving = true;
 			void saveWorkout(
 				activitySnapshot(session),
 				recordStart.origin,
 				recordStart.clock,
 				now(),
 				model
-			).catch(() => (storageFailed = true));
+			)
+				.then(
+					() => {
+						if (fromGoal && !gone && !embedded) onexit();
+					},
+					() => (storageFailed = true)
+				)
+				.finally(() => (saving = false));
 		}
 	}
 	function snapshot() {
@@ -474,7 +485,9 @@
 				{m.close_task()}
 			</Button>
 		{:else}
-			<Button onclick={onexit}>{m.back_setup()}</Button>
+			<Button disabled={fromGoal && saving} onclick={onexit}>
+				{fromGoal ? m.goals() : m.back_setup()}
+			</Button>
 		{/if}
 	{:else}
 		<div class="backdrop screen">

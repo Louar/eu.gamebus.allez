@@ -3,6 +3,40 @@ export { groups, eligible, type Group } from './exercise-categories.ts';
 import type { Step, Workout } from './workout';
 
 export const workoutDefaults = { steps: 3, rounds: 1, rest: 15 };
+export const quickLimits = { count: 25, rounds: 10, seconds: 420, increment: 5, rest: 60 };
+const interval = 30;
+
+export function quickPreset(seconds: number, exercises: number, rest: number) {
+	if (
+		![seconds, exercises, rest].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+		rest > quickLimits.rest
+	)
+		return null;
+	const timed = seconds > 0;
+	// Automatic rest runs between intervals, not after the last required completion.
+	const target = timed
+		? Math.max(seconds, exercises * (interval + rest) - rest, interval)
+		: exercises || workoutDefaults.steps;
+	const increment = timed ? quickLimits.increment : 1;
+	let best = null;
+	for (let rounds = 1; rounds <= quickLimits.rounds; rounds++) {
+		const perRound = Math.max(
+			timed ? interval : 1,
+			Math.ceil(target / (rounds * increment)) * increment
+		);
+		if (perRound > (timed ? quickLimits.seconds : quickLimits.count)) continue;
+		const total = rounds * perRound;
+		if (best && total >= (timed ? best.duration : best.exercises)) continue;
+		best = {
+			duration: timed ? total : 0,
+			exercises: timed ? Math.floor((total + rest) / (interval + rest)) : total,
+			rounds,
+			count: timed ? workoutDefaults.steps : perRound,
+			secondsPerRound: timed ? perRound : undefined
+		};
+	}
+	return best;
+}
 
 export function randomWorkout(
 	count = workoutDefaults.steps,
@@ -26,11 +60,11 @@ export function quickWorkout(
 	)
 		throw new Error('invalid-workout');
 	if (duration !== undefined)
-		count = Math.min(catalog.length, Math.ceil((duration * rounds) / (30 + rest)));
+		count = Math.min(catalog.length, Math.ceil((duration * rounds) / (interval + rest)));
 	if (
 		!Number.isSafeInteger(count) ||
 		count < 1 ||
-		count > 25 ||
+		count > quickLimits.count ||
 		!Number.isSafeInteger(rounds) ||
 		rounds < 1 ||
 		!Number.isSafeInteger(rest) ||
@@ -50,7 +84,7 @@ export function quickWorkout(
 		selected.push(exercise);
 	}
 	const steps = selected.map((exercise): Step => {
-		if (duration !== undefined) return { exercise, duration: 30 };
+		if (duration !== undefined) return { exercise, duration: interval };
 		return exercise === 'plank' || exercise === 'squat-hold'
 			? { exercise, hold: 15 }
 			: { exercise, reps: exercise === 'burpee' ? 4 : 8 };

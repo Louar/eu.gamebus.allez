@@ -1,0 +1,503 @@
+<script lang="ts">
+	import { Activity, CalendarDays, Check, Clock, Dumbbell, Play, Target } from '@lucide/svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import type { Goal, progress } from '#lib/goals.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+
+	let {
+		goal,
+		row,
+		plan,
+		start,
+		planLater,
+		review
+	}: {
+		goal: Goal;
+		row: ReturnType<typeof progress>[number];
+		plan?: { day: string; time: string; cue: string };
+		start: () => void;
+		planLater: () => void;
+		review: () => void;
+	} = $props();
+
+	const periods = {
+		daily: m.hero_daily,
+		weekly: m.hero_weekly,
+		biweekly: m.hero_biweekly,
+		monthly: m.hero_monthly
+	};
+	const options = { month: 'short', day: 'numeric', timeZone: 'UTC' } as const;
+	const short = new Intl.DateTimeFormat(getLocale(), options);
+	const full = new Intl.DateTimeFormat(getLocale(), { ...options, weekday: 'short' });
+	const range = $derived(short.formatRange(new Date(row.start), new Date(row.end)));
+	const total = $derived(goal.minimumNrOfWorkouts);
+	const left = $derived(total - row.count);
+	const minutes = $derived((goal.minimumDuration ?? 0) / 60);
+	const exercises = $derived(
+		goal.minimumNrOfExercises === 1
+			? m.hero_one_exercise()
+			: goal.minimumNrOfExercises
+				? m.hero_exercises({ n: goal.minimumNrOfExercises })
+				: ''
+	);
+	const counted = $derived(
+		row.entries.flatMap(({ day, attempts }) =>
+			attempts.filter((a) => a.matches).map(({ workout }) => ({ day, workout }))
+		)
+	);
+	let hovered = $state(-1);
+	const hit = $derived(counted[hovered]);
+
+	const turn = Math.PI * 2;
+	const ticks = $derived.by(() => {
+		// Leave a gap per workout until the segments become too small to distinguish.
+		const segments = total <= 24 ? total : 1;
+		const perSegment = Math.ceil(99 / segments);
+		const size = perSegment * segments;
+		const lines = [];
+		for (let i = 0; i < size; i++) {
+			if (segments > 1 && i % perSegment === 0) continue;
+			const fraction = i / size;
+			const index = Math.floor(((i + 0.5) * total) / size);
+			lines.push({
+				i,
+				index,
+				angle: ((i + 0.5) * 360) / size,
+				color: `hsl(${14 + 20 * fraction} 100% ${58 + 10 * fraction}%)`
+			});
+		}
+		return lines;
+	});
+
+	function inspect(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
+		const { left, top, width } = event.currentTarget.getBoundingClientRect();
+		const x = event.clientX - left - width / 2;
+		const y = event.clientY - top - width / 2;
+		hovered =
+			event.pointerType === 'mouse' && width >= 170 && Math.hypot(x, y) >= width * 0.29
+				? Math.floor((((Math.atan2(x, -y) + turn) % turn) / turn) * total)
+				: -1;
+	}
+
+	function wave(canvas: HTMLCanvasElement) {
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return;
+		const observer = new ResizeObserver(
+			([
+				{
+					contentRect: { width, height }
+				}
+			]) => {
+				canvas.width = width * 2;
+				canvas.height = height * 2;
+				ctx.scale(2, 2);
+				const gradient = ctx.createLinearGradient(width * 0.25, 0, width, 0);
+				gradient.addColorStop(0, '#ffb08300');
+				gradient.addColorStop(0.32, '#ffb48726');
+				gradient.addColorStop(0.65, '#ff8b4585');
+				gradient.addColorStop(1, '#ff9b6590');
+				ctx.fillStyle = gradient;
+				for (let j = 0; j < 52; j++) {
+					const t = j / 51;
+					ctx.beginPath();
+					for (let i = 0; i < 195; i++) {
+						const u = i / 194;
+						const x = width * (0.25 + u * 0.88);
+						const y =
+							height *
+							(0.85 -
+								0.35 * u +
+								0.29 * Math.sin(u * 7.9 - 4 + t * 2.7) +
+								0.62 * t -
+								0.39 * u * t -
+								0.14 * Math.cos(u * 6 + t * 3));
+						const radius = 0.38 + 0.82 * u + 0.36 * Math.sin(5 * u + t * 4);
+						ctx.moveTo(x + radius, y);
+						ctx.arc(x, y, radius, 0, turn);
+					}
+					ctx.fill();
+				}
+			}
+		);
+		observer.observe(canvas);
+		return () => observer.disconnect();
+	}
+</script>
+
+<div class="hero">
+	<section>
+		<canvas aria-hidden="true" {@attach wave}></canvas>
+		<div class="overline">
+			<Target size={20} />{periods[goal.period]()}
+			<span>· {row.met ? range : m.hero_by({ date: full.format(new Date(row.end)) })}</span>
+		</div>
+		<h2>
+			{row.met ? m.hero_met() : left === 1 ? m.hero_one_left() : m.hero_left({ n: left })}<b>.</b>
+		</h2>
+		<div class="terms">
+			{#if row.met}
+				{row.count === 1 ? m.hero_one_counted() : m.hero_counted({ n: row.count })} · {range}
+			{:else}
+				{#if minutes}<span><Clock size={17} />{m.hero_duration({ n: minutes })}</span>{/if}
+				{#if exercises}<span><Dumbbell size={17} />{exercises}</span>{/if}
+				{#if goal.minimumQuality !== undefined}<span>
+						<Activity size={17} />{m.hero_form({ n: goal.minimumQuality })}
+					</span>{/if}
+			{/if}
+		</div>
+		<div class="actions">
+			{#if row.met}
+				<Button variant="outline" onclick={review}>
+					<Check data-icon="inline-start" />{m.hero_review()}
+				</Button>
+			{:else}
+				<Button data-variant="default" onclick={start}>
+					<Play fill="currentColor" data-icon="inline-start" />{minutes
+						? m.hero_start_minutes({ n: minutes })
+						: exercises
+							? m.hero_start_exercises({ exercises })
+							: m.hero_start()}
+				</Button>
+				<Button variant="outline" onclick={planLater}>
+					<CalendarDays data-icon="inline-start" />{plan ? m.hero_edit() : m.hero_plan()}
+				</Button>
+			{/if}
+		</div>
+		{#if plan && !row.met}
+			<Button variant="link" data-variant="link" onclick={planLater}>
+				{full.format(new Date(plan.day))} · {plan.time}{#if plan.cue}
+					· {plan.cue}{/if}
+			</Button>
+		{/if}
+		<button
+			type="button"
+			class="dial"
+			aria-label={m.hero_dial({ count: row.count, total })}
+			onclick={review}
+			onpointermove={inspect}
+			onpointerleave={() => (hovered = -1)}
+		>
+			<svg aria-hidden="true" viewBox="0 0 240 240" stroke-linecap="round" stroke-width="3.9">
+				{#each ticks as tick (tick.i)}
+					<g transform="rotate({tick.angle} 120 120)">
+						<line
+							x1="120"
+							y1="34"
+							x2="120"
+							y2="14"
+							class:lit={tick.index < row.count}
+							class:near={tick.index === hovered}
+							stroke={tick.index < row.count ? tick.color : '#474d51'}
+							style:animation-delay="{tick.i * 3}ms"
+						/>
+					</g>
+				{/each}
+			</svg>
+			<span class="readout" class:inspect={hovered >= 0}>
+				{#if hovered < 0}
+					<strong style:font-size="{Math.min(24, 76 / `${row.count}${total}`.length)}cqi">
+						{row.count}<em>/</em>{total}
+					</strong>
+					{total === 1 ? m.hero_workout() : m.hero_workouts()}
+				{:else if hit}
+					<strong>{short.format(new Date(hit.day))}</strong>
+					<span>
+						{m.hero_minutes({
+							n: Math.round(hit.workout.duration / 60)
+						})}{#if hit.workout.quality !== undefined}
+							· {Math.round(hit.workout.quality)}%{/if}
+					</span>
+				{:else if plan && hovered === row.count}
+					<strong>{short.format(new Date(plan.day))}</strong>{m.hero_planned()}
+				{:else}
+					<strong>{m.hero_open()}</strong>{minutes ? m.hero_minutes({ n: minutes }) : exercises}
+				{/if}
+			</span>
+		</button>
+	</section>
+</div>
+
+<style>
+	.hero {
+		container: hero / inline-size;
+	}
+	section {
+		isolation: isolate;
+		position: relative;
+		overflow: hidden;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) clamp(180px, 23cqi, 236px);
+		align-content: center;
+		column-gap: 12px;
+		min-height: 282px;
+		padding: 32px 10% 32px 4%;
+		border: 1px solid #15191b;
+		border-radius: 23px;
+		color: white;
+		overflow-wrap: anywhere;
+		background: linear-gradient(112deg, #20272b, #171c20 77%, #212528);
+		box-shadow:
+			0 4px 9px #11191b0a,
+			inset 0 1px #ffffff17;
+	}
+	canvas,
+	.dial svg {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+		z-index: -1;
+	}
+	.overline,
+	.terms,
+	.actions,
+	.terms span {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+	}
+	.overline {
+		color: #eaedee;
+		font-weight: 510;
+		font-size: 0.94rem;
+	}
+	.overline :global(svg) {
+		color: #ff9158;
+		flex: none;
+	}
+	.overline span {
+		color: #b4babe;
+		font-weight: 440;
+	}
+	h2 {
+		font-size: clamp(2rem, 5cqi, 3.32rem);
+		font-weight: 620;
+		letter-spacing: -0.061em;
+		line-height: 1.13;
+		margin: 17px 0 13px;
+		text-wrap: balance;
+	}
+	b {
+		color: #ff8146;
+	}
+	.terms {
+		flex-wrap: wrap;
+		gap: 6px 17px;
+		color: #e3e6e8;
+	}
+	.terms span {
+		gap: 7px;
+	}
+	.terms span + span {
+		border-left: 1px solid #51565a;
+		padding-left: 17px;
+	}
+	.terms :global(svg) {
+		color: #bfc7cb;
+		flex: none;
+	}
+	.actions {
+		margin-top: 30px;
+		gap: 12px;
+		flex-wrap: wrap;
+	}
+	section :global(button) {
+		cursor: pointer;
+	}
+	section :global(button:focus-visible) {
+		outline: 2px solid white;
+		outline-offset: 3px;
+	}
+	.actions :global(button) {
+		height: auto;
+		min-height: 48px;
+		max-width: 100%;
+		padding: 8px 20px;
+		font-size: 0.96rem;
+		gap: 10px;
+		white-space: normal;
+		border-radius: 12px;
+		background: #ffffff0b;
+		border-color: #ffffff30;
+		color: white;
+		box-shadow: inset 0 1px #ffffff09;
+	}
+	.actions :global(button:hover) {
+		background: #ffffff1a;
+	}
+	.actions :global(button[data-variant='default']) {
+		background: linear-gradient(#ff935a, #ff793b);
+		border-color: #ff8e52;
+		color: #20180f;
+		font-weight: 640;
+		box-shadow:
+			inset 0 1px 1px #ffffff42,
+			0 3px 8px #0002;
+	}
+	.actions :global(button[data-variant='default']:hover) {
+		background: #ff985e;
+		box-shadow: 0 4px 14px #ff8d492e;
+	}
+	section > :global(button[data-variant='link']) {
+		color: #fbd5b9;
+		margin-top: 14px;
+		padding: 0;
+		height: auto;
+		white-space: normal;
+		text-align: left;
+		justify-self: start;
+		max-width: 100%;
+	}
+	.dial {
+		position: relative;
+		isolation: isolate;
+		grid-area: 1/2/6/3;
+		align-self: center;
+		width: 100%;
+		aspect-ratio: 1;
+		margin: -12px 0;
+		border-radius: 50%;
+		container-type: inline-size;
+		font-variant-numeric: tabular-nums;
+		background: radial-gradient(circle, #1e2326 54%, #191d20 64%, #171c20aa 68%, transparent 71%);
+		box-shadow: 0 0 35px #181d2099;
+	}
+	.near {
+		stroke: #ffca91;
+	}
+	.readout {
+		display: grid;
+		justify-items: center;
+		gap: 2cqi;
+		color: #c5cacc;
+		font-size: clamp(0.72rem, 7cqi, 0.91rem);
+		font-weight: 470;
+	}
+	strong {
+		color: white;
+		display: flex;
+		align-items: center;
+		gap: 3cqi;
+		font-weight: 590;
+		letter-spacing: -0.06em;
+		line-height: 1.08;
+	}
+	em {
+		font-size: 0.62em;
+		font-style: normal;
+		color: #878e92;
+		font-weight: 350;
+	}
+	.inspect {
+		font-size: 6cqi;
+	}
+	.inspect strong {
+		font-size: 11cqi;
+		letter-spacing: -0.04em;
+	}
+	@keyframes light {
+		from {
+			opacity: 0.16;
+		}
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		line {
+			transition:
+				stroke 0.3s,
+				transform 0.3s cubic-bezier(0.15, 1.8, 0.4, 1);
+			transform-origin: 120px 120px;
+		}
+		.lit {
+			animation: light 0.23s backwards;
+		}
+		.dial:is(:hover, :focus-visible) .lit {
+			transform: scale(1.035);
+		}
+		.dial:hover line.near {
+			transform: scale(1.08);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		section :global(button) {
+			transition: none;
+			translate: none;
+		}
+	}
+	@container hero (max-width:900px) {
+		section {
+			padding: 27px 24px;
+			min-height: 246px;
+		}
+		.terms {
+			font-size: 0.92rem;
+			gap: 6px 10px;
+		}
+		.terms span + span {
+			padding-left: 10px;
+		}
+		.actions :global(button) {
+			padding-inline: 12px;
+		}
+	}
+	@container hero (max-width:670px) {
+		section {
+			padding: 22px 5% 19px;
+			border-radius: 19px;
+			grid-template-columns: minmax(0, 1fr) clamp(98px, 32cqi, 153px);
+			column-gap: 6px;
+			min-height: 0;
+		}
+		canvas {
+			opacity: 0.5;
+		}
+		.overline,
+		.actions,
+		section > :global(button[data-variant='link']) {
+			grid-column: 1/-1;
+		}
+		.overline {
+			font-size: 0.86rem;
+			gap: 7px;
+		}
+		h2 {
+			font-size: clamp(1.55rem, 7cqi, 2.38rem);
+			margin: 22px 0 10px;
+			line-height: 1.08;
+			align-self: end;
+		}
+		.dial {
+			grid-area: 2/2/4/3;
+			margin: 12px 0 0;
+		}
+		.terms {
+			flex-direction: column;
+			align-items: start;
+			font-size: 0.85rem;
+		}
+		.terms span + span {
+			border: 0;
+			padding: 0;
+		}
+		.actions {
+			gap: 8px;
+			margin-top: 18px;
+			align-items: stretch;
+		}
+		.actions :global(button) {
+			flex: 1 1 auto;
+			font-size: 0.88rem;
+			gap: 6px;
+			padding-inline: 8px;
+		}
+	}
+	@container hero (max-width:335px) {
+		.terms :global(svg) {
+			display: none;
+		}
+		.actions {
+			flex-direction: column;
+		}
+	}
+</style>

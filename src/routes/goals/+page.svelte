@@ -1,349 +1,666 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { liveQuery } from 'dexie';
+	import {
+		Dumbbell,
+		FlaskConical,
+		LayoutDashboard,
+		ChartNoAxesColumn,
+		History as HistoryIcon,
+		ShieldCheck,
+		ChevronDown,
+		Plus,
+		Pencil,
+		SlidersHorizontal,
+		X
+	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
-	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { cn } from '#lib/utils.js';
-	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	import Target from '@lucide/svelte/icons/target';
-	import Check from '@lucide/svelte/icons/check';
-	import { history, recording, saveGoal, setRecording } from '#lib/history.js';
-	import { localDay, periods, progress, type Goal } from '#lib/goals.js';
+	import { history, recording, setRecording, removePlan, type HistoryData } from '#lib/history.js';
+	import { localDay, validMoment, type Goal } from '#lib/goals.js';
+	import { progressIndex, type Slot } from '#lib/progress.js';
+	import ProgressView from './ProgressView.svelte';
+	import { prepareLaunch } from '#lib/goal-launch.js';
+	import {
+		full,
+		range,
+		date,
+		frequency,
+		requirement,
+		form,
+		duration,
+		exercises,
+		reason
+	} from './labels';
+	import GoalHero from './GoalHero.svelte';
+	import Calendar from './Calendar.svelte';
+	import History from './History.svelte';
+	import Planner from './Planner.svelte';
+	import Sessions from './Sessions.svelte';
+	import Compare from './Compare.svelte';
+	import GoalEditor from './GoalEditor.svelte';
 
+	import { simulateHistory } from '#lib/goal-preview.js';
+	let real = $state.raw<HistoryData>();
+	let preview = $state(false);
+	function switchPreview() {
+		preview = !preview;
+		filter = '';
+		pinnedStart = '';
+		reviewing = '';
+	}
 	let enabled = $state(false),
 		failed = $state(false),
-		saving = $state(false);
-	let data = $state.raw<Awaited<ReturnType<typeof history>>>();
-	let today = $state(''),
-		start = $state(''),
-		end = $state('');
-	let period = $state<Goal['period']>('weekly');
-	let metric = $state('minutes'),
-		minutes = $state(10),
-		exercises = $state(5);
-	let frequency = $state(3),
-		quality = $state<number>();
-	let visible = $state<Record<string, number>>({});
-	const labels = {
-		daily: m.goal_daily,
-		weekly: m.goal_weekly,
-		biweekly: m.goal_biweekly,
-		monthly: m.goal_monthly
-	};
-	const format = new Intl.DateTimeFormat(getLocale(), {
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-		timeZone: 'UTC'
-	});
-	const date = (day: string) => format.format(new Date(day));
-	const reports = $derived(
-		data?.goals.map((goal) => ({ goal, rows: progress(goal, data!.workouts, today) })) ?? []
+		now = $state(new Date());
+	const today = $derived(localDay(now));
+	const data = $derived(preview ? simulateHistory(today) : real);
+	const tabs = [
+		{ key: 'overview', label: m.progress_overview, icon: LayoutDashboard },
+		{ key: 'progress', label: m.progress_tab, icon: ChartNoAxesColumn },
+		{ key: 'history', label: m.progress_history, icon: HistoryIcon }
+	] as const;
+	const tab = $derived(
+		data ? (tabs.find((t) => page.url.hash === `#${t.key}`)?.key ?? 'overview') : 'overview'
 	);
-	const active = $derived(reports.find(({ rows }) => rows[0]?.end >= today));
-	const current = $derived(active?.rows[0]);
-	const target = $derived(active?.goal.minimumNrOfWorkouts ?? frequency);
-
+	const index = $derived(data ? progressIndex(data, today) : undefined);
+	const reports = $derived(index?.reports ?? []);
+	let filter = $state(''),
+		pinnedStart = $state('');
+	let reviewing = $state('');
+	const reviewSlot = $derived(index?.days.get(reviewing)?.slot);
+	function review(slot: Slot) {
+		reviewing = slot.row.start;
+		show('review');
+	}
+	const active = $derived(reports.find((r) => r.rows[0]?.end >= today));
+	const row = $derived(active?.rows[0]);
+	const upcoming = $derived(data?.goals.filter((g) => g.start > today).reverse() ?? []);
+	const next = $derived(upcoming[0]);
+	const plan = $derived(
+		data?.plan &&
+			data.plan.goal === active?.goal.start &&
+			data.plan.period === row?.start &&
+			data.plan.day <= row.end &&
+			validMoment(data.plan.day, data.plan.time, now, row.end)
+			? data.plan
+			: undefined
+	);
+	const canPlan = $derived(row && !row.met && validMoment(row.end, '23:59', now, row.end));
+	let expired = $state(false);
+	type View =
+		| 'preview'
+		| 'settings'
+		| 'editor'
+		| 'compare'
+		| 'schedule'
+		| 'day'
+		| 'review'
+		| 'plan'
+		| 'start';
+	let view = $state<View>('settings'),
+		open = $state(false),
+		selected = $state('');
+	let editing = $state.raw<Goal>();
+	let preset = $state.raw<ReturnType<typeof prepareLaunch>>();
+	let trigger: HTMLElement | null = null;
+	let content = $state<HTMLElement | null>(null);
+	function show(name: View) {
+		if (!open)
+			trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+		view = preview && ['editor', 'settings', 'start', 'plan'].includes(name) ? 'preview' : name;
+		open = true;
+		void tick().then(() => {
+			if (content) {
+				content.scrollTop = 0;
+				content.focus({ preventScroll: true });
+			}
+		});
+	}
+	function close() {
+		open = false;
+	}
+	function edit(goal?: Goal) {
+		editing = goal;
+		show('editor');
+	}
+	function planLater(day = '') {
+		selected = day || plan?.day || '';
+		show('plan');
+	}
+	function inspect(day: string) {
+		if (!open) reviewing = '';
+		if (row && day >= today && day <= row.end && canPlan && !index?.days.get(day)?.workouts.length)
+			return planLater(day);
+		selected = day;
+		show('day');
+	}
+	async function toggle(value: boolean) {
+		try {
+			await setRecording(value);
+			failed = false;
+		} catch {
+			failed = true;
+		}
+		enabled = recording();
+	}
+	function start() {
+		if (preview) return show('preview');
+		if (!active) return;
+		preset = prepareLaunch(active.goal);
+		enabled = recording();
+		if (!preset || preset.adjusted || !enabled) show('start');
+		else preset.launch();
+	}
 	onMount(() => {
-		const refresh = () => {
-			today = localDay(new Date());
+		document.documentElement.lang = getLocale();
+		function refresh() {
+			now = new Date();
 			enabled = recording();
-		};
+			if (preview) return;
+			if (data?.plan && !plan) {
+				expired = data.plan.period === row?.start && !row.met;
+				void removePlan(data.plan).catch(() => (failed = true));
+			} else if (plan || !canPlan) expired = false;
+		}
 		refresh();
-		start = today;
-		const timer = setInterval(refresh, 60000);
-		window.addEventListener('storage', refresh);
 		const sub = liveQuery(history).subscribe({
-			next: (value) => (data = value),
+			next: (value) => {
+				real = value;
+				refresh();
+			},
 			error: () => (failed = true)
 		});
+		const timer = setInterval(refresh, 15000);
+		window.addEventListener('focus', refresh);
+		window.addEventListener('storage', refresh);
 		return () => {
 			sub.unsubscribe();
 			clearInterval(timer);
+			window.removeEventListener('focus', refresh);
 			window.removeEventListener('storage', refresh);
 		};
 	});
-	function toggle(value: boolean) {
-		try {
-			setRecording(value);
-			enabled = value;
-		} catch {
-			failed = true;
-			enabled = false;
-		}
-	}
-	async function submit(event: SubmitEvent) {
-		event.preventDefault();
-		saving = true;
-		try {
-			await saveGoal({
-				start,
-				end: end || undefined,
-				period,
-				createdAt: new Date(),
-				minimumNrOfWorkouts: frequency,
-				minimumQuality: quality ?? undefined,
-				...(metric === 'minutes'
-					? { minimumDuration: minutes * 60 }
-					: { minimumNrOfExercises: exercises })
-			});
-			document.getElementById('overview')?.focus();
-		} catch {
-			failed = true;
-		} finally {
-			saving = false;
-		}
-	}
 </script>
 
-<svelte:head><title>{m.goals()} | {m.brand()}</title></svelte:head>
-<main class="mx-auto max-w-302 px-[clamp(1rem,3vw,2rem)] py-4 sm:py-6">
-	<Button variant="ghost" href={resolve('/')}>
-		<ArrowLeft data-icon="inline-start" />{m.planner_home()}
-	</Button>
-	<header class="my-5 flex flex-wrap items-center justify-between gap-5">
-		<h1 class="flex items-center gap-3 text-3xl font-semibold tracking-tight">
-			<Target />{m.goals()}
-		</h1>
-		<Field.Field orientation="horizontal" class="max-w-md">
-			<Checkbox id="record" checked={enabled} onCheckedChange={toggle} disabled={!data} />
-			<Field.Content>
-				<Field.Label for="record">{m.goal_record()}</Field.Label><Field.Description>
-					{m.goal_privacy()}
-				</Field.Description>
-			</Field.Content>
-		</Field.Field>
-	</header>
-	{#if failed}<p role="alert" class="mb-4 text-destructive">{m.goal_storage_error()}</p>{/if}
-	<div class="grid items-start gap-5 lg:grid-cols-[1fr_26rem]">
-		<section id="overview" tabindex="-1" aria-label={m.goals()} class="flex min-w-0 flex-col gap-5">
-			<div
-				class="flex flex-wrap items-center gap-5 rounded-3xl bg-primary p-6 text-primary-foreground sm:p-8"
+<svelte:head><title>{m.goals()} · {m.brand()}</title></svelte:head>
+<div class="dashboard">
+	<header>
+		<nav class="wrap flex items-center gap-2 sm:gap-4">
+			<a
+				class="flex items-center gap-2 text-xl font-extrabold tracking-tighter sm:text-2xl"
+				href={resolve('/')}
 			>
-				<div class="relative grid size-32 place-items-center">
-					<svg
-						viewBox="0 0 100 100"
-						class="absolute size-full -rotate-90"
-						fill="none"
-						stroke-width="8"
-						aria-hidden="true"
+				<svg class="size-8 rounded-lg" viewBox="0 0 40 40" aria-hidden="true">
+					<rect width="40" height="40" fill="var(--flame)" /><path
+						d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z"
+						fill="var(--charcoal)"
+					/>
+				</svg>{m.brand()}
+			</a>
+			<a
+				href={resolve('/')}
+				class="flex items-center gap-2 border-l pl-3 text-sm font-medium text-muted-foreground max-[560px]:hidden"
+			>
+				<Dumbbell class="size-4 max-[365px]:hidden" />{m.planner_home()}
+			</a>
+			<Button
+				variant="outline"
+				size="sm"
+				class="ml-auto"
+				aria-pressed={preview}
+				onclick={switchPreview}
+			>
+				<FlaskConical data-icon="inline-start" />{preview
+					? m.preview_exit()
+					: m.preview_two_years()}
+			</Button>
+			<Button
+				variant="ghost"
+				class="px-2"
+				aria-label={enabled ? m.dash_saving() : m.dash_off()}
+				onclick={() => show('settings')}
+			>
+				<ShieldCheck data-icon="inline-start" /><span class="max-[700px]:hidden">
+					{enabled ? m.dash_saving() : m.dash_off()}
+				</span><ChevronDown class="max-[380px]:hidden" data-icon="inline-end" />
+			</Button>
+		</nav>
+	</header>
+	<main class="wrap">
+		<div class="flex flex-wrap items-center gap-3 pt-6 pb-5 sm:pt-8 sm:pb-6">
+			<h1 tabindex="-1">{m.goals()}</h1>
+			<nav class="views" aria-label={m.goals()}>
+				{#each tabs as item (item.key)}
+					<a
+						id={item.key}
+						href={resolve(`goals/#${item.key}`)}
+						data-sveltekit-noscroll
+						aria-current={tab === item.key ? 'page' : undefined}
 					>
-						<circle cx="50" cy="50" r="44" stroke="currentColor" opacity="0.16" />
-						<circle
-							cx="50"
-							cy="50"
-							r="44"
-							pathLength="100"
-							stroke="var(--goal-highlight)"
-							stroke-linecap="round"
-							stroke-dasharray="{Math.min(100, (100 * (current?.count ?? 0)) / (target || 1))} 100"
+						<item.icon class="size-4 max-[850px]:hidden" />{item.label()}
+					</a>
+				{/each}
+			</nav>
+			<Button
+				variant="outline"
+				class="ml-auto h-11 rounded-xl"
+				disabled={!data}
+				onclick={() => edit()}
+			>
+				<Plus data-icon="inline-start" />{m.goal_new()}
+			</Button>
+		</div>
+		{#if failed}<Alert.Root variant="destructive" class="mb-4">
+				<Alert.Title>{m.goal_storage_error()}</Alert.Title>
+			</Alert.Root>{/if}
+		{#if data}
+			{#if preview}<Alert.Root class="mb-4">
+					<Alert.Description>
+						{m.preview_note({ years: `${now.getFullYear() - 1}–${now.getFullYear()}` })}
+					</Alert.Description>
+				</Alert.Root>
+			{:else if !enabled}<Alert.Root class="mb-4" style="background:var(--tint);color:var(--ember)">
+					<Alert.Description class="flex flex-row flex-wrap items-center justify-between gap-1">
+						{m.dash_warning()}<Button variant="link" size="sm" onclick={() => show('settings')}>
+							{m.dash_settings()}
+						</Button>
+					</Alert.Description>
+				</Alert.Root>{/if}
+			{#key preview}
+				{#if tab === 'history'}
+					<History {reports} {today} {data} {inspect} />
+				{:else if tab === 'progress' && index}
+					<ProgressView {index} {plan} {inspect} {review} bind:filter bind:pinnedStart />
+				{:else}
+					{#if active && row}
+						<GoalHero
+							goal={active.goal}
+							{row}
+							{plan}
+							{start}
+							planLater={() => planLater()}
+							review={() => {
+								reviewing = row.start;
+								show('review');
+							}}
 						/>
-					</svg>
-					<strong class="text-2xl tabular-nums">{current?.count ?? 0} / {target || '?'}</strong>
-				</div>
-				<div class="flex min-w-40 flex-1 flex-col gap-2">
-					<p class="text-sm font-medium tracking-widest uppercase">
-						{labels[active?.goal.period ?? period]()}
-					</p>
-					<h2 class="text-xl font-semibold tracking-tight sm:text-2xl">
-						{current
-							? current.met
-								? m.goal_met()
-								: m.goal_left({ n: target - current.count, date: date(current.end) })
-							: m.goal_hint()}
-					</h2>
-					{#if !enabled}<p class="text-sm">{m.goal_off()}</p>{/if}
-				</div>
-			</div>
-			{#if reports.length}<p class="text-sm text-muted-foreground">{m.goal_detail()}</p>{/if}
-			{#each reports as { goal, rows } (goal.start)}
-				<Card.Root class="gap-4 rounded-3xl">
-					<Card.Header>
-						<Card.Description>
-							{date(goal.start)}{goal.end ? ` – ${date(goal.end)}` : ' →'}
-						</Card.Description>
-						<Card.Title>
-							{goal.minimumNrOfWorkouts} × {labels[goal.period]()} · {goal.minimumDuration
-								? `${goal.minimumDuration / 60} min`
-								: `${m.goal_steps()}: ${goal.minimumNrOfExercises}`}{#if goal.minimumQuality !== undefined}
-								· {m.form_quality()} ≥ {goal.minimumQuality}%{/if}
-						</Card.Title>
-						<div>
-							<Badge variant="secondary">
-								{rows.length
-									? m.goal_history({ n: rows.filter((r) => r.met).length, total: rows.length })
-									: m.goal_future()}
-							</Badge>
-						</div>
-					</Card.Header>
-					<Card.Content class="flex flex-col gap-2">
-						{#each rows.slice(0, visible[goal.start] ?? 6) as row (row.start)}
-							<details class="rounded-xl bg-muted p-3 text-sm">
-								<summary class="cursor-pointer">
-									<strong class="float-right tabular-nums">
-										{row.count} / {goal.minimumNrOfWorkouts}
-										{#if row.met}<Check class="inline size-4" />{/if}
-									</strong>
-									{date(row.start)}{row.start === row.end ? '' : ` – ${date(row.end)}`}
-									<span class="mt-3 grid grid-cols-7 gap-1">
-										{#each row.entries as entry (entry.day)}
-											<span
-												title={date(entry.day)}
-												class={cn(
-													'grid min-h-8 place-items-center rounded-lg border border-transparent text-xs tabular-nums',
-													entry.day > today && 'opacity-40',
-													entry.attempts.length && 'border-primary',
-													entry.hits && 'bg-primary text-primary-foreground',
-													entry.day === today && 'ring-2 ring-[var(--goal-highlight)]'
-												)}
-											>
-												{Number(entry.day.slice(-2))}{#if entry.hits > 1}
-													×{entry.hits}{/if}
-											</span>
-										{/each}
-									</span>
-								</summary>
-								{#each row.entries as entry (entry.day)}
-									{#each entry.attempts as { workout, matches } (workout)}
-										<div class="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-											<Badge variant={matches ? 'default' : 'outline'}>
-												{matches ? m.goal_hit() : m.goal_miss()}
-											</Badge>
-											{date(entry.day)} · {Math.floor(workout.duration / 60)}:{String(
-												workout.duration % 60
-											).padStart(2, '0')} · {m.goal_steps()}: {workout.exercises} · {m.form_quality()}:
-											{workout.quality ?? '–'}
-										</div>
-									{/each}
-								{/each}
-							</details>
-						{/each}
-						{#if rows.length > (visible[goal.start] ?? 6)}
-							<Button
-								variant="ghost"
-								onclick={() => (visible[goal.start] = (visible[goal.start] ?? 6) + 12)}
-							>
-								{m.goal_more()}
-							</Button>
+						{#if expired && canPlan}<Button variant="link" onclick={() => planLater()}>
+								{m.dash_expired()}
+							</Button>{/if}
+					{/if}
+					<div class="pair">
+						{#if active && row}
+							{#key row.start}<Calendar report={active} {today} {plan} {inspect} />{/key}
+						{:else}
+							<Card.Root class="rounded-[19px]">
+								<Card.Header>
+									<Card.Title><h2>{m.dash_empty()}</h2></Card.Title><Card.Description>
+										{m.goal_hint()}
+									</Card.Description>
+								</Card.Header><Card.Footer>
+									<Button onclick={() => edit()}>{m.goal_new()}</Button>
+								</Card.Footer>
+							</Card.Root>
 						{/if}
-					</Card.Content>
-				</Card.Root>
-			{/each}
-		</section>
-		<Card.Root class="min-w-0 gap-5 rounded-3xl">
-			<Card.Header>
-				<Card.Title>
-					<h2 class="text-2xl font-semibold tracking-tight">{m.goal_new()}</h2>
-				</Card.Title>
-			</Card.Header>
-			<Card.Content class="max-sm:px-4">
-				<form onsubmit={submit}>
-					<Field.Group class="gap-5">
-						<Field.Set class="gap-2">
-							<Field.Legend>{m.goal_per()}</Field.Legend>
-							<ToggleGroup.Root
-								type="single"
-								variant="outline"
-								value={metric}
-								onValueChange={(v) => {
-									if (v === 'minutes' || v === 'exercises') metric = String(v);
+						<Card.Root class="min-w-0 gap-4 rounded-[19px] px-4 py-5 sm:px-6">
+							<Card.Header class="flex items-center justify-between px-0">
+								<Card.Title><h2>{m.dash_next()}</h2></Card.Title><Button
+									variant="ghost"
+									size="icon"
+									aria-label={next ? m.dash_edit() : m.goal_new()}
+									onclick={() => edit(next)}
+								>
+									{#if next}<Pencil />{:else}<Plus />{/if}
+								</Button>
+							</Card.Header>
+							{#if next}
+								<Card.Content class="flex flex-1 items-center gap-4 px-0">
+									<div class="leaf" aria-hidden="true">
+										<b>{date(next.start, { month: 'short' })}</b>{Number(next.start.slice(-2))}
+									</div>
+									<div>
+										<p class="text-sm text-muted-foreground">{range(next.start, next.end)}</p>
+										<h3 class="my-1 text-[1.06rem] font-semibold tracking-tight">
+											{frequency(next)}
+										</h3>
+										<p class="text-sm text-muted-foreground">{requirement(next)} · {form(next)}</p>
+									</div>
+								</Card.Content>
+								<Card.Footer class="flex-wrap justify-between border-t px-0 pt-2">
+									<Button variant="link" class="px-0" onclick={() => show('compare')}>
+										<SlidersHorizontal data-icon="inline-start" />{m.dash_changes()}
+									</Button>{#if upcoming.length > 1}<Button
+											variant="link"
+											onclick={() => show('schedule')}
+										>
+											{m.dash_more({ n: upcoming.length - 1 })}
+										</Button>{/if}
+								</Card.Footer>
+							{:else}<Card.Content class="px-0">{m.dash_next_empty()}</Card.Content>{/if}
+						</Card.Root>
+					</div>
+				{/if}
+			{/key}
+		{/if}
+	</main>
+</div>
+
+<Dialog.Root bind:open>
+	<Dialog.Content
+		bind:ref={content}
+		tabindex={-1}
+		showCloseButton={false}
+		class="max-h-[min(92%,92dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain rounded-2xl p-4 motion-reduce:animate-none sm:max-w-lg sm:p-6"
+		onCloseAutoFocus={(event: Event) => {
+			event.preventDefault();
+			(trigger?.isConnected ? trigger : document.querySelector('h1'))?.focus({
+				preventScroll: true
+			});
+		}}
+	>
+		<Dialog.Close
+			aria-label={m.dash_close()}
+			class="absolute top-2 right-2 grid size-10 cursor-pointer place-items-center rounded-lg hover:bg-muted"
+		>
+			<X size={18} />
+		</Dialog.Close>
+		{#if data}
+			{#if view === 'preview'}
+				<Dialog.Title>{m.preview_two_years()}</Dialog.Title>
+				<Dialog.Description>
+					{m.preview_note({ years: `${now.getFullYear() - 1}–${now.getFullYear()}` })}
+				</Dialog.Description>
+				<Button
+					onclick={() => {
+						close();
+						switchPreview();
+					}}
+				>
+					{m.preview_exit()}
+				</Button>
+			{:else if view === 'settings'}
+				<Dialog.Title>{m.dash_settings()}</Dialog.Title>
+				<label
+					class="flex cursor-pointer items-center justify-between gap-2 font-semibold"
+					for="record"
+				>
+					{m.goal_record()}<Checkbox id="record" checked={enabled} onCheckedChange={toggle} />
+				</label>
+				<Dialog.Description>
+					{m.goal_privacy()}
+					{enabled ? '' : m.dash_warning()}
+				</Dialog.Description>
+				<Button onclick={close}>{m.dash_done()}</Button>
+			{:else if view === 'editor'}
+				{#key editing?.start}<GoalEditor {data} {today} {editing} {close} />{/key}
+			{:else if view === 'compare' && next}<Compare
+					{data}
+					{today}
+					goal={next}
+					current={active?.goal}
+					edit={() => edit(next)}
+					{close}
+				/>
+			{:else if view === 'schedule'}<Dialog.Title>{m.dash_scheduled()}</Dialog.Title>
+				{#each upcoming as g (g.start)}<Button
+						class="h-auto justify-between whitespace-normal"
+						variant="outline"
+						onclick={() => edit(g)}
+					>
+						{range(g.start, g.end)} · {frequency(g)}<Pencil data-icon="inline-end" />
+					</Button>{/each}
+			{:else if view === 'plan' && active && row}
+				{#if canPlan}<Planner
+						goal={active.goal}
+						{row}
+						{plan}
+						selected={selected || undefined}
+						{now}
+						{close}
+					/>{:else}<Dialog.Title>{m.dash_invalid()}</Dialog.Title>{/if}
+			{:else if view === 'start' && active}
+				<Dialog.Title>{m.start_workout()}</Dialog.Title>
+				{#if preset}
+					<Dialog.Description>{requirement(active.goal)} · {form(active.goal)}</Dialog.Description>
+					{#if preset.adjusted}<p>
+							{m.dash_adjust({
+								target: preset.duration ? duration(preset.duration) : exercises(preset.exercises)
+							})}
+						</p>{/if}
+					{#if !enabled}<p>{m.dash_warning()}</p>
+						<Dialog.Footer>
+							<Button variant="outline" onclick={() => preset?.launch()}>
+								{m.dash_keep()}
+							</Button><Button
+								onclick={async () => {
+									await toggle(true);
+									if (enabled && !failed) preset?.launch();
 								}}
-								class="w-full"
 							>
-								<ToggleGroup.Item value="minutes" class="h-12 flex-1 whitespace-normal">
-									{m.goal_minutes()}
-								</ToggleGroup.Item>
-								<ToggleGroup.Item value="exercises" class="h-12 flex-1 whitespace-normal">
-									{m.goal_steps()}
-								</ToggleGroup.Item>
-							</ToggleGroup.Root>
-							{#if metric === 'minutes'}<Input
-									type="number"
-									aria-label={m.goal_minutes()}
-									min={1}
-									required
-									bind:value={minutes}
-								/>
-							{:else}<Input
-									type="number"
-									aria-label={m.goal_steps()}
-									min={1}
-									required
-									bind:value={exercises}
-								/>{/if}
-						</Field.Set>
-						<Field.Field>
-							<Field.Label for="quality">{m.goal_quality()}</Field.Label><Input
-								id="quality"
-								type="number"
-								min={0}
-								max={100}
-								bind:value={quality}
-							/>
-						</Field.Field>
-						<Field.Field>
-							<Field.Label for="frequency">{m.goal_count()}</Field.Label><Input
-								id="frequency"
-								type="number"
-								min={1}
-								required
-								bind:value={frequency}
-							/>
-							<ToggleGroup.Root
-								type="single"
-								variant="outline"
-								value={period}
-								onValueChange={(v) => {
-									if (v) period = v as Goal['period'];
-								}}
-								spacing={1}
-								class="grid w-full grid-cols-2"
-							>
-								{#each periods as p (p)}<ToggleGroup.Item value={p}>
-										{labels[p]()}
-									</ToggleGroup.Item>{/each}
-							</ToggleGroup.Root>
-						</Field.Field>
-						<Field.Group class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-							<Field.Field>
-								<Field.Label for="start">{m.goal_start()}</Field.Label><Input
-									type="date"
-									id="start"
-									min="1900-01-01"
-									max="9999-12-31"
-									required
-									bind:value={start}
-								/>
-							</Field.Field>
-							<Field.Field>
-								<Field.Label for="end">{m.goal_end()}</Field.Label><Input
-									type="date"
-									id="end"
-									min={start}
-									max="9999-12-31"
-									bind:value={end}
-								/>
-							</Field.Field>
-						</Field.Group>
-						<Field.Description>{m.goal_rule()}</Field.Description>
-						<Button type="submit" size="lg" disabled={!data || saving}>{m.goal_save()}</Button>
-					</Field.Group>
-				</form>
-			</Card.Content>
-		</Card.Root>
-	</div>
-</main>
+								{m.dash_enable()}
+							</Button>
+						</Dialog.Footer>
+					{:else}<Button onclick={() => preset?.launch()}>{m.start_workout()}</Button>{/if}
+				{:else}<Dialog.Description>{m.dash_limit()}</Dialog.Description><Button href={resolve('/')}>
+						{m.planner_home()}
+					</Button>{/if}
+			{:else if view === 'review' && reviewSlot}
+				{@const period = reviewSlot.row}
+				<Dialog.Title>{m.dash_period()}</Dialog.Title><Dialog.Description>
+					{range(period.start, period.end)} · {period.count}/{reviewSlot.goal.minimumNrOfWorkouts}
+				</Dialog.Description>
+				<div>
+					<Sessions
+						workouts={period.entries.flatMap((e) => e.attempts.map((a) => a.workout))}
+						goals={[reviewSlot.goal]}
+						{inspect}
+					/>
+				</div>
+				<p>{m.dash_rule()}</p>
+			{:else if view === 'day'}
+				{@const day = index?.days.get(selected)}
+				{@const goal = day?.slot?.goal}
+				<Dialog.Title>{full(selected)}</Dialog.Title>
+				{#if !goal}<p>{m.progress_empty_day()}</p>{/if}
+				{#if day && selected <= today && day.coverage !== 'known'}<p class="text-muted-foreground">
+						{day.coverage === 'disabled' ? m.progress_disabled() : m.progress_unknown()}
+					</p>{/if}
+				{#each day?.workouts ?? [] as w (w.id)}
+					<section class="rounded-xl bg-muted p-4">
+						<h3 class="mb-2 font-semibold">
+							{w.start.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })} · {goal
+								? reason(w, goal)
+								: m.dash_empty()}
+						</h3>
+						<dl>
+							<dt>{m.goal_minutes()}</dt>
+							<dd>
+								{duration(w.duration)}{goal?.minimumDuration
+									? ` / ${duration(goal.minimumDuration)}`
+									: ''}
+							</dd>
+							<dt>{m.goal_steps()}</dt>
+							<dd>
+								{w.exercises}{goal?.minimumNrOfExercises ? ` / ${goal.minimumNrOfExercises}` : ''}
+							</dd>
+							<dt>{m.form_quality()}</dt>
+							<dd>
+								{w.quality === undefined
+									? m.dash_missing()
+									: `${w.quality}%`}{goal?.minimumQuality !== undefined
+									? ` / ${goal.minimumQuality}%`
+									: ''}
+							</dd>
+						</dl>
+					</section>
+				{:else}<p>{m.dash_none()}</p>{/each}
+				{#if goal}<Dialog.Description>{m.dash_rule()}</Dialog.Description>{/if}
+				{#if reviewSlot}<Button variant="outline" onclick={() => show('review')}>
+						{m.progress_back()}
+					</Button>{/if}
+				{#if canPlan && row && selected >= today && selected <= row.end}<Button
+						onclick={() => planLater(selected)}
+					>
+						{m.dash_plan()}
+					</Button>{/if}
+			{:else}<Dialog.Title>{m.dash_empty()}</Dialog.Title>{/if}
+			{#if failed}<p role="alert">{m.goal_storage_error()}</p>{/if}
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>
 
 <style>
-	main {
-		--goal-highlight: #f3713c;
+	.dashboard {
+		--charcoal: #1c2226;
+		--flame: #ff763b;
+		--glow: #ff9158;
+		--ember: #ac3a0c;
+		--tint: #fff2e8;
+		--paper: #f7f8f6;
+		min-height: 100dvh;
+		background: var(--paper);
+		color: var(--foreground);
+		letter-spacing: -0.02em;
+		padding-bottom: 40px;
+	}
+	:global(html:not(.dark)) .dashboard {
+		--foreground: var(--charcoal);
+		--muted-foreground: #65696f;
+		--border: #e1e2e0;
+		--muted: #f4f5f4;
+	}
+	:global(.dark) .dashboard {
+		--paper: var(--background);
+		--ember: #ffbb90;
+		--tint: #432618;
+	}
+	.wrap {
+		width: min(1060px, 100% - 32px);
+		margin: auto;
+	}
+	header {
+		background: var(--card);
+		border-bottom: 1px solid var(--border);
+	}
+	header nav {
+		min-height: 70px;
+	}
+	h1 {
+		font-size: clamp(1.7rem, 4vw, 2.38rem);
+		font-weight: 700;
+		line-height: 1.15;
+		letter-spacing: -0.057em;
+	}
+	.dashboard :global([data-slot='card-title'] h2) {
+		font-size: 1.19rem;
+		letter-spacing: -0.038em;
+		font-weight: 650;
+		line-height: 1.3;
+	}
+	.pair {
+		display: grid;
+		grid-template-columns: minmax(0, 1.68fr) minmax(0, 1fr);
+		gap: 18px;
+		margin: 18px 0;
+	}
+	.leaf {
+		flex: none;
+		width: 62px;
+		border: 1px solid var(--border);
+		border-radius: 13px;
+		overflow: hidden;
+		text-align: center;
+		transform: rotate(-5deg);
+		box-shadow:
+			0 2px var(--card),
+			0 3px var(--border),
+			0 5px var(--card),
+			0 6px var(--border),
+			0 8px 11px #0e101012;
+		font-size: 1.94rem;
+		font-weight: 630;
+		line-height: 46px;
+	}
+	.leaf b {
+		display: block;
+		color: var(--charcoal);
+		background: linear-gradient(140deg, var(--glow), var(--flame));
+		font-size: 0.78rem;
+		line-height: 23px;
+		text-transform: uppercase;
+		letter-spacing: 0.045em;
+	}
+	.dashboard :global(:focus-visible) {
+		outline: 3px solid var(--flame);
+		outline-offset: 2px;
+	}
+	dl {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 8px;
+	}
+	dd {
+		text-align: right;
+		font-weight: 550;
+	}
+	@media (max-width: 810px) {
+		.pair {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		header nav {
+			min-height: 60px;
+		}
+	}
+	@media (max-width: 500px) {
+		.dashboard :global([data-slot='card-title'] h2) {
+			font-size: 1.05rem;
+		}
+	}
+	.views {
+		display: flex;
+		padding: 4px;
+		gap: 2px;
+		background: color-mix(in srgb, var(--border) 60%, var(--paper));
+		border-radius: 12px;
+		margin-left: 12px;
+	}
+	.views a {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		min-height: 36px;
+		border-radius: 9px;
+		padding: 0 12px;
+		font-size: 0.9rem;
+		font-weight: 550;
+		color: var(--muted-foreground);
+	}
+	.views a[aria-current] {
+		background: var(--card);
+		color: var(--foreground);
+		box-shadow: 0 1px 5px #17202014;
+	}
+	.views a:hover {
+		color: var(--foreground);
+	}
+	@media (max-width: 750px) {
+		.views {
+			order: 3;
+			flex: 1 0 100%;
+			margin: 0;
+		}
+		.views a {
+			flex: auto;
+			padding: 0 3px;
+			font-size: clamp(0.75rem, 3.55vw, 0.9rem);
+		}
 	}
 </style>

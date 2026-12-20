@@ -2,6 +2,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
+	import { quickChoices } from '#lib/goal-launch.js';
 	import {
 		ArrowUpRight,
 		Check,
@@ -22,6 +24,7 @@
 	import {
 		eligible,
 		groups,
+		quickLimits,
 		quickWorkout,
 		workoutDefaults,
 		type Group
@@ -42,10 +45,19 @@
 	let timed = $state(false);
 	let count = $state<number>(workoutDefaults.steps);
 	let rounds = $state<number>(workoutDefaults.rounds);
-	let rest = $state(10);
+	let rest = $state(quickChoices.rest);
 	let duration = $state(90);
-	let include = $state<Group[]>([]);
-	let avoid = $state<Group[]>([]);
+	let include = $state<Group[]>(quickChoices.include);
+	let avoid = $state<Group[]>(quickChoices.avoid);
+	onMount(() => () => {
+		Object.assign(quickChoices, {
+			include: [...include],
+			avoid: [...avoid],
+			rest,
+			model,
+			sound: planner.sound
+		});
+	});
 	const pool = $derived(eligible(include, avoid));
 	const total = $derived(duration * rounds);
 	let tooLong = $state(false);
@@ -141,11 +153,20 @@
 						clock
 						label={nl ? 'Tijd per ronde' : 'Time per round'}
 						bind:value={duration}
+						max={quickLimits.seconds}
 					/>
 				{:else}
-					<QuickCounter label={nl ? 'Oefeningen' : 'Exercises'} bind:value={count} max={25} />
+					<QuickCounter
+						label={nl ? 'Oefeningen' : 'Exercises'}
+						bind:value={count}
+						max={quickLimits.count}
+					/>
 				{/if}
-				<QuickCounter label={nl ? 'Rondes' : 'Rounds'} bind:value={rounds} max={10} />
+				<QuickCounter
+					label={nl ? 'Rondes' : 'Rounds'}
+					bind:value={rounds}
+					max={quickLimits.rounds}
+				/>
 				{#if timed}
 					<output
 						class="flex flex-col items-center justify-center rounded-[20px] bg-primary/15 py-3 text-studio-rust"
@@ -161,7 +182,7 @@
 				{/if}
 				<QuickCounter
 					clock="rest"
-					max={60}
+					max={quickLimits.rest}
 					label={nl ? 'Rust tussen oefeningen' : 'Rest between exercises'}
 					bind:value={rest}
 				/>

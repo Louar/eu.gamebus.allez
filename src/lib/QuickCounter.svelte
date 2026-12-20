@@ -13,18 +13,20 @@
 		label,
 		value = $bindable(),
 		clock = false,
+		earliest = 0,
 		max = 420
 	}: {
 		label: string;
 		value: number;
-		clock?: boolean | 'rest';
+		clock?: boolean | 'rest' | 'time';
+		earliest?: number;
 		max?: number;
 	} = $props();
 	const nl = getLocale() === 'nl';
 	const id = $props.id();
-	const min = $derived(clock === 'rest' ? 0 : clock ? 30 : 1);
+	const min = $derived(clock === 'time' ? earliest : clock === 'rest' ? 0 : clock ? 30 : 1);
 	const step = $derived(clock === true ? 5 : 1);
-	const scale = $derived(clock ? 10 / step : 14);
+	const scale = $derived(clock === 'time' ? 2 : clock ? 10 / step : 14);
 	const labelInterval = $derived(clock === 'rest' ? 10 : 60);
 	const display = $derived(clock ? formatTime(value) : String(value).padStart(2, '0'));
 	const ticks = $derived(
@@ -179,7 +181,9 @@
 				aria-valuenow={value}
 				aria-valuemin={min}
 				aria-valuemax={max}
-				aria-valuetext={`${Math.floor(value / 60)} min ${value % 60} s`}
+				aria-valuetext={clock === 'time'
+					? display
+					: `${Math.floor(value / 60)} min ${value % 60} s`}
 				class="ruler"
 				class:dragging={position !== null}
 				onpointerdown={begin}
@@ -199,8 +203,8 @@
 							class:major={tick % labelInterval === 0 || tick === min}
 							class:quarter={tick % (clock === 'rest' ? 5 : 15) === 0}
 						>
-							{#if tick % labelInterval === 0 || tick === min}<small>
-									{formatTime(tick).slice(1)}
+							{#if tick % labelInterval === 0 || (tick === min && clock !== 'time')}<small>
+									{clock === 'time' ? formatTime(tick) : formatTime(tick).replace(/^0/, '')}
 								</small>{/if}
 						</span>
 					{/each}
