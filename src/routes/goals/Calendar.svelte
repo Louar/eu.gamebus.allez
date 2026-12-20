@@ -10,14 +10,20 @@
 		history,
 		today,
 		plan,
+		mondayFirst = false,
 		inspect
-	}: { history: ProgressIndex; today: string; plan?: Plan; inspect: (day: string) => void } =
-		$props();
+	}: {
+		history: ProgressIndex;
+		today: string;
+		plan?: Plan;
+		mondayFirst?: boolean;
+		inspect: (day: string) => void;
+	} = $props();
 	let index = $state(0);
 	const current = $derived(history.days.get(today)?.slot);
 	// Retain the goal's weekday anchor, but give daily goals a Monday-first week.
 	const anchor = $derived(
-		current && current.goal.period !== 'daily'
+		!mondayFirst && current && current.goal.period !== 'daily'
 			? current.row.start
 			: dayOffset(today, -((new Date(today).getUTCDay() + 6) % 7))
 	);

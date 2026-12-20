@@ -1,4 +1,8 @@
 Feature: Today and quick sessions
+  Scenario: Simulation stays separate from personal history
+    Given Today is open in "en" at 390 pixels
+    Then I can simulate a workout without changing my history
+
   Scenario Outline: Start from Today without camera permission
     Given Today is open in "<language>" at <width> pixels
     Then I can decline the camera and complete the introduction privately
@@ -28,6 +32,10 @@ Feature: Today and quick sessions
     When I can revise my effort response before saving
     Then I can cancel or confirm deletion while keeping my preferences
 
-  Scenario: Customize a randomized workout or schedule it instead
+  Scenario: Customize a randomized workout without a goal
     Given Today is open in "en" at 320 pixels
-    Then I can choose a suggested duration and open the planner from Today
+    Then I can customize a workout or set a goal on either tab
+
+  Scenario: Schedule an existing goal workout
+    Given the December goal history is stored on this device
+    Then I can open the planner from Today

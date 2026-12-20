@@ -38,7 +38,7 @@ export function replacementOptions(choices = readChoices()): ExerciseId[] {
 	);
 }
 
-// Shuffle only on Apply. Previews, links and starts reuse this order.
+// Shuffle when preparing a routine. Previews, links and starts reuse this order.
 export function randomizedSequence(choices: Choices, seconds: number): ExerciseId[] {
 	const pool = replacementOptions(choices);
 	const first = seconds === 30 ? choices.list[0] : undefined;
@@ -90,7 +90,7 @@ export function readChoices(): Choices {
 	} catch {
 		/* Storage may be unavailable. */
 	}
-	return { ...defaults, list: [...defaults.list] };
+	return { ...defaults, list: randomizedSequence(defaults, 120) };
 }
 
 export function remember(choices: Choices) {
@@ -139,7 +139,7 @@ export function prepareToday(
 		goal?.minimumDuration ?? 0,
 		minimum * (30 + choices.rest) - choices.rest
 	);
-	const suggested = goal ? usual : (choices.seconds ?? (last ? 90 : 30));
+	const suggested = goal ? usual : (choices.seconds ?? 120);
 	const workout = circuit(choices, suggested, minimum);
 	return { goal, next, returning, suggested, workout };
 }

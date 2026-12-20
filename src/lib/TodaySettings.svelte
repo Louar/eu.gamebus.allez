@@ -4,7 +4,7 @@
 	import Settings from '@lucide/svelte/icons/settings';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
@@ -17,9 +17,15 @@
 
 	let {
 		onchange,
-		onclear
-	}: { onchange?: (key: 'camera' | 'sound', value: boolean) => void; onclear?: () => void } =
-		$props();
+		onclear,
+		simulation,
+		onSimulationChange
+	}: {
+		onchange?: (key: 'camera' | 'sound', value: boolean) => void;
+		onclear?: () => void;
+		simulation?: boolean;
+		onSimulationChange?: (enabled: boolean) => void;
+	} = $props();
 	const nl = getLocale() === 'nl';
 	let model = $state<Model>('mediapipe');
 	let busy = $state(false);
@@ -108,7 +114,7 @@
 						<Field.Label class="min-h-11 flex-1" for={key}>
 							{key === 'camera' ? (nl ? 'Camerahulp' : 'Camera assistance') : m.setup_sound()}
 						</Field.Label>
-						<Checkbox
+						<Switch
 							id={key}
 							checked={key === 'camera' ? $preferences.camera : $preferences.sound}
 							onCheckedChange={(value: boolean) => {
@@ -123,7 +129,7 @@
 					<Field.Label class="min-h-11 flex-1" for="saving">
 						{nl ? 'Workouts lokaal opslaan' : 'Save workouts locally'}
 					</Field.Label>
-					<Checkbox id="saving" disabled={busy} checked={$saving} onCheckedChange={record} />
+					<Switch id="saving" disabled={busy} checked={$saving} onCheckedChange={record} />
 				</Field.Field>
 				<Field.Description>
 					{nl
@@ -133,6 +139,14 @@
 				{#if $storageError}<Field.Error role="alert">
 						{nl ? 'Opslag is niet beschikbaar.' : 'Storage is unavailable.'}
 					</Field.Error>{/if}
+				{#if onSimulationChange}
+					<Field.Field orientation="horizontal">
+						<Field.Label class="min-h-11 flex-1" for="simulation">
+							{m.preview_two_years()}
+						</Field.Label>
+						<Switch id="simulation" checked={simulation} onCheckedChange={onSimulationChange} />
+					</Field.Field>
+				{/if}
 			</Field.Group>
 			<section class="grid gap-1 text-sm">
 				<h2 class="font-semibold">{m.setup_privacy_title()}</h2>
@@ -153,7 +167,7 @@
 				</AlertDialog.Trigger>
 				<AlertDialog.Content
 					class="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto"
-					onOpenAutoFocus={(event) => {
+					onOpenAutoFocus={(event: Event) => {
 						event.preventDefault();
 						cancelButton?.focus();
 					}}

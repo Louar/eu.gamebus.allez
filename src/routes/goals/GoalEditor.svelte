@@ -20,11 +20,15 @@
 		data,
 		today,
 		editing,
+		showSimulation = true,
+		onsaved,
 		close
 	}: {
 		data: Awaited<ReturnType<typeof history>>;
 		today: string;
 		editing?: Goal;
+		showSimulation?: boolean;
+		onsaved?: () => void;
 		close: () => void;
 	} = $props();
 	const initial = untrack(
@@ -74,8 +78,10 @@
 			return;
 		saving = true;
 		try {
-			if (await saveGoal(draft, editing, change.token)) close();
-			else error = m.edit_changed();
+			if (await saveGoal(draft, editing, change.token)) {
+				close();
+				onsaved?.();
+			} else error = m.edit_changed();
 		} catch {
 			error = m.goal_storage_error();
 		} finally {
@@ -153,7 +159,7 @@
 			<Field.Error>{m.edit_dates()}</Field.Error>
 		{:else if change}
 			<p class="text-sm" aria-live="polite">{preview}</p>
-			<Simulation {data} {today} goal={change.goal} />
+			{#if showSimulation}<Simulation {data} {today} goal={change.goal} />{/if}
 		{:else}
 			<Field.Error>{m.edit_changed()}</Field.Error>
 		{/if}

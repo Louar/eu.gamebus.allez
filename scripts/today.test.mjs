@@ -31,9 +31,13 @@ const goal = {
 
 test('intro and quick choices preserve exact total including inter-exercise rest', () => {
 	const fresh = prepareToday({ goals: [], workouts: [] }, today, choices);
-	assert.equal(fresh.suggested, 30);
-	assert.equal(fresh.workout.rest, 0);
-	assert.deepEqual(fresh.workout.steps, [{ exercise: 'squat', duration: 30 }]);
+	assert.equal(fresh.suggested, 120);
+	assert.equal(fresh.workout.repeat.duration, 120);
+	assert.equal(circuit(choices, 30).rest, 0);
+	assert.equal(
+		prepareToday({ goals: [], workouts: [] }, today, { ...choices, seconds: 30 }).suggested,
+		30
+	);
 	for (const seconds of [30, 35, 60, 90, 120, 300, 415, 420, 600, maxSeconds]) {
 		const workout = decodeWorkout(encodeWorkout(circuit(choices, seconds)));
 		assert.equal(workout.repeat.duration, seconds);

@@ -16,13 +16,13 @@
 		data,
 		plan,
 		inspect,
-		back
+		simulation
 	}: {
 		index: ProgressIndex;
 		data: HistoryData;
 		plan?: Plan;
 		inspect: (day: string) => void;
-		back: () => void;
+		simulation: boolean;
 	} = $props();
 	const nl = getLocale() === 'nl';
 	const today = $derived(index.today);
@@ -48,18 +48,17 @@
 	let expanded = $state(false);
 </script>
 
-{#if !$saving}<p class="text-sm text-muted-foreground">
+{#if !$saving && !simulation}<p class="text-center text-sm text-muted-foreground">
 		{nl
 			? 'Opslaan staat uit. Zet het aan in Instellingen.'
 			: 'Saving is off. Turn it on in Settings.'}
 	</p>{/if}
-{#if !data.workouts.length}
-	<p>
+{#if !data.workouts.length && $saving}
+	<p class="text-center text-sm text-muted-foreground">
 		{nl
 			? 'Je eerste opgeslagen training verschijnt hier.'
 			: 'Your first saved workout will appear here.'}
 	</p>
-	<Button onclick={back}>{nl ? 'Naar Vandaag' : 'Go to Today'}</Button>
 {/if}
 {#if data.workouts.length || index.periods.length}
 	<section class="flex flex-col gap-3">

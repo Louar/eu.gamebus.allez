@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { CalendarDays, ChartNoAxesColumn, Play } from '@lucide/svelte';
+	import { CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
+	import { simulateHistory } from '#lib/goal-preview.js';
 	import { Tabs } from 'bits-ui';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -10,6 +11,7 @@
 	import Calendar from './goals/Calendar.svelte';
 	import { date, requirement, form, recap, reason } from './goals/labels';
 	import GoalHero from './goals/GoalHero.svelte';
+	import GoalEditor from './goals/GoalEditor.svelte';
 	import HomeProgress from './HomeProgress.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
@@ -43,9 +45,17 @@
 	const progress = nl ? 'Voortgang' : 'Progress';
 	const todayLabel = nl ? 'Vandaag' : 'Today';
 	let tab = $state('today');
+	let creatingGoal = $state(false);
 	const overview = resolve('goals/#overview');
-	let data = $state.raw<HistoryData>({ workouts: [], goals: [], coverage: [], plan: undefined });
+	let real = $state.raw<HistoryData>({ workouts: [], goals: [], coverage: [], plan: undefined });
+	let simulation = $state(false);
+	let simulatingWorkout = $state(false);
+	let simulated = $state.raw<HistoryData['workouts']>([]);
 	let today = $state(localDay(new Date()));
+	const sample = $derived(simulation ? simulateHistory(today) : undefined);
+	const data = $derived(
+		sample ? { ...sample, workouts: [...simulated, ...sample.workouts] } : real
+	);
 	let choices = $state.raw(readChoices());
 	let duration = $state<number>();
 	let ready = $state(false);
@@ -53,11 +63,23 @@
 	let temporary = $state(false);
 	const prepared = $derived(prepareToday(data, today, choices));
 	const goal = $derived(prepared.goal);
+	const noGoal = $derived(!goal && !prepared.next && !unavailable);
 	const seconds = $derived(duration ?? prepared.suggested);
 	const workout = $derived(
 		seconds === prepared.suggested ? prepared.workout : circuit(choices, seconds)
 	);
 	const first = $derived(workout.steps[0]);
+	const startLabel = $derived.by(() => {
+		const count = goal?.minimumNrOfExercises;
+		if (count && !goal?.minimumDuration && seconds === prepared.suggested) {
+			return m.hero_start_exercises({
+				exercises: count === 1 ? m.hero_one_exercise() : m.hero_exercises({ n: count })
+			});
+		}
+		return seconds % 60
+			? `${m.hero_start()} · ${clock(seconds)}`
+			: m.hero_start_minutes({ n: seconds / 60 });
+	});
 	const easySeconds = $derived(Math.max(30, Math.min(300, Math.floor(seconds / 10) * 5)));
 	const index = $derived(progressIndex(data, today));
 	const row = $derived(index.days.get(today)?.slot?.row);
@@ -81,12 +103,38 @@
 		temporary = !remember(choices);
 		duration = n;
 	}
+	function toggleSimulation(enabled: boolean) {
+		simulation = enabled;
+		simulated = [];
+		selected = '';
+	}
+	function finishSimulation(hit: boolean) {
+		if (!sample || !goal) return;
+		const end = new Date();
+		const length = hit ? Math.max(seconds, goal.minimumDuration ?? 0) : 30;
+		const exercises = hit ? Math.max(workout.steps.length, goal.minimumNrOfExercises ?? 0) : 1;
+		simulated = [
+			{
+				id: -1 - simulated.length,
+				workoutTemplateId: 0,
+				status: 'completed',
+				start: new Date(Math.max(+end - length * 1000, Date.parse(`${today}T00:00`))),
+				end,
+				duration: length,
+				exercises,
+				quality: Math.max(86, goal.minimumQuality ?? 0),
+				activeExerciseTime: Math.max(0, length - (exercises - 1) * (workout.rest ?? 0))
+			},
+			...simulated
+		];
+		simulatingWorkout = false;
+	}
 	function refresh() {
 		now = Date.now();
 		today = localDay(new Date(now));
 		history()
 			.then((result) => {
-				data = result;
+				real = result;
 				unavailable = false;
 			})
 			.catch(() => (unavailable = true))
@@ -115,6 +163,45 @@
 			content="#f8f8f4"
 		/>{/if}
 </svelte:head>
+{#snippet goalCard()}
+	<Card.Root class="gap-3 rounded-2xl bg-studio-paper p-4 text-center shadow-none">
+		<Card.Header class="gap-1 px-0">
+			<Card.Title>{nl ? 'Train met een doel' : 'Train with a goal'}</Card.Title>
+			<Card.Description>
+				{nl
+					? 'Kies hoe vaak je wilt trainen en volg je voortgang.'
+					: 'Choose how often you want to exercise and track your progress.'}
+			</Card.Description>
+		</Card.Header>
+		<Card.Footer class="p-0">
+			<Dialog.Root bind:open={creatingGoal}>
+				<Dialog.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} class="min-h-11 w-full whitespace-normal" variant="outline">
+							<Target data-icon="inline-start" />{nl
+								? 'Persoonlijk doel stellen'
+								: 'Set a personal goal'}
+						</Button>
+					{/snippet}
+				</Dialog.Trigger>
+				<Dialog.Content
+					class="home-goal flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-0"
+				>
+					<GoalEditor
+						{data}
+						{today}
+						showSimulation={false}
+						close={() => (creatingGoal = false)}
+						onsaved={() => {
+							duration = undefined;
+							refresh();
+						}}
+					/>
+				</Dialog.Content>
+			</Dialog.Root>
+		</Card.Footer>
+	</Card.Root>
+{/snippet}
 {#if planner}
 	<PlannerPage />
 {:else}
@@ -124,7 +211,7 @@
 				<rect width="40" height="40" fill="#f3713c" />
 				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
 			</svg>
-			<TodaySettings onclear={refresh} />
+			<TodaySettings onclear={refresh} {simulation} onSimulationChange={toggleSimulation} />
 		</header>
 		<Tabs.Root bind:value={tab}>
 			<Card.Root
@@ -148,50 +235,24 @@
 							</Tabs.Trigger>
 						{/each}
 					</Tabs.List>
-					<Card.Title>
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<h1 class="text-2xl font-semibold tracking-tight">
-								{tab === 'progress'
-									? progress
-									: prepared.returning
-										? nl
-											? 'Welkom terug!'
-											: 'Welcome back!'
-										: nl
-											? 'Training van vandaag'
-											: 'Today’s workout'}
-							</h1>
-							{#if tab === 'progress' && ready && !unavailable}<Button
-									variant="outline"
-									href={overview}
-								>
-									{goal || prepared.next
-										? nl
-											? 'Doel beheren'
-											: 'Manage goal'
-										: nl
-											? 'Doel stellen'
-											: 'Set goal'}
-								</Button>{/if}
-						</div>
-					</Card.Title>
+					<h1 class="sr-only">{tab === 'today' ? todayLabel : progress}</h1>
 					{#if unavailable}
 						<Card.Description role="alert">
 							{nl
 								? 'Lokale geschiedenis niet beschikbaar. Je kunt wel trainen.'
 								: 'Local history unavailable. You can still exercise.'}
 						</Card.Description>
-					{:else if tab === 'today' && ready && !goal && !data.workouts.length}
-						<Card.Description>
-							{nl
-								? 'Begin met een korte training. Je kunt altijd stoppen of een oefening wisselen.'
-								: 'Start with a short workout. You can stop or swap an exercise at any time.'}
-						</Card.Description>
 					{/if}
 				</Card.Header>
 				<Tabs.Content value="progress">
 					{#if ready && !unavailable}<Card.Content class="flex flex-col gap-4 max-sm:px-4">
-							<HomeProgress {index} {data} {plan} {inspect} back={() => (tab = 'today')} />
+							{#if noGoal && tab === 'progress'}{@render goalCard()}{:else if !noGoal && !sample}<Button
+									variant="outline"
+									href={overview}
+								>
+									{nl ? 'Doel beheren' : 'Manage goal'}
+								</Button>{/if}
+							{#key simulation}<HomeProgress {index} {data} {plan} {inspect} {simulation} />{/key}
 						</Card.Content>{/if}
 				</Tabs.Content>
 				<Tabs.Content value="today" class="flex flex-col gap-4">
@@ -205,7 +266,7 @@
 										summary={`${requirement(goal)} ${nl ? 'per training' : 'each'}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
 									/>
 								</a>
-								{#if !$saving}<Button
+								{#if !$saving && !sample}<Button
 										variant="link"
 										class="h-auto min-h-11 whitespace-normal"
 										href={overview}
@@ -219,9 +280,10 @@
 									{nl ? 'Nieuw doel vanaf' : 'New goal from'}
 									{date(prepared.next.start)}
 								</a>{/if}
-							{#if goal || data.workouts.length}
+							{#if goal}
 								<div class="week">
 									{#key today + row?.start}<Calendar
+											mondayFirst
 											history={index}
 											{today}
 											{plan}
@@ -230,87 +292,107 @@
 								</div>
 								<Separator />
 							{/if}
-							<div class="flex flex-col gap-1 text-center">
-								<h2 class="text-lg font-semibold">
-									{workout.steps.length === 1 && 'exercise' in first
-										? name(first.exercise)
-										: choices.easy
-											? nl
-												? 'Rustige training'
-												: 'Gentle movement'
-											: choices.standing
+							<section class="flex flex-col gap-3" class:intro={noGoal}>
+								<div class="flex flex-col gap-1 text-center">
+									<h2 class="text-lg font-semibold">
+										{sample
+											? m.preview_train()
+											: prepared.returning
 												? nl
-													? 'Staande training'
-													: 'Standing workout'
+													? 'Welkom terug!'
+													: 'Welcome back!'
+												: workout.steps.length === 1 && 'exercise' in first
+													? name(first.exercise)
+													: choices.easy
+														? nl
+															? 'Rustige training'
+															: 'Gentle movement'
+														: choices.standing
+															? nl
+																? 'Staande training'
+																: 'Standing workout'
+															: nl
+																? 'Eenmalige training'
+																: 'One-off workout'}
+									</h2>
+									<p class="text-sm text-muted-foreground">
+										{goal?.minimumNrOfExercises
+											? nl
+												? 'Geschatte tijd incl. rust'
+												: 'Estimated time incl. rest'
+											: nl
+												? 'Totale tijd incl. rust'
+												: 'Total time incl. rest'} · {clock(seconds)}
+									</p>
+									<p class="text-sm text-muted-foreground">
+										{sample
+											? m.preview_choose()
+											: $preferences.camera
+												? nl
+													? 'Camera bij start · Video blijft op je apparaat'
+													: 'Camera at start · Video stays on device'
 												: nl
-													? 'Circuittraining'
-													: 'Circuit workout'}
-								</h2>
-								<p class="text-sm text-muted-foreground">
-									{goal?.minimumNrOfExercises
-										? nl
-											? 'Geschatte tijd incl. rust'
-											: 'Estimated time incl. rest'
-										: nl
-											? 'Totale tijd incl. rust'
-											: 'Total time incl. rest'} · {clock(seconds)}
-								</p>
-								<p class="text-sm text-muted-foreground">
-									{$preferences.camera
-										? nl
-											? 'Camera bij start · Video blijft op je apparaat'
-											: 'Camera at start · Video stays on device'
-										: nl
-											? 'Alleen timer · Geen camera'
-											: 'Timer only · No camera'}
-								</p>
-							</div>
-							<div data-testid="planner-start" class="flex flex-col gap-2">
-								<Button
-									size="lg"
-									class="h-14 w-full"
-									style="--primary:#fc9252;--primary-foreground:var(--studio-ink)"
-									disabled={$updateLocked}
-									onclick={() => startWorkout(workout)}
-								>
-									<Play data-icon="inline-start" />{nl ? 'Start training' : 'Start workout'} · {clock(
-										seconds
-									)}
-								</Button>
-								<Plan {workout} />
-								{#if prepared.returning && replacementOptions({ ...choices, easy: true }).length}
+													? 'Alleen timer · Geen camera'
+													: 'Timer only · No camera'}
+									</p>
+								</div>
+								<div data-testid="planner-start" class="flex flex-col gap-2">
 									<Button
-										variant="outline"
-										class="h-auto min-h-11 w-full whitespace-normal"
+										class="h-auto min-h-12 w-full gap-2.5 whitespace-normal"
 										disabled={$updateLocked}
-										onclick={() => startWorkout(circuit({ ...choices, easy: true }, easySeconds))}
+										onclick={() => {
+											if (sample) simulatingWorkout = true;
+											else startWorkout(workout);
+										}}
 									>
-										{nl ? 'Rustig opbouwen' : 'Ease back in'} · {clock(easySeconds)}
+										<Play fill="currentColor" data-icon="inline-start" />{startLabel}
 									</Button>
-								{/if}
-							</div>
-							{#if temporary}<p role="status">
-									{nl
-										? 'Voorkeuren gelden alleen in dit tabblad.'
-										: 'Preferences apply only in this tab.'}
-								</p>{/if}
+									{#if !noGoal && !sample}<Plan {workout} />{/if}
+									{#if !sample && prepared.returning && replacementOptions( { ...choices, easy: true } ).length}
+										<Button
+											variant="outline"
+											class="h-auto min-h-11 w-full whitespace-normal"
+											disabled={$updateLocked}
+											onclick={() => startWorkout(circuit({ ...choices, easy: true }, easySeconds))}
+										>
+											{nl ? 'Rustig opbouwen' : 'Ease back in'} · {clock(easySeconds)}
+										</Button>
+									{/if}
+								</div>
+								{#if temporary}<p role="status">
+										{nl
+											? 'Voorkeuren gelden alleen in dit tabblad.'
+											: 'Preferences apply only in this tab.'}
+									</p>{/if}
+								{#if !sample}<Customize {choices} {seconds} {apply} />{/if}
+							</section>
+							{#if noGoal && tab === 'today'}
+								<div class="flex items-center gap-3 text-sm text-muted-foreground">
+									<Separator class="flex-1" />{nl ? 'of' : 'or'}<Separator class="flex-1" />
+								</div>
+								{@render goalCard()}
+							{/if}
 						</Card.Content>
-						<Card.Footer class="flex-col gap-2 max-sm:px-4">
-							<div class="grid w-full gap-2">
-								<Customize {choices} {seconds} {apply} />
-							</div>
-							{#if !goal && !prepared.next && !unavailable}<Button
-									variant="ghost"
-									class="h-11"
-									href={overview}
-								>
-									{nl ? 'Persoonlijk doel stellen' : 'Set a personal goal'}
-								</Button>{/if}
-						</Card.Footer>
 					{/if}
 				</Tabs.Content>
 			</Card.Root>
 		</Tabs.Root>
+		{#if sample}
+			<Dialog.Root bind:open={simulatingWorkout}>
+				<Dialog.Content>
+					<Dialog.Header>
+						<Dialog.Title>{m.preview_train()}</Dialog.Title><Dialog.Description>
+							{m.preview_choose()}
+						</Dialog.Description>
+					</Dialog.Header>
+					<Dialog.Footer>
+						<Button variant="outline" onclick={() => finishSimulation(false)}>
+							{m.goal_miss()}
+						</Button><Button onclick={() => finishSimulation(true)}>{m.preview_hit()}</Button>
+					</Dialog.Footer>
+				</Dialog.Content>
+			</Dialog.Root>
+		{/if}
 		<Dialog.Root
 			open={!!selected}
 			onOpenChange={(open) => {
@@ -350,11 +432,57 @@
 {/if}
 
 <style>
+	:global(.home-goal > *) {
+		flex-shrink: 0;
+	}
+	:global(.home-goal [data-slot='dialog-header']),
+	:global(.home-goal [data-slot='dialog-footer']) {
+		position: sticky;
+		z-index: 1;
+		margin-inline: -1.25rem;
+		padding: 1rem 1.25rem;
+		background: color-mix(in srgb, var(--background) 86%, transparent);
+		backdrop-filter: blur(10px);
+	}
+	:global(.home-goal [data-slot='dialog-header']) {
+		top: 0;
+		padding-right: 3.25rem;
+		border-bottom: 1px solid var(--border);
+		text-align: left;
+	}
+	:global(.home-goal [data-slot='dialog-footer']) {
+		bottom: 0;
+		border-top: 1px solid var(--border);
+	}
+	.intro {
+		border: 1px solid var(--border);
+		border-radius: var(--radius-2xl, 1rem);
+		padding: 1rem;
+		background: var(--studio-paper);
+	}
+	[data-testid='planner-start'] > :global(button:first-child) {
+		background: linear-gradient(#ff935a, #ff793b);
+		border-color: #ff8e52;
+		color: #20180f;
+		font-size: 0.96rem;
+		font-weight: 640;
+		box-shadow:
+			inset 0 1px 1px #ffffff42,
+			0 3px 8px #0002;
+	}
+	[data-testid='planner-start'] > :global(button:first-child:hover) {
+		background: #ff985e;
+		box-shadow: 0 4px 14px #ff8d492e;
+	}
 	.week {
-		--flame: var(--color-studio-orange);
-		--glow: var(--color-studio-orange);
-		--charcoal: var(--color-studio-ink);
-		--ember: var(--color-studio-rust);
-		--tint: var(--studio-paper);
+		--flame: #ff763b;
+		--glow: #ff9158;
+		--charcoal: #1c2226;
+		--ember: #ac3a0c;
+		--tint: #fff2e8;
+	}
+	:global(.dark) .week {
+		--ember: #ffbb90;
+		--tint: #432618;
 	}
 </style>
