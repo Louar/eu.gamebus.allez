@@ -52,7 +52,7 @@
 <Dialog.Root bind:open={() => open, changeOpen}>
 	<Dialog.Trigger>
 		{#snippet child({ props })}
-			<Button {...props} variant="outline" class="h-auto min-h-11 px-1 whitespace-normal">
+			<Button {...props} variant="ghost" class="h-auto min-h-11 px-1 whitespace-normal">
 				<SlidersHorizontal data-icon="inline-start" />{nl ? 'Aanpassen' : 'Customize'}
 			</Button>
 		{/snippet}
