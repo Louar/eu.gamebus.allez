@@ -10,7 +10,8 @@
 	import QuickCounter from '#lib/QuickCounter.svelte';
 	import GoalDate from './GoalDate.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { Timer, Dumbbell } from '@lucide/svelte';
+	import { Timer, Check, ListOrdered } from '@lucide/svelte';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import Simulation from './Simulation.svelte';
@@ -88,12 +89,12 @@
 	}
 </script>
 
-<Dialog.Header class="border-b py-4 pr-12 pl-5 text-left">
+<Dialog.Header>
 	<Dialog.Title>{editing ? m.edit_title() : m.goal_new()}</Dialog.Title>
 	<Dialog.Description>{m.goal_hint()}</Dialog.Description>
 </Dialog.Header>
-<form onsubmit={submit} class="flex min-h-0 min-w-0 flex-col">
-	<Field.Group class="min-h-0 gap-5 overflow-y-auto overscroll-contain p-4 sm:p-5">
+<form onsubmit={submit} class="flex min-w-0 flex-col gap-5">
+	<Field.Group class="gap-5">
 		<Field.Group class="grid min-w-0 items-center gap-3 sm:grid-cols-2">
 			<QuickCounter label={m.goal_count()} bind:value={frequency} max={Number.MAX_SAFE_INTEGER} />
 			<Field.Field>
@@ -110,19 +111,27 @@
 			<Field.Legend>{m.goal_per()}</Field.Legend>
 			<ToggleGroup.Root
 				type="single"
-				variant="outline"
-				class="grid w-full grid-cols-2"
+				spacing={1}
+				class="w-full rounded-xl bg-muted p-1"
 				aria-label={m.edit_measure()}
 				value={byTime ? 'minutes' : 'steps'}
 				onValueChange={(v: string) => {
 					if (v) byTime = v === 'minutes';
 				}}
 			>
-				<ToggleGroup.Item class="h-auto min-h-10 w-full whitespace-normal" value="minutes">
-					<Timer />{m.edit_duration()}
+				<ToggleGroup.Item
+					class="h-11 flex-1 rounded-lg data-[state=on]:bg-foreground data-[state=on]:text-background data-[state=on]:shadow-sm"
+					value="steps"
+				>
+					{#if !byTime}<Check />{:else}<ListOrdered />{/if}{getLocale() === 'nl'
+						? 'Oefeningen'
+						: 'Exercises'}
 				</ToggleGroup.Item>
-				<ToggleGroup.Item class="h-auto min-h-10 w-full whitespace-normal" value="steps">
-					<Dumbbell />{m.goal_steps()}
+				<ToggleGroup.Item
+					class="h-11 flex-1 rounded-lg data-[state=on]:bg-foreground data-[state=on]:text-background data-[state=on]:shadow-sm"
+					value="minutes"
+				>
+					{#if byTime}<Check />{:else}<Timer />{/if}{m.edit_duration()}
 				</ToggleGroup.Item>
 			</ToggleGroup.Root>
 			{#if byTime}
@@ -163,7 +172,7 @@
 		{/if}
 		{#if error}<Field.Error>{error}</Field.Error>{/if}
 	</Field.Group>
-	<Dialog.Footer class="shrink-0 flex-row justify-end border-t p-4">
+	<Dialog.Footer class="flex-row justify-end">
 		<Button variant="outline" type="button" disabled={saving} onclick={close}>
 			{m.edit_cancel()}
 		</Button>

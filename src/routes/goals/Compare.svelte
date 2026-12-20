@@ -12,15 +12,13 @@
 		today,
 		goal,
 		current,
-		edit,
-		close
+		edit
 	}: {
 		data: Awaited<ReturnType<typeof history>>;
 		today: string;
 		goal: Goal;
 		current?: Goal;
 		edit: () => void;
-		close: () => void;
 	} = $props();
 </script>
 
@@ -47,5 +45,4 @@
 <Simulation {data} {today} {goal} />
 <Dialog.Footer>
 	<Button variant="outline" onclick={edit}>{m.edit_action()}</Button>
-	<Button onclick={close}>{m.edit_done()}</Button>
 </Dialog.Footer>

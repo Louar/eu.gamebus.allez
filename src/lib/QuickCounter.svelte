@@ -28,8 +28,9 @@
 		clock === 'time' ? earliest : clock === 'rest' ? 0 : clock === true ? 30 : 1
 	);
 	const step = $derived(clock === true ? 5 : 1);
-	const scale = $derived(clock === 'minutes' ? 16 : clock === 'time' ? 2 : clock ? 10 / step : 14);
-	const labelInterval = $derived(clock === 'minutes' ? 5 : clock === 'rest' ? 10 : 60);
+	const minuteRuler = $derived(clock === 'minutes' || clock === 'time');
+	const scale = $derived(minuteRuler ? 16 : clock ? 10 / step : 14);
+	const labelInterval = $derived(minuteRuler ? 5 : clock === 'rest' ? 10 : 60);
 	const display = $derived(
 		clock === 'minutes'
 			? formatTime(value * 60)
@@ -40,8 +41,8 @@
 	const ticks = $derived.by(() => {
 		if (!clock) return [];
 		// Render only nearby minute marks for open-ended goal durations.
-		const first = clock === 'minutes' ? Math.max(min, value - 24) : min;
-		const last = clock === 'minutes' ? Math.min(max, value + 24) : max;
+		const first = minuteRuler ? Math.max(min, value - 24) : min;
+		const last = minuteRuler ? Math.min(max, value + 24) : max;
 		return Array.from({ length: (last - first) / step + 1 }, (_, i) => first + i * step);
 	});
 	let direction = $state(1);

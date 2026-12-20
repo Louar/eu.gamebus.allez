@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Activity, Dumbbell, Layers, TrendingUp } from '@lucide/svelte';
+	import { Activity, Dumbbell, Layers, TrendingUp, X } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -110,23 +110,22 @@
 		</Dialog.Trigger>
 		<Dialog.Content
 			showCloseButton={false}
-			class="max-h-[min(90%,90dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-2xl"
+			class="goal-dialog max-h-[min(90%,90dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-2xl px-5 py-0"
 		>
 			<Dialog.Header class="border-b pb-4">
 				<Dialog.Title>{heading}</Dialog.Title>
+				<Dialog.Close
+					aria-label={m.dash_close()}
+					class="absolute top-2 right-2 grid size-10 cursor-pointer place-items-center rounded-lg hover:bg-muted"
+				>
+					<X size={18} />
+				</Dialog.Close>
 				<Dialog.Description>
 					{description}
 					{scope.incomplete ? m.measure_partial() : ''}
 				</Dialog.Description>
 			</Dialog.Header>
-			<div class="flex flex-col gap-2 overflow-y-auto p-1">{@render details()}</div>
-			<Dialog.Footer class="border-t pt-4">
-				<Dialog.Close>
-					{#snippet child({ props })}<Button {...props} variant="outline">
-							{m.dash_close()}
-						</Button>{/snippet}
-				</Dialog.Close>
-			</Dialog.Footer>
+			<div class="flex flex-col gap-2 p-1">{@render details()}</div>
 		</Dialog.Content>
 	</Dialog.Root>
 {/snippet}

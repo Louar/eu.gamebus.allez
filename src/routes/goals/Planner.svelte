@@ -52,7 +52,7 @@
 	}
 </script>
 
-<Dialog.Title>{m.dash_plan()}</Dialog.Title>
+<Dialog.Header><Dialog.Title>{m.dash_plan()}</Dialog.Title></Dialog.Header>
 <Field.Group class="gap-4">
 	<Field.Field>
 		<Field.Label for="plan-day">{m.dash_day()}</Field.Label>
