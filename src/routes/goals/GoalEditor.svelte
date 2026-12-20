@@ -6,7 +6,6 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import QuickCounter from '#lib/QuickCounter.svelte';
 	import GoalDate from './GoalDate.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
@@ -39,21 +38,17 @@
 	let byTime = $state(!initial?.minimumNrOfExercises);
 	let minutes = $state((initial?.minimumDuration ?? 600) / 60);
 	let exercises = $state(initial?.minimumNrOfExercises ?? 5);
-	let quality = $state(initial?.minimumQuality);
 	let saving = $state(false);
 	let error = $state('');
 	const invalidStart = $derived(!validDate(start));
 	const invalidEnd = $derived(!!end && (!validDate(end) || end < start));
-	const invalidQuality = $derived(
-		quality != null && (!Number.isInteger(quality) || quality < 0 || quality > 100)
-	);
 	const draft = $derived<Goal>({
 		start,
 		end: end || undefined,
 		period,
 		createdAt,
 		minimumNrOfWorkouts: frequency,
-		minimumQuality: quality ?? undefined,
+		minimumQuality: editing?.minimumQuality,
 		...(byTime ? { minimumDuration: minutes * 60 } : { minimumNrOfExercises: exercises })
 	});
 	const change = $derived(goalChange(data.goals, draft, editing));
@@ -95,42 +90,47 @@
 </Dialog.Header>
 <form onsubmit={submit} class="flex min-w-0 flex-col gap-5">
 	<Field.Group class="gap-5">
-		<Field.Group class="grid min-w-0 items-center gap-3 sm:grid-cols-2">
-			<QuickCounter label={m.goal_count()} bind:value={frequency} max={Number.MAX_SAFE_INTEGER} />
-			<Field.Field>
-				<Field.Title>{m.edit_repeat()}</Field.Title>
-				<LocalizedSelect
-					label={m.edit_repeat()}
-					value={period}
-					options={periods.map((value) => ({ value, label: labels[value]() }))}
-					onchange={(v: Goal['period']) => (period = v)}
-				/>
-			</Field.Field>
+		<Field.Group
+			class="flex-row flex-wrap items-center justify-center gap-3 rounded-[20px] bg-studio-paper p-4"
+		>
+			<QuickCounter
+				inline
+				label={m.goal_count()}
+				bind:value={frequency}
+				max={Number.MAX_SAFE_INTEGER}
+			/>
+			<div class="flex items-center gap-2 whitespace-nowrap">
+				<span class="text-base font-medium">
+					{frequency === 1 ? m.edit_one_per() : m.edit_many_per()}
+				</span>
+				<div class="w-28">
+					<LocalizedSelect
+						label={m.edit_repeat()}
+						value={period}
+						options={periods.map((value) => ({ value, label: labels[value]() }))}
+						onchange={(v: Goal['period']) => (period = v)}
+					/>
+				</div>
+			</div>
 		</Field.Group>
 		<Field.Set class="gap-3">
 			<Field.Legend>{m.goal_per()}</Field.Legend>
 			<ToggleGroup.Root
 				type="single"
 				spacing={1}
-				class="w-full rounded-xl bg-muted p-1"
+				class="workout-modes w-full rounded-xl bg-muted p-1"
 				aria-label={m.edit_measure()}
 				value={byTime ? 'minutes' : 'steps'}
 				onValueChange={(v: string) => {
 					if (v) byTime = v === 'minutes';
 				}}
 			>
-				<ToggleGroup.Item
-					class="h-11 flex-1 rounded-lg data-[state=on]:bg-foreground data-[state=on]:text-background data-[state=on]:shadow-sm"
-					value="steps"
-				>
+				<ToggleGroup.Item class="h-11 flex-1 rounded-lg" value="steps">
 					{#if !byTime}<Check />{:else}<ListOrdered />{/if}{getLocale() === 'nl'
 						? 'Oefeningen'
 						: 'Exercises'}
 				</ToggleGroup.Item>
-				<ToggleGroup.Item
-					class="h-11 flex-1 rounded-lg data-[state=on]:bg-foreground data-[state=on]:text-background data-[state=on]:shadow-sm"
-					value="minutes"
-				>
+				<ToggleGroup.Item class="h-11 flex-1 rounded-lg" value="minutes">
 					{#if byTime}<Check />{:else}<Timer />{/if}{m.edit_duration()}
 				</ToggleGroup.Item>
 			</ToggleGroup.Root>
@@ -145,19 +145,6 @@
 				<QuickCounter label={m.goal_steps()} bind:value={exercises} max={Number.MAX_SAFE_INTEGER} />
 			{/if}
 		</Field.Set>
-		<Field.Field data-invalid={invalidQuality || undefined}>
-			<Field.Label for="edit-quality">{m.edit_form()}</Field.Label>
-			<Input
-				id="edit-quality"
-				type="number"
-				min={0}
-				max={100}
-				placeholder={m.edit_none()}
-				aria-invalid={invalidQuality}
-				bind:value={quality}
-			/>
-			{#if invalidQuality}<Field.Error>{m.edit_quality_error()}</Field.Error>{/if}
-		</Field.Field>
 		<Field.Group class="grid gap-3 sm:grid-cols-2">
 			<GoalDate label={m.goal_start()} bind:value={start} invalid={invalidStart} />
 			<GoalDate label={m.goal_end()} bind:value={end} invalid={invalidEnd} min={start} />
@@ -167,7 +154,7 @@
 		{:else if change}
 			<p class="text-sm" aria-live="polite">{preview}</p>
 			<Simulation {data} {today} goal={change.goal} />
-		{:else if !invalidQuality}
+		{:else}
 			<Field.Error>{m.edit_changed()}</Field.Error>
 		{/if}
 		{#if error}<Field.Error>{error}</Field.Error>{/if}

@@ -97,4 +97,27 @@
 	html {
 		@apply font-sans;
 	}
+	html:has([data-slot='dialog-content'][data-state='open']) {
+		overflow: hidden;
+		overscroll-behavior: none;
+	}
+	[data-slot='dialog-content'] {
+		overscroll-behavior: contain;
+	}
+}
+
+.workout-modes [data-state='on'] {
+	background: var(--foreground);
+	color: var(--background);
+	box-shadow: var(--shadow-sm);
+}
+@media (hover: hover) {
+	.workout-modes [data-state='off']:hover {
+		background: var(--card);
+		color: var(--foreground);
+		box-shadow: var(--shadow-sm);
+	}
+	.workout-modes [data-state='on']:hover {
+		background: color-mix(in srgb, var(--foreground) 86%, var(--background));
+	}
 }

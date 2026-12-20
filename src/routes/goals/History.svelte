@@ -146,11 +146,11 @@
 		gap: 16px;
 		text-align: left;
 		min-height: 80px;
-		padding: 12px 0;
-		border-top: 1px solid var(--border);
+		padding: 12px 16px;
+		border-radius: 12px;
 		cursor: pointer;
 	}
-	.record:hover {
+	.record:is(:hover, :focus-visible) {
 		background: var(--muted);
 	}
 	.record[aria-expanded='true'] :global(svg) {
@@ -192,6 +192,7 @@
 			display: none;
 		}
 		.record {
+			padding-inline: 10px;
 			grid-template-columns: 1fr 30% 16px;
 			gap: 6px;
 			font-size: 0.9rem;

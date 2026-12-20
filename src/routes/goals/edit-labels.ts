@@ -3,10 +3,10 @@ import type { Goal } from '#lib/goals.js';
 import { date as format, frequency } from './labels.js';
 
 export const labels = {
-	daily: m.goal_daily,
-	weekly: m.goal_weekly,
-	biweekly: m.goal_biweekly,
-	monthly: m.goal_monthly
+	daily: m.edit_day,
+	weekly: m.edit_week,
+	biweekly: m.edit_fortnight,
+	monthly: m.edit_month
 };
 export function date(day: string) {
 	return format(day, { day: 'numeric', month: 'short', year: 'numeric' });

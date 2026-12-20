@@ -11,12 +11,14 @@
 
 	let {
 		label,
+		inline = false,
 		value = $bindable(),
 		clock = false,
 		earliest = 0,
 		max = 420
 	}: {
 		label: string;
+		inline?: boolean;
 		value: number;
 		clock?: boolean | 'rest' | 'time' | 'minutes';
 		earliest?: number;
@@ -36,7 +38,7 @@
 			? formatTime(value * 60)
 			: clock
 				? formatTime(value)
-				: String(value).padStart(2, '0')
+				: String(value).padStart(inline ? 1 : 2, '0')
 	);
 	const ticks = $derived.by(() => {
 		if (!clock) return [];
@@ -178,13 +180,14 @@
 <Field.Field
 	class={cn(
 		'min-w-0 items-center justify-center gap-2 rounded-[20px] bg-studio-paper px-2 py-5',
-		clock && 'col-span-2 gap-0 px-4 py-4'
+		clock && 'col-span-2 gap-0 px-4 py-4',
+		inline && 'w-auto flex-none gap-0 bg-transparent p-0'
 	)}
 >
-	<Field.Title {id} class="justify-center">
+	<Field.Title {id} class={inline ? 'sr-only' : 'justify-center'}>
 		<span class="text-muted-foreground">{label}</span>
 	</Field.Title>
-	<div class="control" class:clock>
+	<div class="control" class:clock class:inline>
 		{#if clock}
 			{@render digits()}
 			<div
@@ -280,6 +283,13 @@
 		touch-action: none;
 		flex: 1;
 		max-width: 5rem;
+	}
+	.inline .number {
+		flex: none;
+		min-width: 3rem;
+	}
+	.inline .digits {
+		font-size: 1.5rem;
 	}
 	.digits {
 		display: flex;

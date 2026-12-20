@@ -129,7 +129,7 @@
 			<ToggleGroup.Root
 				type="single"
 				spacing={1}
-				class="modes w-full rounded-xl bg-muted p-1"
+				class="workout-modes w-full rounded-xl bg-muted p-1"
 				aria-label={nl ? 'Trainingsvorm' : 'Workout mode'}
 				bind:value={
 					() => (timed ? 'time' : 'count'),
@@ -285,10 +285,5 @@
 		--primary: #fc9252;
 		--primary-foreground: #211d18;
 		--ring: #b94f16;
-	}
-	.quick :global(.modes [data-state='on']) {
-		background: var(--foreground);
-		color: var(--background);
-		box-shadow: var(--shadow-sm);
 	}
 </style>
