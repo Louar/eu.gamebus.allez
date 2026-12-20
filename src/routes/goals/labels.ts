@@ -2,6 +2,23 @@ import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { shortfalls, type Goal, type Entry, type Period } from '#lib/goals.js';
 
+import type { Slot } from '#lib/progress.js';
+
+export function axisLabel({ goal, row }: Slot) {
+	if (goal.period === 'daily' || goal.period === 'monthly') {
+		return new Date(row.end).toLocaleDateString(getLocale() === 'en' ? 'en-GB' : 'nl-NL', {
+			day: goal.period === 'daily' ? 'numeric' : undefined,
+			month: 'short',
+			timeZone: 'UTC'
+		});
+	}
+	// The Thursday determines the ISO week-year, even across New Year.
+	const end = new Date(row.end);
+	const thursday = end.getTime() + (4 - (end.getUTCDay() || 7)) * 86400000;
+	const january = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 1);
+	return `W${1 + Math.floor((thursday - january) / 604800000)}`;
+}
+
 export type Report = { goal: Goal; rows: Period[] };
 export const date = (
 	day: string,

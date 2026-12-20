@@ -5,6 +5,7 @@
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import type { Goal, Period } from '#lib/goals.js';
 	import type { Slot } from '#lib/progress.js';
+	import { axisLabel } from './labels';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -33,24 +34,7 @@
 	} = $props();
 
 	const locale = getLocale() === 'en' ? 'en-GB' : 'nl-NL';
-	const short = new Intl.DateTimeFormat(locale, {
-		day: 'numeric',
-		month: 'short',
-		timeZone: 'UTC'
-	});
 	const medium = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
-	const month = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
-
-	function axisLabel({ goal, row }: Slot) {
-		const end = new Date(row.end);
-		if (goal.period === 'daily') return short.format(end);
-		if (goal.period === 'monthly') return month.format(end);
-
-		// The Thursday determines the ISO week-year, even across New Year.
-		const thursday = end.getTime() + (4 - (end.getUTCDay() || 7)) * 86400000;
-		const january = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 1);
-		return `W${1 + Math.floor((thursday - january) / 604800000)}`;
-	}
 	const full = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' });
 	const cadence = {
 		daily: m.goal_daily,
@@ -229,7 +213,9 @@
 							onclick={() => pin(slot)}
 							onkeydown={(event) => navigate(event, position)}
 						>
-							<span class="fraction tabular-nums">{row.count}<span class="opacity-70">/{target}</span></span>
+							<span class="fraction tabular-nums">
+								{row.count}<span class="opacity-70">/{target}</span>
+							</span>
 							<span class="well">
 								<span class="stack">
 									<span class="track"></span>

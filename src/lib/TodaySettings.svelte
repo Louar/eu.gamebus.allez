@@ -50,6 +50,7 @@
 		}
 	}
 	onMount(() => {
+		if (!onchange) return;
 		if (page.url.searchParams.get('model') === 'movenet') model = 'movenet';
 		else void preferredModel().then((choice) => (model = choice));
 	});
@@ -162,15 +163,17 @@
 					</Field.Field>
 				{/if}
 			</Field.Group>
-			<section class="grid gap-1 text-sm">
-				<h2 class="font-semibold">{m.setup_privacy_title()}</h2>
-				<p class="text-muted-foreground">
-					{nl
-						? 'Camerahulp start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
-						: 'Camera assistance requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
-				</p>
-			</section>
-			<Offline {model} />
+			{#if onchange}
+				<section class="grid gap-1 text-sm">
+					<h2 class="font-semibold">{m.setup_privacy_title()}</h2>
+					<p class="text-muted-foreground">
+						{nl
+							? 'Camerahulp start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
+							: 'Camera assistance requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
+					</p>
+				</section>
+				<Offline {model} />
+			{/if}
 			<AlertDialog.Root bind:open={confirming}>
 				<AlertDialog.Trigger disabled={busy}>
 					{#snippet child({ props })}

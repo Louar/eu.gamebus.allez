@@ -103,6 +103,11 @@
 		temporary = !remember(choices);
 		duration = n;
 	}
+	function startPrepared() {
+		selected = '';
+		if (sample) simulatingWorkout = true;
+		else startWorkout(workout);
+	}
 	function toggleSimulation(enabled: boolean) {
 		simulation = enabled;
 		simulated = [];
@@ -167,11 +172,7 @@
 	<Button
 		class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
 		disabled={$updateLocked}
-		onclick={() => {
-			selected = '';
-			if (sample) simulatingWorkout = true;
-			else startWorkout(workout);
-		}}
+		onclick={startPrepared}
 	>
 		<Play fill="currentColor" data-icon="inline-start" />{startLabel}
 	</Button>
@@ -265,20 +266,33 @@
 								>
 									{nl ? 'Doel beheren' : 'Manage goal'}
 								</Button>{/if}
-							{#key simulation}<HomeProgress {index} {data} {plan} {inspect} {simulation} />{/key}
+							{#key simulation}<HomeProgress {index} {data} {inspect} {simulation} />{/key}
 						</Card.Content>{/if}
 				</Tabs.Content>
 				<Tabs.Content value="today" class="flex flex-col gap-4">
 					{#if ready}
 						<Card.Content class="flex flex-col gap-4 max-sm:px-4">
-							{#if row && goal}
-								<a href={overview} class="rounded-2xl focus-visible:outline-offset-4">
-									<GoalHero
-										{goal}
-										{row}
-										summary={`${requirement(goal)} ${nl ? 'per training' : 'each'}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
-									/>
-								</a>
+							{#if goal}
+								{#if row}
+									<div class="relative">
+										<GoalHero
+											{goal}
+											{row}
+											summary={`${requirement(goal)} ${nl ? 'per training' : 'each'}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
+										/>
+										<button
+											type="button"
+											class="absolute inset-0 cursor-pointer rounded-2xl focus-visible:outline-offset-4 disabled:cursor-not-allowed"
+											aria-label={`${startLabel} · ${requirement(goal)}`}
+											disabled={$updateLocked}
+											onclick={startPrepared}
+										></button>
+									</div>
+								{/if}
+								<div data-testid="planner-start" class="grid grid-cols-2 gap-2">
+									{@render startButton()}
+									<Plan {workout} />
+								</div>
 								{#if !$saving && !sample}<Button
 										variant="link"
 										class="h-auto min-h-11 whitespace-normal"
@@ -288,12 +302,6 @@
 											? 'Bijhouden gepauzeerd · Opslaan inschakelen'
 											: 'Tracking paused · Enable saving'}
 									</Button>{/if}
-							{/if}
-							<!-- {#if prepared.next}<a href={overview} class="text-sm underline">
-									{nl ? 'Nieuw doel vanaf' : 'New goal from'}
-									{date(prepared.next.start)}
-								</a>{/if} -->
-							{#if goal}
 								<div class="week">
 									{#key today + row?.start}<Calendar
 											mondayFirst
@@ -303,14 +311,11 @@
 											{inspect}
 										/>{/key}
 								</div>
-								<Separator />
-							{/if}
-							<section class="flex flex-col gap-3" class:intro={noGoal}>
-								<div class="flex flex-col gap-1 text-center">
-									<h2 class="text-lg font-semibold">
-										{sample
-											? m.preview_train()
-											: prepared.returning
+							{:else}
+								<section class="flex flex-col gap-3" class:intro={noGoal}>
+									<div class="flex flex-col gap-1 text-center">
+										<h2 class="text-lg font-semibold">
+											{prepared.returning
 												? nl
 													? 'Welkom terug!'
 													: 'Welcome back!'
@@ -327,38 +332,34 @@
 															: nl
 																? 'Eenmalige training'
 																: 'One-off workout'}
-									</h2>
-									<p class="text-sm text-muted-foreground">
-										{goal?.minimumNrOfExercises
-											? nl
-												? 'Geschatte tijd incl. rust'
-												: 'Estimated time incl. rest'
-											: nl
-												? 'Totale tijd incl. rust'
-												: 'Total time incl. rest'} · {clock(seconds)}
-									</p>
-								</div>
-								<div data-testid="planner-start" class="flex flex-col gap-2">
-									{@render startButton()}
-									{#if goal || prepared.next}<Plan {workout} />{/if}
-									{#if !sample && prepared.returning && replacementOptions( { ...choices, easy: true } ).length}
-										<Button
-											variant="outline"
-											class="h-auto min-h-11 w-full whitespace-normal"
-											disabled={$updateLocked}
-											onclick={() => startWorkout(circuit({ ...choices, easy: true }, easySeconds))}
-										>
-											{nl ? 'Rustig opbouwen' : 'Ease back in'} · {clock(easySeconds)}
-										</Button>
-									{/if}
-								</div>
-								{#if temporary}<p role="status">
-										{nl
-											? 'Voorkeuren gelden alleen in dit tabblad.'
-											: 'Preferences apply only in this tab.'}
-									</p>{/if}
-								{#if !sample}<Customize {choices} {seconds} {apply} />{/if}
-							</section>
+										</h2>
+										<p class="text-sm text-muted-foreground">
+											{nl ? 'Totale tijd incl. rust' : 'Total time incl. rest'} · {clock(seconds)}
+										</p>
+									</div>
+									<div data-testid="planner-start" class="flex flex-col gap-2">
+										{@render startButton()}
+										{#if prepared.next}<Plan {workout} />{/if}
+										{#if !sample && prepared.returning && replacementOptions( { ...choices, easy: true } ).length}
+											<Button
+												variant="outline"
+												class="h-auto min-h-11 w-full whitespace-normal"
+												disabled={$updateLocked}
+												onclick={() =>
+													startWorkout(circuit({ ...choices, easy: true }, easySeconds))}
+											>
+												{nl ? 'Rustig opbouwen' : 'Ease back in'} · {clock(easySeconds)}
+											</Button>
+										{/if}
+									</div>
+									{#if temporary}<p role="status">
+											{nl
+												? 'Voorkeuren gelden alleen in dit tabblad.'
+												: 'Preferences apply only in this tab.'}
+										</p>{/if}
+									{#if !sample}<Customize {choices} {seconds} {apply} />{/if}
+								</section>
+							{/if}
 							{#if noGoal && tab === 'today'}
 								<div class="flex items-center gap-3 text-sm text-muted-foreground">
 									<Separator class="flex-1" />{nl ? 'of' : 'or'}<Separator class="flex-1" />

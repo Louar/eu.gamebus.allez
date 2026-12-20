@@ -2,50 +2,55 @@
 	import { ChevronLeft, ChevronRight } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
-	import { dayOffset, type Plan } from '#lib/goals.js';
 	import type { HistoryData } from '#lib/history.js';
 	import type { ProgressIndex } from '#lib/progress.js';
 	import { saving } from '#lib/preferences.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Sessions from './goals/Sessions.svelte';
-	import { date, full, range, requirement } from './goals/labels';
+	import { axisLabel } from './goals/labels';
 
 	let {
 		index,
 		data,
-		plan,
 		inspect,
 		simulation
 	}: {
 		index: ProgressIndex;
 		data: HistoryData;
-		plan?: Plan;
 		inspect: (day: string) => void;
 		simulation: boolean;
 	} = $props();
 	const nl = getLocale() === 'nl';
-	const today = $derived(index.today);
-	let offset = $state(0);
-	const month = $derived.by(() => {
-		const [year, number] = today.split('-').map(Number);
-		return new Date(Date.UTC(year, number - 1 - offset, 1)).toISOString().slice(0, 10);
+	const medium = new Intl.DateTimeFormat(nl ? 'nl-NL' : 'en-GB', {
+		dateStyle: 'medium',
+		timeZone: 'UTC'
 	});
-	const leading = $derived((new Date(month).getUTCDay() + 6) % 7);
-	const days = $derived(
-		Array.from({ length: 31 }, (_, i) => dayOffset(month, i)).filter(
-			(day) => day.slice(0, 7) === month.slice(0, 7)
-		)
-	);
-	const active = $derived(days.filter((day) => index.days.get(day)?.workouts.length).length);
-	let page = $state(0);
-	const end = $derived(index.periods.length - page * 8);
-	const periods = $derived(index.periods.slice(Math.max(0, end - 8), end));
-	const weekly = $derived(periods.every((slot) => slot.goal.period === 'weekly'));
-	const closed = $derived(periods.filter((slot) => slot.row.end < today));
-	let chosen = $state('');
-	const selected = $derived(periods.find((slot) => slot.row.start === chosen));
+	const cadence = {
+		weekly: m.goal_weekly,
+		daily: m.goal_daily,
+		monthly: m.goal_monthly,
+		biweekly: m.goal_biweekly
+	};
+	let width = $state(0);
+	let offset = $state(0);
 	let expanded = $state(false);
+	const periods = $derived(index.periods);
+	const size = $derived(Math.max(1, Math.floor(width / 52)));
+	const end = $derived(Math.max(1, periods.length - offset));
+	const visible = $derived(periods.slice(Math.max(0, end - size), end));
+	const groups = $derived.by(() => {
+		const result: { goal: (typeof visible)[number]['goal']; length: number }[] = [];
+		for (const { goal } of visible) {
+			const last = result.at(-1);
+			if (last?.goal.start === goal.start) last.length++;
+			else result.push({ goal, length: 1 });
+		}
+		return result;
+	});
+	const scale = $derived(
+		visible.reduce((max, { row, goal }) => Math.max(max, row.count / goal.minimumNrOfWorkouts), 1.2)
+	);
 </script>
 
 {#if !$saving && !simulation}<p class="text-center text-sm text-muted-foreground">
@@ -60,167 +65,100 @@
 			: 'Your first saved workout will appear here.'}
 	</p>
 {/if}
-{#if data.workouts.length || index.periods.length}
-	<section class="flex flex-col gap-3">
-		<div class="flex items-center justify-between">
-			<Button
-				variant="outline"
-				size="icon"
-				aria-label={nl ? 'Vorige maand' : 'Previous month'}
-				disabled={month <= index.start}
-				onclick={() => offset++}
-			>
-				<ChevronLeft />
-			</Button>
-			<h2 class="font-semibold" aria-live="polite">
-				{date(month, { month: 'long', year: 'numeric' })}
-			</h2>
-			<Button
-				variant="outline"
-				size="icon"
-				aria-label={nl ? 'Volgende maand' : 'Next month'}
-				disabled={!offset}
-				onclick={() => offset--}
-			>
-				<ChevronRight />
-			</Button>
-		</div>
-		<div class="grid grid-cols-7 gap-y-1 text-center text-xs tabular-nums">
-			{#each days.slice(0, 7) as day, i (day)}<span class="text-muted-foreground">
-					{date(dayOffset(month, i - leading), { weekday: 'short' })}
-				</span>{/each}
-			{#each days as day, i (day)}
-				{@const info = index.days.get(day)}
-				{@const saved = info?.workouts.length ?? 0}
-				{@const planned = plan?.day === day}
-				<button
-					class="cell"
-					class:hit={!!info?.hits}
-					class:active={saved > 0 && !info?.hits}
-					class:planned
-					style:grid-column-start={i === 0 ? leading + 1 : undefined}
-					aria-current={day === today ? 'date' : undefined}
-					aria-label={`${full(day)}, ${info?.hits ? m.dash_counted({ n: info.hits }) : saved ? m.map_saved({ n: saved }) : m.dash_none()} ${planned ? m.dash_planned({ time: plan.time }) : ''}`}
-					onclick={() => inspect(day)}
+{#if visible.length}
+	<section class="flex min-w-0 flex-col gap-4" aria-label={m.timeline_title()}>
+		<header class="flex flex-wrap items-center justify-between gap-2">
+			<div>
+				<h2 class="font-semibold">{m.timeline_title()}</h2>
+				<p class="text-sm text-muted-foreground" aria-live="polite">
+					{medium.formatRange(
+						new Date(visible[0].row.start),
+						new Date(visible[visible.length - 1].row.end)
+					)}
+				</p>
+			</div>
+		</header>
+		<div
+			class="plot"
+			bind:clientWidth={width}
+			style:--target={`${100 / scale}%`}
+			style:--height={`${Math.min(11, 5 * scale)}rem`}
+			style:--columns={visible.length}
+		>
+			{#each groups as group (group.goal.start)}
+				<div
+					class="cadence text-xs text-muted-foreground"
+					style:grid-column={`span ${group.length}`}
 				>
-					{Number(day.slice(-2))}
-				</button>
+					{cadence[group.goal.period]()}
+				</div>
+			{/each}
+			{#each visible as slot, i (slot.index)}
+				{@const { goal, row } = slot}
+				{@const target = goal.minimumNrOfWorkouts}
+				{@const step = 100 / scale / target}
+				{@const pending = !row.met && row.end >= index.today}
+				{@const status = row.met
+					? m.timeline_met()
+					: pending
+						? m.timeline_open()
+						: m.timeline_below()}
+				<div
+					class="pillar"
+					class:boundary={i > 0 && visible[i - 1].goal.start !== goal.start}
+					class:pending
+					class:below={!row.met && !pending}
+					role="img"
+					aria-label={m.timeline_summary({
+						range: medium.formatRange(new Date(row.start), new Date(row.end)),
+						count: row.count,
+						target,
+						status
+					})}
+				>
+					<div class="well">
+						<div class="stack">
+							<span class="fill" style:height={`${row.count * step}%`}></span>
+							{#if step >= 6}
+								{#each Array.from({ length: Math.max(target, row.count) - 1 }, (_, i) => i + 1) as unit (unit)}
+									<i style:bottom={`${unit * step}%`}></i>
+								{/each}
+							{/if}
+						</div>
+					</div>
+					<span class="text-xs">{axisLabel(slot)}</span>
+				</div>
 			{/each}
 		</div>
-		<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-			<strong>
-				{active}
-				{nl
-					? active === 1
-						? 'actieve dag'
-						: 'actieve dagen'
-					: active === 1
-						? 'active day'
-						: 'active days'}
-			</strong>
-			<span class="flex items-center gap-1">
-				<i class="hit size-3 rounded-full"></i>{nl ? 'Telt mee' : 'Goal credit'}<i
-					class="active ml-2 size-3 rounded-full"
-				></i>{nl ? 'Overige activiteit' : 'Other activity'}
-			</span>
-		</div>
-	</section>
-{/if}
-{#if periods.length}
-	<Separator />
-	<section class="flex flex-col gap-3">
-		<div class="flex items-center gap-1">
-			<h2 class="mr-auto font-semibold">
-				{weekly ? (nl ? 'Weekdoelen' : 'Weekly goals') : nl ? 'Doelperiodes' : 'Goal periods'}
-			</h2>
-			<Button
-				variant="outline"
-				size="icon"
-				aria-label={weekly
-					? nl
-						? 'Eerdere weken'
-						: 'Earlier weeks'
-					: nl
-						? 'Eerdere periodes'
-						: 'Earlier periods'}
-				disabled={end <= 8}
-				onclick={() => page++}
-			>
-				<ChevronLeft />
-			</Button>
-			<Button
-				variant="outline"
-				size="icon"
-				aria-label={weekly
-					? nl
-						? 'Latere weken'
-						: 'Later weeks'
-					: nl
-						? 'Latere periodes'
-						: 'Later periods'}
-				disabled={!page}
-				onclick={() => page--}
-			>
-				<ChevronRight />
-			</Button>
-		</div>
-		<div class="grid grid-cols-8 text-xs tabular-nums">
-			{#each periods as { row, goal }, i (row.start)}
-				<button
-					class="flex cursor-pointer flex-col items-center gap-1 rounded-md py-1 hover:bg-muted aria-pressed:bg-muted"
-					style:grid-column-start={9 - periods.length + i}
-					aria-label={`${range(row.start, row.end)}, ${row.count}/${goal.minimumNrOfWorkouts}`}
-					aria-pressed={chosen === row.start}
-					onclick={() => (chosen = chosen === row.start ? '' : row.start)}
-				>
-					<b>{row.count}/{goal.minimumNrOfWorkouts}</b>
-					<span class="flex h-16 w-4 items-end overflow-hidden rounded-full bg-muted">
-						<i
-							class="w-full"
-							class:hit={row.met}
-							class:active={!row.met}
-							style:height={`${Math.min(100, (row.count * 100) / goal.minimumNrOfWorkouts)}%`}
-						></i>
-					</span>
-					{#if row.end >= today}{nl ? 'Nu' : 'Now'}{:else}{Number(row.start.slice(-2))}<span>
-							{date(row.start, { month: 'short' })}
-						</span>{/if}
-				</button>
-			{/each}
-		</div>
-		{#if closed.length}<p class="text-sm text-muted-foreground" aria-live="polite">
-				{m.dash_closed({
-					n: closed.filter((slot) => slot.row.met).length,
-					total: closed.length,
-					unit: weekly
-						? nl
-							? closed.length === 1
-								? 'week'
-								: 'weken'
-							: closed.length === 1
-								? 'week'
-								: 'weeks'
-						: nl
-							? closed.length === 1
-								? 'periode'
-								: 'periodes'
-							: closed.length === 1
-								? 'period'
-								: 'periods'
-				})}
-			</p>{/if}
-		{#if selected}
-			<h3 class="font-semibold">
-				{range(selected.row.start, selected.row.end)} · {requirement(selected.goal)}
-			</h3>
-			<Sessions
-				workouts={selected.row.entries.flatMap(
-					(entry) => index.days.get(entry.day)?.workouts ?? []
-				)}
-				goals={data.goals}
-				{inspect}
-			/>
-		{/if}
+		<footer class="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+			<div class="legend flex flex-wrap gap-3 text-xs">
+				<span><i class="fill"></i>{m.timeline_met()}</span>
+				<span class="below"><i class="fill"></i>{m.timeline_below()}</span>
+				<span class="pending"><i class="fill"></i>{m.timeline_open()}</span>
+			</div>
+			{#if periods.length > size || offset}
+				<div class="ml-auto flex gap-1">
+					<Button
+						size="icon-lg"
+						variant="outline"
+						aria-label={m.timeline_older()}
+						disabled={end <= size}
+						onclick={() => (offset += size)}
+					>
+						<ChevronLeft />
+					</Button>
+					<Button
+						size="icon-lg"
+						variant="outline"
+						aria-label={m.timeline_newer()}
+						disabled={!offset}
+						onclick={() => (offset = Math.max(0, offset - size))}
+					>
+						<ChevronRight />
+					</Button>
+				</div>
+			{/if}
+		</footer>
 	</section>
 {/if}
 {#if data.workouts.length}
@@ -245,28 +183,122 @@
 {/if}
 
 <style>
-	.cell {
-		width: min(90%, 2.5rem);
-		aspect-ratio: 1;
-		justify-self: center;
-		cursor: pointer;
-		border-radius: 50%;
-		font-weight: 600;
+	.plot {
+		display: grid;
+		grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+		grid-template-rows: auto var(--height) auto;
+		row-gap: 8px;
+		font-variant-numeric: tabular-nums;
+	}
+	.cadence {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		text-align: center;
+		overflow-wrap: anywhere;
+	}
+	.cadence::before,
+	.cadence::after {
+		content: '';
+		flex: 1;
+		height: 1px;
+		background: var(--border);
+	}
+	.cadence + .cadence,
+	.boundary {
+		position: relative;
+	}
+	.cadence + .cadence {
+		background: linear-gradient(var(--border), var(--border)) left bottom / 1px 50% no-repeat;
+	}
+	.boundary::before {
+		content: '';
+		position: absolute;
+		inset: -8px auto -1rem 0;
+		width: 1px;
+		background: var(--border);
+	}
+	.pillar {
+		display: grid;
+		grid-row: 2 / 4;
+		grid-template-rows: subgrid;
+		text-align: center;
+		font-size: 0.875rem;
+		overflow-wrap: anywhere;
+	}
+	.well {
+		position: relative;
+		border-bottom: 1px solid var(--border);
+	}
+	.well::before {
+		content: '';
+		position: absolute;
+		inset: auto 0 var(--target);
+		border-top: 1px dashed var(--muted-foreground);
+	}
+	.stack {
+		width: min(66%, 2.25rem);
+		height: 100%;
+		margin: auto;
+		position: relative;
+	}
+	.stack::before,
+	.stack .fill {
+		position: absolute;
+		inset: auto 0 0;
+		border-radius: 6px 6px 0 0;
+	}
+	.stack::before {
+		content: '';
+		height: var(--target);
 		background: var(--muted);
+		border: 1px solid var(--border);
 	}
-	.cell[aria-current],
-	.cell:hover {
-		outline: 2px solid var(--color-studio-orange);
-		outline-offset: 1px;
+	.pending .stack::before {
+		border: 1px dashed var(--color-studio-orange);
 	}
-	.planned {
-		border: 2px dashed var(--ring);
+	.stack i {
+		position: absolute;
+		inset-inline: 0;
+		height: 2px;
+		background: var(--card);
 	}
-	.hit {
-		background: var(--primary);
-		color: var(--primary-foreground);
+	@media (prefers-reduced-motion: no-preference) {
+		.plot {
+			transition: grid-template-rows 320ms ease;
+		}
+		.stack .fill {
+			animation: rise 320ms ease-out;
+			transition: height 320ms ease;
+			transform-origin: bottom;
+		}
+		@keyframes rise {
+			from {
+				transform: scaleY(0);
+			}
+			to {
+				transform: scaleY(1);
+			}
+		}
 	}
-	.active {
-		background: repeating-linear-gradient(135deg, var(--border) 0 2px, var(--studio-paper) 2px 5px);
+	.fill {
+		background: linear-gradient(#ffab70, #ff7837 90%);
+	}
+	.below .fill {
+		background: linear-gradient(#c0c6c9, #919a9f);
+	}
+	.pending .fill {
+		background: repeating-linear-gradient(130deg, #ff9756 0 4px, #c66534 4px 7px);
+	}
+	.legend span {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+	}
+	.legend i {
+		width: 12px;
+		height: 12px;
+		border-radius: 3px;
 	}
 </style>
