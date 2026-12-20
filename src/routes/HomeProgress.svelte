@@ -66,17 +66,15 @@
 	</p>
 {/if}
 {#if visible.length}
-	<section class="flex min-w-0 flex-col gap-4" aria-label={m.timeline_title()}>
-		<header class="flex flex-wrap items-center justify-between gap-2">
-			<div>
-				<h2 class="font-semibold">{m.timeline_title()}</h2>
-				<p class="text-sm text-muted-foreground" aria-live="polite">
-					{medium.formatRange(
-						new Date(visible[0].row.start),
-						new Date(visible[visible.length - 1].row.end)
-					)}
-				</p>
-			</div>
+	<section class="timeline flex min-w-0 flex-col gap-4" aria-label={m.timeline_title()}>
+		<header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+			<h2 class="text-lg font-semibold tracking-tight">{m.timeline_title()}</h2>
+			<p class="text-sm text-muted-foreground" aria-live="polite">
+				{medium.formatRange(
+					new Date(visible[0].row.start),
+					new Date(visible[visible.length - 1].row.end)
+				)}
+			</p>
 		</header>
 		<div
 			class="plot"
@@ -118,11 +116,19 @@
 				>
 					<div class="well">
 						<div class="stack">
-							<span class="fill" style:height={`${row.count * step}%`}></span>
-							{#if step >= 6}
-								{#each Array.from({ length: Math.max(target, row.count) - 1 }, (_, i) => i + 1) as unit (unit)}
-									<i style:bottom={`${unit * step}%`}></i>
+							{#if step >= 8}
+								{#each Array(Math.max(target, row.count)).keys() as unit (unit)}
+									<span
+										class="segment"
+										class:fill={unit < row.count}
+										style:bottom={`${unit * step}%`}
+										style:height={`calc(${step}% - var(--segment-gap))`}
+										style:--delay={`${unit * 32}ms`}
+									></span>
 								{/each}
+							{:else}
+								<span class="track" style:height={`${target * step}%`}></span>
+								<span class="fill" style:height={`${row.count * step}%`}></span>
 							{/if}
 						</div>
 					</div>
@@ -130,15 +136,16 @@
 				</div>
 			{/each}
 		</div>
-		<footer class="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-			<div class="legend flex flex-wrap gap-3 text-xs">
+		<footer class="flex flex-wrap items-center justify-between gap-3 border-y py-3">
+			<div class="legend flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
 				<span><i class="fill"></i>{m.timeline_met()}</span>
 				<span class="below"><i class="fill"></i>{m.timeline_below()}</span>
 				<span class="pending"><i class="fill"></i>{m.timeline_open()}</span>
 			</div>
 			{#if periods.length > size || offset}
-				<div class="ml-auto flex gap-1">
+				<div class="ml-auto flex gap-2">
 					<Button
+						class="size-11"
 						size="icon-lg"
 						variant="outline"
 						aria-label={m.timeline_older()}
@@ -148,6 +155,7 @@
 						<ChevronLeft />
 					</Button>
 					<Button
+						class="size-11"
 						size="icon-lg"
 						variant="outline"
 						aria-label={m.timeline_newer()}
@@ -162,7 +170,7 @@
 	</section>
 {/if}
 {#if data.workouts.length}
-	<Separator />
+	{#if !visible.length}<Separator />{/if}
 	<section class="flex flex-col">
 		<h2 class="font-semibold">{nl ? 'Recente trainingen' : 'Recent workouts'}</h2>
 		<Sessions
@@ -183,7 +191,16 @@
 {/if}
 
 <style>
+	.timeline {
+		container-type: inline-size;
+	}
+	@container (width < 22rem) {
+		.legend {
+			flex-direction: column;
+		}
+	}
 	.plot {
+		--segment-gap: 2px;
 		display: grid;
 		grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
 		grid-template-rows: auto var(--height) auto;
@@ -194,7 +211,8 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		gap: 4px;
+		gap: 6px;
+		font-weight: 500;
 		text-align: center;
 		overflow-wrap: anywhere;
 	}
@@ -224,52 +242,56 @@
 		grid-row: 2 / 4;
 		grid-template-rows: subgrid;
 		text-align: center;
-		font-size: 0.875rem;
+		font-weight: 500;
+		color: var(--muted-foreground);
 		overflow-wrap: anywhere;
 	}
 	.well {
 		position: relative;
+		margin-bottom: 2px;
+	}
+	.well::after {
+		content: '';
+		position: absolute;
+		inset: auto 0 -2px;
 		border-bottom: 1px solid var(--border);
 	}
 	.well::before {
 		content: '';
 		position: absolute;
-		inset: auto 0 var(--target);
-		border-top: 1px dashed var(--muted-foreground);
+		inset: auto 0 calc(var(--target) - var(--segment-gap) / 2);
+		transform: translateY(50%);
+		border-top: 1px dashed color-mix(in srgb, var(--muted-foreground) 55%, transparent);
 	}
 	.stack {
-		width: min(66%, 2.25rem);
+		width: min(58%, 2rem);
 		height: 100%;
 		margin: auto;
 		position: relative;
 	}
-	.stack::before,
-	.stack .fill {
+	.stack :where(span) {
 		position: absolute;
 		inset: auto 0 0;
-		border-radius: 6px 6px 0 0;
+		border-radius: 4px;
 	}
-	.stack::before {
-		content: '';
-		height: var(--target);
+	.stack span:not(.fill) {
 		background: var(--muted);
-		border: 1px solid var(--border);
 	}
-	.pending .stack::before {
-		border: 1px dashed var(--color-studio-orange);
+	.stack .fill {
+		box-shadow:
+			inset 0 1px 0 #ffffff30,
+			inset 0 -1px 0 #0000000a;
 	}
-	.stack i {
-		position: absolute;
-		inset-inline: 0;
-		height: 2px;
-		background: var(--card);
+	.pending .stack span:not(.fill) {
+		background: color-mix(in srgb, var(--color-studio-orange) 12%, var(--card));
+		border: 1px dashed color-mix(in srgb, var(--color-studio-orange) 65%, transparent);
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		.plot {
 			transition: grid-template-rows 320ms ease;
 		}
 		.stack .fill {
-			animation: rise 320ms ease-out;
+			animation: rise 260ms ease-out var(--delay, 0ms) backwards;
 			transition: height 320ms ease;
 			transform-origin: bottom;
 		}
@@ -283,10 +305,10 @@
 		}
 	}
 	.fill {
-		background: linear-gradient(#ffab70, #ff7837 90%);
+		background: linear-gradient(155deg, #ffa463, #f57436);
 	}
 	.below .fill {
-		background: linear-gradient(#c0c6c9, #919a9f);
+		background: linear-gradient(155deg, #b3bdc1, #89969c);
 	}
 	.pending .fill {
 		background: repeating-linear-gradient(130deg, #ff9756 0 4px, #c66534 4px 7px);
