@@ -67,6 +67,11 @@ async function controlled(page: Page) {
 	await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30_000 });
 }
 
+async function openModelSettings(page: Page) {
+	if (await page.getByTestId('offline-status').isVisible()) return;
+	await page.getByRole('button', { name: /^(Model settings|Modelinstellingen)$/ }).click();
+}
+
 Given(
 	/^a fresh (update |preview )?PWA visitor using "(mediapipe|movenet)"$/,
 	async ({ browser, page, baseURL, $testInfo }, server: string | undefined, model: Model) => {
@@ -104,6 +109,7 @@ Given(
 		);
 		await realPage.goto(`?model=${model}`);
 		await controlled(realPage);
+		await openModelSettings(realPage);
 		await expect(realPage.getByTestId('offline-status')).toBeVisible();
 		await expect(realPage.getByTestId('pwa-update')).toHaveCount(0);
 		const status = (await message(realPage, 'STATUS', model)).at(-1)!;
@@ -238,6 +244,7 @@ Then('the selected provider remains ready after online and offline reloads', asy
 
 When('I prepare the selected provider for offline use', async ({ page }) => {
 	const state = visitor(page);
+	await openModelSettings(state.page);
 	// UI starts the operation; STATUS must only become ready after the complete asset set exists.
 	await state.page.getByRole('button', { name: /prepare.*offline/i }).click();
 	await expect

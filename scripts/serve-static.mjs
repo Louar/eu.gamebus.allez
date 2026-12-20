@@ -36,6 +36,8 @@ createServer(async (req, res) => {
 		if (!['HEAD', 'GET'].includes(req.method)) return res.writeHead(405).end();
 		const path = decodeURIComponent(url.pathname);
 		if (!path.startsWith(mount)) return res.writeHead(404).end();
+		// Pages does not serve this deployment marker, even if it is in the local build.
+		if (path === `${mount}.nojekyll`) return res.writeHead(404).end();
 		let file = resolve(
 			root,
 			path.slice(mount.length),

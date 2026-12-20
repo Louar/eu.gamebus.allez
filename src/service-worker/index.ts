@@ -22,6 +22,8 @@ const shell = [
 		root.pathname,
 		...built.filter((url) => !provider(url)),
 		...assets
+			// GitHub Pages does not serve this deployment marker.
+			.filter((asset) => asset.path !== '.nojekyll')
 			.map((asset) => path(asset.path))
 			.filter((url) => !url.includes('/models/') || url.endsWith('/catalog.json'))
 	])
