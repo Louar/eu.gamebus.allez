@@ -92,7 +92,12 @@
 	const current = $derived(periods.findIndex((slot) => slot.index === pinned?.index));
 	const active = $derived(periods.findIndex((slot) => slot.index === selected?.index));
 	// Balance pages so a small remainder never leaves the latest period on its own.
-	const pages = $derived(Math.max(1, Math.ceil(periods.length / 60)));
+	const pages = $derived(Math.max(1, Math.ceil(periods.length / 120)));
+	const jumps = $derived.by(() => {
+		const latest: Partial<Record<Goal['period'], Slot>> = {};
+		for (const slot of periods) latest[slot.goal.period] = slot;
+		return Object.values(latest);
+	});
 	const size = $derived(Math.max(1, Math.ceil(periods.length / pages)));
 	const cursor = $derived(active >= 0 ? active : current >= 0 ? current : periods.length - 1);
 	const page = $derived(Math.floor(cursor / size));
@@ -109,16 +114,28 @@
 	});
 
 	function reveal(scroller: HTMLElement) {
-		const bar = scroller.querySelector(`[data-position="${cursor}"]`);
+		const bar = scroller.querySelector(`[data-position="${current}"]`);
 		if (!bar) return;
+		function edges() {
+			scroller.classList.toggle('earlier', scroller.scrollLeft > 1);
+			scroller.classList.toggle(
+				'later',
+				scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1
+			);
+		}
 		const resize = new ResizeObserver(() => {
 			const box = bar.getBoundingClientRect(),
 				view = scroller.getBoundingClientRect();
-			if (box.left < view.left || box.right > view.right)
+			if (box.left < view.left + 20 || box.right > view.right - 20)
 				scroller.scrollLeft += box.left - view.left - (view.width - box.width) / 2;
+			edges();
 		});
+		scroller.addEventListener('scroll', edges);
 		resize.observe(scroller);
-		return () => resize.disconnect();
+		return () => {
+			resize.disconnect();
+			scroller.removeEventListener('scroll', edges);
+		};
 	}
 
 	async function navigate(event: KeyboardEvent, position: number) {
@@ -161,8 +178,20 @@
 		</div>
 	</header>
 	{#if visible.length}
+		{#if jumps.length > 1 && periods.length > 14}
+			<div class="mt-3 flex flex-wrap gap-1">
+				{#each jumps as slot (slot.goal.period)}
+					<Button
+						size="sm"
+						variant={pinned?.goal.period === slot.goal.period ? 'secondary' : 'ghost'}
+						onclick={() => pin(slot)}
+					>
+						{cadence[slot.goal.period]()}
+					</Button>
+				{/each}
+			</div>
+		{/if}
 		<div class="frame" style:--target={1 / scale}>
-			<div class="axis"><span>{m.timeline_target()}</span></div>
 			<div class="scroller" {@attach reveal}>
 				<div class="plot" style:--columns={visible.length}>
 					{#each groups as group (group.goal.start)}
@@ -200,7 +229,7 @@
 							onclick={() => pin(slot)}
 							onkeydown={(event) => navigate(event, position)}
 						>
-							<span class="fraction">{row.count}<small>/{target}</small></span>
+							<span class="fraction tabular-nums">{row.count}<span class="opacity-70">/{target}</span></span>
 							<span class="well">
 								<span class="stack">
 									<span class="track"></span>
@@ -314,26 +343,28 @@
 	}
 	.frame {
 		--height: 112px;
-		display: flex;
-		gap: 6px;
 		margin: 17px 0 16px;
 		font-size: 0.79rem;
 	}
-	.axis {
-		position: relative;
-		min-width: 49px;
-	}
-	.axis span {
-		position: absolute;
-		top: calc(58px + var(--height) * (1 - var(--target)));
-		transform: translateY(-50%);
-	}
 	.scroller {
-		flex: 1;
+		min-width: 0;
+		mask-image: linear-gradient(
+			to right,
+			transparent,
+			black var(--left, 0px),
+			black calc(100% - var(--right, 0px)),
+			transparent
+		);
 		padding-bottom: 16px;
 		overflow-x: auto;
 		scrollbar-width: thin;
 		scrollbar-color: #606669 transparent;
+	}
+	.scroller:global(.earlier) {
+		--left: 32px;
+	}
+	.scroller:global(.later) {
+		--right: 32px;
 	}
 	.plot {
 		display: grid;
@@ -370,12 +401,6 @@
 		font-size: 1rem;
 		line-height: 30px;
 		font-weight: 630;
-		font-variant-numeric: tabular-nums;
-	}
-	small {
-		font-size: 0.86rem;
-		font-weight: 480;
-		color: #d2d6d7;
 	}
 	.date {
 		margin-top: 8px;
@@ -385,7 +410,6 @@
 	}
 	.active,
 	.active .fraction,
-	.active small,
 	.reached {
 		color: var(--hit);
 	}
@@ -398,14 +422,21 @@
 		position: relative;
 		width: 100%;
 		height: var(--height);
-		box-shadow: inset 0 -1px #ffffff27;
+	}
+	.well::after {
+		content: '';
+		position: absolute;
+		inset: auto 0 0;
+		height: 1px;
+		background: #40464a;
+		pointer-events: none;
 	}
 	.well::before {
 		content: '';
 		position: absolute;
 		inset-inline: 0;
-		bottom: calc(100% * var(--target));
-		border-bottom: 1px dashed #ffffff70;
+		top: calc(100% - 100% * var(--target));
+		border-top: 1px dashed #ffffff70;
 	}
 	.stack {
 		display: block;
@@ -421,7 +452,7 @@
 		position: absolute;
 		inset-inline: 0;
 		bottom: 0;
-		border-radius: 7px 7px 3px 3px;
+		border-radius: 7px 7px 0 0;
 	}
 	.stack i {
 		height: 2px;
@@ -468,7 +499,6 @@
 		.frame {
 			--height: 98px;
 			margin-top: 12px;
-			gap: 3px;
 		}
 		footer {
 			column-gap: 12px;
