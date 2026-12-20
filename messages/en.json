@@ -92,7 +92,6 @@
 	"map_none": "No workout",
 	"map_future": "Future date",
 	"map_plan": "Planned",
-	"map_unknown": "Workout history may be incomplete",
 	"map_disabled": "Tracking was off for part or all of this day",
 	"map_gap": "No active goal",
 	"map_saved": "Recorded workouts: {n}",

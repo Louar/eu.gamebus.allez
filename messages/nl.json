@@ -92,7 +92,6 @@
 	"map_none": "Geen training",
 	"map_future": "Toekomstige datum",
 	"map_plan": "Gepland",
-	"map_unknown": "Trainingsgeschiedenis mogelijk onvolledig",
 	"map_disabled": "Registratie stond een deel van de dag of de hele dag uit",
 	"map_gap": "Geen actief doel",
 	"map_saved": "Opgeslagen trainingen: {n}",

@@ -103,11 +103,10 @@
 			day > today && m.map_future(),
 			!slot && m.map_gap(),
 			day <= today && coverage === 'disabled' && m.map_disabled(),
-			day <= today && coverage === 'unknown' && m.map_unknown(),
 			!slot && workouts.length && m.map_saved({ n: workouts.length }),
 			slot && hits && m.dash_counted({ n: hits }),
 			slot && below && m.dash_below({ n: below }),
-			day <= today && coverage === 'known' && !workouts.length && m.dash_none(),
+			day <= today && coverage !== 'disabled' && !workouts.length && m.dash_none(),
 			plan?.day === day && m.dash_planned({ time: plan.time })
 		]
 			.filter(Boolean)
@@ -215,7 +214,7 @@
 				{/each}
 				{#each cells as entry, i (entry?.day ?? i)}
 					{#if entry}
-						{@const { day, slot, hits, workouts, coverage } = entry}
+						{@const { day, slot, hits, workouts } = entry}
 						<button
 							type="button"
 							data-day={day}
@@ -254,7 +253,6 @@
 							}}
 						>
 							{Number(day.slice(-2))}
-							{#if day <= today && coverage !== 'known'}<small>?</small>{/if}
 							{#if plan?.day === day}<CalendarDays
 									size={11}
 									class="absolute right-0 bottom-0"
@@ -274,9 +272,6 @@
 			<span><i></i>{m.map_none()}</span>
 			{#if plan}<span><CalendarDays size={14} />{m.map_plan()}</span>{/if}
 			{#if cells.some((d) => d && !d.slot)}<span><i class="gap"></i>{m.map_gap()}</span>{/if}
-			{#if cells.some((d) => d && d.day <= today && d.coverage !== 'known')}
-				<span><i>?</i>{m.map_unknown()}</span>
-			{/if}
 		</Card.Footer>
 	{/if}
 </Card.Root>
@@ -369,12 +364,6 @@
 		height: 5px;
 		border-radius: 50%;
 		background: currentColor;
-	}
-	small {
-		position: absolute;
-		top: 0;
-		left: 1px;
-		font: bold 10px/1 sans-serif;
 	}
 	[aria-current] {
 		box-shadow:
