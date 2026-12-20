@@ -39,6 +39,18 @@
 		timeZone: 'UTC'
 	});
 	const medium = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+	const month = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' });
+
+	function axisLabel({ goal, row }: Slot) {
+		const end = new Date(row.end);
+		if (goal.period === 'daily') return short.format(end);
+		if (goal.period === 'monthly') return month.format(end);
+
+		// The Thursday determines the ISO week-year, even across New Year.
+		const thursday = end.getTime() + (4 - (end.getUTCDay() || 7)) * 86400000;
+		const january = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 1);
+		return `W${1 + Math.floor((thursday - january) / 604800000)}`;
+	}
 	const full = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' });
 	const cadence = {
 		daily: m.goal_daily,
@@ -150,7 +162,7 @@
 	</header>
 	{#if visible.length}
 		<div class="frame" style:--target={1 / scale}>
-			<div class="axis"><span>{m.timeline_target()}</span>{m.timeline_ends()}</div>
+			<div class="axis"><span>{m.timeline_target()}</span></div>
 			<div class="scroller" {@attach reveal}>
 				<div class="plot" style:--columns={visible.length}>
 					{#each groups as group (group.goal.start)}
@@ -200,7 +212,7 @@
 									{/if}
 								</span>
 							</span>
-							<span class="date">{short.format(new Date(row.end))}</span>
+							<span class="date">{axisLabel(slot)}</span>
 							{#if row.met && row.end >= today}<span class="reached">
 									{m.timeline_reached()}
 								</span>{/if}
@@ -304,13 +316,12 @@
 		--height: 112px;
 		display: flex;
 		gap: 6px;
-		margin: 17px 0 10px;
+		margin: 17px 0 16px;
 		font-size: 0.79rem;
 	}
 	.axis {
 		position: relative;
 		min-width: 49px;
-		padding-top: calc(58px + var(--height) + 8px);
 	}
 	.axis span {
 		position: absolute;
@@ -319,6 +330,7 @@
 	}
 	.scroller {
 		flex: 1;
+		padding-bottom: 16px;
 		overflow-x: auto;
 		scrollbar-width: thin;
 		scrollbar-color: #606669 transparent;
