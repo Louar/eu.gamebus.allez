@@ -163,7 +163,25 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await expect(page).toHaveURL(home);
 	await page.getByRole('tab', { name: 'Today' }).click();
 	await expect(start(page)).toContainText('Start 10-min workout');
-	await expect(page.locator('.week button[aria-current="date"]')).toBeVisible();
+	await page.locator('.week button[aria-current="date"]').click();
+	const launch = modal.getByRole('button', { name: 'Start 10-min workout' });
+	const plan = modal.getByRole('button', { name: 'Plan a workout' });
+	await expect(launch).toBeVisible();
+	await expect(plan).toBeVisible();
+	expect((await launch.boundingBox())!.y).toBeLessThan((await plan.boundingBox())!.y);
+	await plan.click();
+	const planner = page.getByRole('dialog', { name: 'Plan for later' });
+	await expect(planner).toBeVisible();
+	await expect(planner).toHaveAccessibleDescription('10:00');
+	const download = page.waitForEvent('download');
+	await planner.getByRole('button', { name: 'Download calendar event' }).click();
+	expect((await download).suggestedFilename()).toBe('Alez.ics');
+	await expect(page).toHaveURL(home);
+	await page.keyboard.press('Escape');
+	await expect(planner).toBeHidden();
+	await expect(plan).toBeFocused();
+	await launch.click();
+	await expect(page.getByTestId('session-controls')).toBeVisible();
 	await fits(page);
 });
 
@@ -188,6 +206,7 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	};
 	await toggle();
 	const score = page.locator('.compact .readout strong');
+	await expect(page.getByRole('button', { name: 'Plan for later' })).toBeVisible();
 	const before = await score.innerText();
 	await start(page).click();
 	await page.getByRole('button', { name: 'Meet target' }).click();

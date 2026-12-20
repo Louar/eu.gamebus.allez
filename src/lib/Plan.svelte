@@ -18,7 +18,7 @@
 	import type { Workout } from './workout';
 	import { calendarEvent, futureStart, localMinute, plannedSeconds, workoutLink } from './calendar';
 
-	let { workout }: { workout: Workout } = $props();
+	let { workout, triggerLabel }: { workout: Workout; triggerLabel?: string } = $props();
 	const id = $props.id();
 	const nl = getLocale() === 'nl';
 	const label = nl ? 'Plan voor later' : 'Plan for later';
@@ -107,18 +107,24 @@
 				variant="outline"
 				class="h-auto min-h-11 w-full min-w-0 flex-1 px-1 whitespace-normal"
 			>
-				<CalendarPlus data-icon="inline-start" />{label}
+				<CalendarPlus data-icon="inline-start" />{triggerLabel ?? label}
 			</Button>
 		{/snippet}
 	</Dialog.Trigger>
 	<Dialog.Content
-		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-3xl max-sm:p-4"
+		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl p-0"
 	>
-		<Dialog.Header>
+		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 			<Dialog.Title>{label}</Dialog.Title>
-			<Dialog.Description>{duration} · {moves}</Dialog.Description>
+			<Dialog.Description>{duration}</Dialog.Description>
 		</Dialog.Header>
-		<form class="flex flex-col gap-4" onsubmit={download} oninput={resetStatus} novalidate>
+		<form
+			id="{id}-plan"
+			class="overflow-y-auto overscroll-contain px-5 py-4"
+			onsubmit={download}
+			oninput={resetStatus}
+			novalidate
+		>
 			<Field.Group class="gap-4">
 				<Field.Field>
 					<Field.Label for="{id}-title">{nl ? 'Titel' : 'Event title'}</Field.Label>
@@ -219,20 +225,20 @@
 							: 'You can edit the event in your calendar. Alez needs no calendar access.'}
 				</p>
 			</Field.Group>
-			<Dialog.Footer>
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props} type="button" variant="ghost" class="min-h-11">
-							{downloaded ? (nl ? 'Klaar' : 'Done') : nl ? 'Annuleren' : 'Cancel'}
-						</Button>
-					{/snippet}
-				</Dialog.Close>
-				<Button type="submit" class="min-h-12 whitespace-normal">
-					<Download data-icon="inline-start" />{nl
-						? 'Download agendabestand'
-						: 'Download calendar event'}
-				</Button>
-			</Dialog.Footer>
 		</form>
+		<Dialog.Footer class="flex-row flex-wrap justify-end border-t px-5 py-4">
+			<Dialog.Close>
+				{#snippet child({ props })}
+					<Button {...props} type="button" variant="ghost" class="min-h-11">
+						{downloaded ? (nl ? 'Klaar' : 'Done') : nl ? 'Annuleren' : 'Cancel'}
+					</Button>
+				{/snippet}
+			</Dialog.Close>
+			<Button type="submit" form="{id}-plan" class="min-h-12 whitespace-normal">
+				<Download data-icon="inline-start" />{nl
+					? 'Download agendabestand'
+					: 'Download calendar event'}
+			</Button>
+		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

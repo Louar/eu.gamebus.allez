@@ -21,7 +21,7 @@
 	import { history, type HistoryData } from '#lib/history.js';
 	import { localDay, validMoment } from '#lib/goals.js';
 	import { progressIndex } from '#lib/progress.js';
-	import { preferences, saving, applyOverrides } from '#lib/preferences.js';
+	import { saving, applyOverrides } from '#lib/preferences.js';
 	import { startWorkout } from '#lib/start.js';
 	import { clock, name } from '#lib/words.js';
 	import {
@@ -163,6 +163,19 @@
 			content="#f8f8f4"
 		/>{/if}
 </svelte:head>
+{#snippet startButton()}
+	<Button
+		class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
+		disabled={$updateLocked}
+		onclick={() => {
+			selected = '';
+			if (sample) simulatingWorkout = true;
+			else startWorkout(workout);
+		}}
+	>
+		<Play fill="currentColor" data-icon="inline-start" />{startLabel}
+	</Button>
+{/snippet}
 {#snippet goalCard()}
 	<Card.Root class="gap-3 rounded-2xl bg-studio-paper p-4 text-center shadow-none">
 		<Card.Header class="gap-1 px-0">
@@ -276,10 +289,10 @@
 											: 'Tracking paused · Enable saving'}
 									</Button>{/if}
 							{/if}
-							{#if prepared.next}<a href={overview} class="text-sm underline">
+							<!-- {#if prepared.next}<a href={overview} class="text-sm underline">
 									{nl ? 'Nieuw doel vanaf' : 'New goal from'}
 									{date(prepared.next.start)}
-								</a>{/if}
+								</a>{/if} -->
 							{#if goal}
 								<div class="week">
 									{#key today + row?.start}<Calendar
@@ -324,30 +337,10 @@
 												? 'Totale tijd incl. rust'
 												: 'Total time incl. rest'} · {clock(seconds)}
 									</p>
-									<p class="text-sm text-muted-foreground">
-										{sample
-											? m.preview_choose()
-											: $preferences.camera
-												? nl
-													? 'Camera bij start · Video blijft op je apparaat'
-													: 'Camera at start · Video stays on device'
-												: nl
-													? 'Alleen timer · Geen camera'
-													: 'Timer only · No camera'}
-									</p>
 								</div>
 								<div data-testid="planner-start" class="flex flex-col gap-2">
-									<Button
-										class="h-auto min-h-12 w-full gap-2.5 whitespace-normal"
-										disabled={$updateLocked}
-										onclick={() => {
-											if (sample) simulatingWorkout = true;
-											else startWorkout(workout);
-										}}
-									>
-										<Play fill="currentColor" data-icon="inline-start" />{startLabel}
-									</Button>
-									{#if !noGoal && !sample}<Plan {workout} />{/if}
+									{@render startButton()}
+									{#if goal || prepared.next}<Plan {workout} />{/if}
 									{#if !sample && prepared.returning && replacementOptions( { ...choices, easy: true } ).length}
 										<Button
 											variant="outline"
@@ -399,9 +392,11 @@
 				if (!open) selected = '';
 			}}
 		>
-			<Dialog.Content class="max-h-[85dvh] overflow-y-auto">
+			<Dialog.Content
+				class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl p-0"
+			>
 				{#if selected}
-					<Dialog.Header>
+					<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 						<Dialog.Title>{date(selected, { dateStyle: 'full' })}</Dialog.Title>
 						<Dialog.Description>
 							{day?.slot
@@ -409,22 +404,34 @@
 								: m.dash_empty()}
 						</Dialog.Description>
 					</Dialog.Header>
-					{#each day?.workouts ?? [] as entry (entry)}
-						<div>
-							<p class="font-semibold">
-								{entry.start.toLocaleTimeString(getLocale(), { timeStyle: 'short' })} · {recap(
-									entry
-								)}
-							</p>
-							{#if day?.slot}<p class="text-sm text-muted-foreground">
-									{reason(entry, day.slot.goal)}
-								</p>{/if}
-						</div>
-					{:else}<p>{m.dash_none()}</p>{/each}
-					{#if plan?.day === selected}<p>{m.dash_planned({ time: plan.time })} · {plan.cue}</p>{/if}
-					{#if selected >= today && day?.slot && !day.slot.row.met}<Button href={overview}>
-							{m.dash_plan()}
-						</Button>{/if}
+					<div class="flex flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4">
+						{#each day?.workouts ?? [] as entry (entry)}
+							<div>
+								<p class="font-semibold">
+									{entry.start.toLocaleTimeString(getLocale(), { timeStyle: 'short' })} · {recap(
+										entry
+									)}
+								</p>
+								{#if day?.slot}<p class="text-sm text-muted-foreground">
+										{reason(entry, day.slot.goal)}
+									</p>{/if}
+							</div>
+						{:else}<p>{m.dash_none()}</p>{/each}
+						{#if plan?.day === selected}<p>
+								{m.dash_planned({ time: plan.time })} · {plan.cue}
+							</p>{/if}
+					</div>
+					{@const canStart = tab === 'today' && selected === today}
+					{#if canStart || (selected >= today && day?.slot && !day.slot.row.met)}
+						<Dialog.Footer class="flex-col border-t px-5 py-4 sm:flex-col">
+							{#if canStart}
+								{@render startButton()}
+								<Plan {workout} triggerLabel={m.dash_plan()} />
+							{:else}
+								<Button href={overview}>{m.dash_plan()}</Button>
+							{/if}
+						</Dialog.Footer>
+					{/if}
 				{/if}
 			</Dialog.Content>
 		</Dialog.Root>
@@ -460,7 +467,7 @@
 		padding: 1rem;
 		background: var(--studio-paper);
 	}
-	[data-testid='planner-start'] > :global(button:first-child) {
+	:global(button.start-workout) {
 		background: linear-gradient(#ff935a, #ff793b);
 		border-color: #ff8e52;
 		color: #20180f;
@@ -470,7 +477,7 @@
 			inset 0 1px 1px #ffffff42,
 			0 3px 8px #0002;
 	}
-	[data-testid='planner-start'] > :global(button:first-child:hover) {
+	:global(button.start-workout:hover) {
 		background: #ff985e;
 		box-shadow: 0 4px 14px #ff8d492e;
 	}
