@@ -7,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Target from '@lucide/svelte/icons/target';
 	let { editor = false }: { editor?: boolean } = $props();
 	let custom = $state(false);
 	import { example, type Workout } from '#lib/workout.js';
@@ -51,6 +52,9 @@
 				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
 			</svg>
 		</Card.Root>
+		<Button variant="ghost" class="mr-2 ml-auto" href={resolve('/goals')}>
+			<Target data-icon="inline-start" />{m.goals()}
+		</Button>
 		<ToggleGroup.Root
 			type="single"
 			variant="outline"

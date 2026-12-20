@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { progress, type Goal } from '../src/lib/goals.ts';
 import { eligible, quickWorkout } from '../src/lib/minimal-workout.ts';
 import {
 	Session,
@@ -11,6 +12,60 @@ import {
 } from '../src/lib/workout.ts';
 import { demoFrames, exercises, Tracker, type PoseFrame } from '../src/lib/motion.ts';
 import schema from '../workoutDefinition.schema.json' with { type: 'json' };
+
+test('goal periods preserve month-end anchors and include the last day', () => {
+	const goal: Goal = {
+		start: '2024-01-31',
+		end: '2024-04-01',
+		period: 'monthly',
+		minimumNrOfWorkouts: 1,
+		createdAt: new Date(),
+		minimumDuration: 60
+	};
+	const rows = progress(
+		goal,
+		[{ start: new Date(2024, 3, 1, 23), duration: 60, exercises: 1 }],
+		'2024-05-01'
+	);
+	assert.deepEqual(
+		rows.map((r) => [r.start, r.end, r.met]),
+		[
+			['2024-03-31', '2024-04-01', true],
+			['2024-02-29', '2024-03-30', false],
+			['2024-01-31', '2024-02-28', false]
+		]
+	);
+});
+
+test('each workout must independently meet both the exercise and quality targets', () => {
+	const goal: Goal = {
+		start: '2026-03-20',
+		period: 'biweekly',
+		minimumNrOfWorkouts: 2,
+		createdAt: new Date(),
+		minimumQuality: 80,
+		minimumNrOfExercises: 3
+	};
+	const entry = { start: new Date(2026, 2, 29, 12), duration: 100, exercises: 3 };
+	const rows = progress(
+		goal,
+		[
+			entry,
+			{ ...entry, quality: 79 },
+			{ ...entry, quality: 90, exercises: 2 },
+			{ ...entry, quality: 80 },
+			{ ...entry, quality: 100 }
+		],
+		'2026-04-03'
+	);
+	assert.deepEqual(
+		rows.map((r) => [r.start, r.count, r.met]),
+		[
+			['2026-04-03', 0, false],
+			['2026-03-20', 2, true]
+		]
+	);
+});
 
 const encodedExample =
 	'eyJ2IjoxLCJyZXN0IjoxNSwic3RlcHMiOlt7ImV4ZXJjaXNlIjoic3F1YXQiLCJyZXBzIjoxMH0seyJleGVyY2lzZSI6Imp1bXBpbmctamFjayIsImR1cmF0aW9uIjoyMH0seyJyZXN0IjoxMH0seyJleGVyY2lzZSI6InBsYW5rIiwiaG9sZCI6MzB9XSwicmVwZWF0Ijp7InJvdW5kcyI6M319';

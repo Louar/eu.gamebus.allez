@@ -12,6 +12,7 @@
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Session, type Workout } from './workout';
 	import { activitySnapshot, type ActivityListener } from './lifecycle';
+	import { recording, saveWorkout } from './history';
 	import { Tracker, type ExerciseId, type PoseFrame, type TrackingUpdate } from './motion';
 	import { camera } from './camera';
 	import { workoutBusy } from './offline';
@@ -134,12 +135,23 @@
 		quality = null;
 		hold = 0;
 	}
+	let recordStart: { origin: number; clock: number } | undefined;
+	let storageFailed = $state(false);
 	function showSummary() {
 		if (stage === 'summary') return;
 		const started = stage !== 'practice';
 		stage = 'summary';
 		source?.close();
 		if (started) activity('finish');
+		if (recordStart && session.state === 'finished') {
+			void saveWorkout(
+				activitySnapshot(session),
+				recordStart.origin,
+				recordStart.clock,
+				now(),
+				model
+			).catch(() => (storageFailed = true));
+		}
 	}
 	function snapshot() {
 		if (session.state === 'finished') {
@@ -184,6 +196,7 @@
 			countdown = Math.max(0, deadline - t);
 			audio.countdown(countdown);
 			if (countdown <= 0) {
+				if (recording()) recordStart = { origin: Date.now() - t * 1000, clock: deadline };
 				session.start(deadline);
 				session.tick(t);
 				snapshot();
@@ -404,6 +417,7 @@
 		<div class="eyebrow flex items-center gap-2"><i></i>{m.private_session()}</div>
 		<h1 tabindex="-1" {@attach focusTitle}>{m.summary()}</h1>
 		<p>{m.summary_note()}</p>
+		{#if storageFailed}<p role="alert">{m.goal_storage_error()}</p>{/if}
 		<div class="my-6 grid grid-cols-1 gap-4 min-[400px]:grid-cols-2">
 			<Card.Root>
 				<Card.Header><Card.Title>{m.completed_rounds()}</Card.Title></Card.Header>

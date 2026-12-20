@@ -137,6 +137,9 @@ export function decodeWorkout(encoded: string): Workout {
 }
 
 export interface Result {
+	startedAt?: number;
+	endedAt?: number;
+	model?: string;
 	quality: number | null;
 	round: number;
 	stepIndex: number;
@@ -227,6 +230,7 @@ export class Session {
 			this.state = 'exercise';
 			this.tracker.reset(step.exercise);
 			this.current = {
+				startedAt: this.now,
 				quality: null,
 				round: this.round,
 				stepIndex: this.stepIndex,
@@ -242,7 +246,7 @@ export class Session {
 		}
 	}
 	private save(partial: boolean) {
-		if (this.current) this.results.push({ ...this.current, partial });
+		if (this.current) this.results.push({ ...this.current, endedAt: this.now, partial });
 		this.current = null;
 	}
 	private end() {
@@ -338,6 +342,7 @@ export class Session {
 		this.seenAt = u.status === 'lost' ? null : frame.timestamp;
 		this.refreshLost();
 		const r = this.current;
+		r.model = frame.provider;
 		r.quality = this.tracker.roundQuality;
 		r.reps += Number(u.rep);
 		r.held += u.held;
