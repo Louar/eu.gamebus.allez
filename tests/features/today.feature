@@ -23,6 +23,11 @@ Feature: Today and quick sessions
     Then I can revise my effort response before saving
     And I can inspect my recent workout without leaving Today
 
+  Scenario: Remove local data only after confirmation
+    Given Today is open in "en" at 390 pixels
+    When I can revise my effort response before saving
+    Then I can cancel or confirm deletion while keeping my preferences
+
   Scenario: Customize a randomized workout or schedule it instead
     Given Today is open in "en" at 320 pixels
     Then I can choose a suggested duration and open the planner from Today

@@ -2,13 +2,14 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { CalendarDays, ChartNoAxesColumn, ChevronRight, Play } from '@lucide/svelte';
+	import { CalendarDays, ChartNoAxesColumn, Play } from '@lucide/svelte';
 	import { Tabs } from 'bits-ui';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Calendar from './goals/Calendar.svelte';
-	import { date, range, requirement, form, recap, reason } from './goals/labels';
+	import { date, requirement, form, recap, reason } from './goals/labels';
+	import GoalHero from './goals/GoalHero.svelte';
 	import HomeProgress from './HomeProgress.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
@@ -39,12 +40,6 @@
 		!import.meta.env.SSR && (!!onactivity || page.url.searchParams.has('workout'))
 	);
 	const nl = getLocale() === 'nl';
-	const periods = {
-		daily: m.hero_daily,
-		weekly: m.hero_weekly,
-		biweekly: m.hero_biweekly,
-		monthly: m.hero_monthly
-	};
 	const progress = nl ? 'Voortgang' : 'Progress';
 	const todayLabel = nl ? 'Vandaag' : 'Today';
 	let tab = $state('today');
@@ -129,7 +124,7 @@
 				<rect width="40" height="40" fill="#f3713c" />
 				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
 			</svg>
-			<TodaySettings />
+			<TodaySettings onclear={refresh} />
 		</header>
 		<Tabs.Root bind:value={tab}>
 			<Card.Root
@@ -203,36 +198,12 @@
 					{#if ready}
 						<Card.Content class="flex flex-col gap-4 max-sm:px-4">
 							{#if row && goal}
-								{@const left = goal.minimumNrOfWorkouts - row.count}
-								<a
-									href={overview}
-									class="flex items-center gap-3 rounded-2xl bg-studio-paper p-3 hover:bg-muted sm:p-4"
-								>
-									<span
-										class="score"
-										style:--fill={`${Math.min(100, (row.count * 100) / goal.minimumNrOfWorkouts)}%`}
-									>
-										<b>{row.count}/{goal.minimumNrOfWorkouts}</b>
-									</span>
-									<div class="min-w-0 flex-1 text-sm">
-										<h2 class="text-base font-semibold">
-											{row.met
-												? m.hero_met()
-												: left === 1
-													? m.hero_one_left()
-													: m.hero_left({ n: left })}
-										</h2>
-										<p>
-											{requirement(goal)}
-											{nl ? 'per training' : 'each'}
-											{#if goal.minimumQuality !== undefined}
-												· {form(goal)}{/if}
-										</p>
-										<p class="text-muted-foreground">
-											{periods[goal.period]()} · {range(row.start, row.end)}
-										</p>
-									</div>
-									<ChevronRight aria-hidden="true" />
+								<a href={overview} class="rounded-2xl focus-visible:outline-offset-4">
+									<GoalHero
+										{goal}
+										{row}
+										summary={`${requirement(goal)} ${nl ? 'per training' : 'each'}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
+									/>
 								</a>
 								{#if !$saving}<Button
 										variant="link"
@@ -379,24 +350,6 @@
 {/if}
 
 <style>
-	.score {
-		display: grid;
-		place-items: center;
-		min-width: 4rem;
-		aspect-ratio: 1;
-		border-radius: 50%;
-		background: conic-gradient(var(--color-studio-orange) var(--fill), var(--border) 0);
-		padding: 5px;
-	}
-	.score b {
-		display: grid;
-		place-items: center;
-		background: var(--studio-paper);
-		border-radius: 50%;
-		width: 100%;
-		height: 100%;
-		font-variant-numeric: tabular-nums;
-	}
 	.week {
 		--flame: var(--color-studio-orange);
 		--glow: var(--color-studio-orange);

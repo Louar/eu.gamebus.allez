@@ -112,6 +112,13 @@ db.version(3).stores({
 	drafts: 'sessionId'
 });
 
+export async function clearLocalData() {
+	const tables = db.tables;
+	await db.transaction('rw', tables, async () => {
+		await Promise.all(tables.map((table) => table.clear()));
+	});
+}
+
 export async function saveDraft<T>(sessionId: string, state: T) {
 	if (!recording() || !sessionId) return false;
 	const draft = structuredClone({ sessionId, state });

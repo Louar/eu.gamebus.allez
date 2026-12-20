@@ -8,6 +8,7 @@
 	let {
 		goal,
 		row,
+		summary,
 		plan,
 		start,
 		planLater,
@@ -16,10 +17,15 @@
 		goal: Goal;
 		row: ReturnType<typeof progress>[number];
 		plan?: { day: string; time: string; cue: string };
-		start: () => void;
-		planLater: () => void;
-		review: () => void;
-	} = $props();
+	} & (
+		| { summary: string; start?: never; planLater?: never; review?: never }
+		| {
+				summary?: never;
+				start: () => void;
+				planLater: () => void;
+				review: () => void;
+		  }
+	) = $props();
 
 	const periods = {
 		daily: m.hero_daily,
@@ -126,97 +132,108 @@
 </script>
 
 <div class="hero">
-	<section>
+	<section class:compact={!!summary}>
 		<canvas aria-hidden="true" {@attach wave}></canvas>
 		<div class="overline">
 			<Target size={20} />{periods[goal.period]()}
-			<span>· {row.met ? range : m.hero_by({ date: full.format(new Date(row.end)) })}</span>
+			<span>
+				· {summary || row.met ? range : m.hero_by({ date: full.format(new Date(row.end)) })}
+			</span>
 		</div>
 		<h2>
 			{row.met ? m.hero_met() : left === 1 ? m.hero_one_left() : m.hero_left({ n: left })}<b>.</b>
 		</h2>
-		<div class="terms">
-			{#if row.met}
-				{row.count === 1 ? m.hero_one_counted() : m.hero_counted({ n: row.count })} · {range}
-			{:else}
-				{#if minutes}<span><Clock size={17} />{m.hero_duration({ n: minutes })}</span>{/if}
-				{#if exercises}<span><Dumbbell size={17} />{exercises}</span>{/if}
-				{#if goal.minimumQuality !== undefined}<span>
-						<Activity size={17} />{m.hero_form({ n: goal.minimumQuality })}
-					</span>{/if}
-			{/if}
-		</div>
-		<div class="actions">
-			{#if row.met}
-				<Button variant="outline" onclick={review}>
-					<Check data-icon="inline-start" />{m.hero_review()}
-				</Button>
-			{:else}
-				<Button data-variant="default" onclick={start}>
-					<Play fill="currentColor" data-icon="inline-start" />{minutes
-						? m.hero_start_minutes({ n: minutes })
-						: exercises
-							? m.hero_start_exercises({ exercises })
-							: m.hero_start()}
-				</Button>
-				<Button variant="outline" onclick={planLater}>
-					<CalendarDays data-icon="inline-start" />{plan ? m.hero_edit() : m.hero_plan()}
-				</Button>
-			{/if}
-		</div>
-		{#if plan && !row.met}
-			<Button variant="link" data-variant="link" onclick={planLater}>
-				{full.format(new Date(plan.day))} · {plan.time}{#if plan.cue}
-					· {plan.cue}{/if}
-			</Button>
-		{/if}
-		<button
-			type="button"
-			class="dial"
-			aria-label={m.hero_dial({ count: row.count, total })}
-			onclick={review}
-			onpointermove={inspect}
-			onpointerleave={() => (hovered = -1)}
-		>
-			<svg aria-hidden="true" viewBox="0 0 240 240" stroke-linecap="round" stroke-width="3.9">
-				{#each ticks as tick (tick.i)}
-					<g transform="rotate({tick.angle} 120 120)">
-						<line
-							x1="120"
-							y1="34"
-							x2="120"
-							y2="14"
-							class:lit={tick.index < row.count}
-							class:near={tick.index === hovered}
-							stroke={tick.index < row.count ? tick.color : '#474d51'}
-							style:animation-delay="{tick.i * 3}ms"
-						/>
-					</g>
-				{/each}
-			</svg>
-			<span class="readout" class:inspect={hovered >= 0}>
-				{#if hovered < 0}
-					<strong style:font-size="{Math.min(24, 76 / `${row.count}${total}`.length)}cqi">
-						{row.count}<em>/</em>{total}
-					</strong>
-					{total === 1 ? m.hero_workout() : m.hero_workouts()}
-				{:else if hit}
-					<strong>{short.format(new Date(hit.day))}</strong>
-					<span>
-						{m.hero_minutes({
-							n: Math.round(hit.workout.duration / 60)
-						})}{#if hit.workout.quality !== undefined}
-							· {Math.round(hit.workout.quality)}%{/if}
-					</span>
-				{:else if plan && hovered === row.count}
-					<strong>{short.format(new Date(plan.day))}</strong>{m.hero_planned()}
+		{#if summary}
+			<div class="terms">{summary}</div>
+			<div class="dial">{@render dial()}</div>
+		{:else}
+			<div class="terms">
+				{#if row.met}
+					{row.count === 1 ? m.hero_one_counted() : m.hero_counted({ n: row.count })} · {range}
 				{:else}
-					<strong>{m.hero_open()}</strong>{minutes ? m.hero_minutes({ n: minutes }) : exercises}
+					{#if minutes}<span><Clock size={17} />{m.hero_duration({ n: minutes })}</span>{/if}
+					{#if exercises}<span><Dumbbell size={17} />{exercises}</span>{/if}
+					{#if goal.minimumQuality !== undefined}<span>
+							<Activity size={17} />{m.hero_form({ n: goal.minimumQuality })}
+						</span>{/if}
 				{/if}
-			</span>
-		</button>
+			</div>
+			<div class="actions">
+				{#if row.met}
+					<Button variant="outline" onclick={review}>
+						<Check data-icon="inline-start" />{m.hero_review()}
+					</Button>
+				{:else}
+					<Button data-variant="default" onclick={start}>
+						<Play fill="currentColor" data-icon="inline-start" />{minutes
+							? m.hero_start_minutes({ n: minutes })
+							: exercises
+								? m.hero_start_exercises({ exercises })
+								: m.hero_start()}
+					</Button>
+					<Button variant="outline" onclick={planLater}>
+						<CalendarDays data-icon="inline-start" />{plan ? m.hero_edit() : m.hero_plan()}
+					</Button>
+				{/if}
+			</div>
+			{#if plan && !row.met}
+				<Button variant="link" data-variant="link" onclick={planLater}>
+					{full.format(new Date(plan.day))} · {plan.time}{#if plan.cue}
+						· {plan.cue}{/if}
+				</Button>
+			{/if}
+			<button
+				type="button"
+				class="dial"
+				aria-label={m.hero_dial({ count: row.count, total })}
+				onclick={review}
+				onpointermove={inspect}
+				onpointerleave={() => (hovered = -1)}
+			>
+				{@render dial()}
+			</button>
+		{/if}
 	</section>
 </div>
+
+{#snippet dial()}
+	<svg aria-hidden="true" viewBox="0 0 240 240" stroke-linecap="round" stroke-width="3.9">
+		{#each ticks as tick (tick.i)}
+			<g transform="rotate({tick.angle} 120 120)">
+				<line
+					x1="120"
+					y1="34"
+					x2="120"
+					y2="14"
+					class:lit={tick.index < row.count}
+					class:near={tick.index === hovered}
+					stroke={tick.index < row.count ? tick.color : '#474d51'}
+					style:animation-delay="{tick.i * 3}ms"
+				/>
+			</g>
+		{/each}
+	</svg>
+	<span class="readout" class:inspect={hovered >= 0}>
+		{#if hovered < 0}
+			<strong style:font-size="{Math.min(24, 76 / `${row.count}${total}`.length)}cqi">
+				{row.count}<em>/</em>{total}
+			</strong>
+			{#if !summary}{total === 1 ? m.hero_workout() : m.hero_workouts()}{/if}
+		{:else if hit}
+			<strong>{short.format(new Date(hit.day))}</strong>
+			<span>
+				{m.hero_minutes({
+					n: Math.round(hit.workout.duration / 60)
+				})}{#if hit.workout.quality !== undefined}
+					· {Math.round(hit.workout.quality)}%{/if}
+			</span>
+		{:else if plan && hovered === row.count}
+			<strong>{short.format(new Date(plan.day))}</strong>{m.hero_planned()}
+		{:else}
+			<strong>{m.hero_open()}</strong>{minutes ? m.hero_minutes({ n: minutes }) : exercises}
+		{/if}
+	</span>
+{/snippet}
 
 <style>
 	.hero {
@@ -242,7 +259,7 @@
 			inset 0 1px #ffffff17;
 	}
 	canvas,
-	.dial svg {
+	.dial :global(svg) {
 		position: absolute;
 		inset: 0;
 		width: 100%;
@@ -499,5 +516,37 @@
 		.actions {
 			flex-direction: column;
 		}
+	}
+	.compact {
+		grid-template-columns: minmax(0, 1fr) clamp(72px, 24cqi, 110px);
+		grid-template-rows: auto auto auto;
+		padding: 14px 4%;
+		border-radius: 17px;
+	}
+	.compact .overline {
+		grid-column: 1;
+		flex-wrap: wrap;
+		gap: 2px 6px;
+		font-size: 0.78rem;
+	}
+	.compact .overline :global(svg) {
+		width: 16px;
+	}
+	.compact .overline span {
+		white-space: nowrap;
+	}
+	.compact h2 {
+		margin: 6px 0;
+		font-size: clamp(1.25rem, 6cqi, 1.9rem);
+		align-self: center;
+	}
+	.compact .terms {
+		font-size: 0.83rem;
+	}
+	.compact .dial {
+		display: grid;
+		place-items: center;
+		grid-area: 1/2/4/3;
+		margin: -6px 0;
 	}
 </style>
