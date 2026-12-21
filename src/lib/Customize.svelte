@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { ArrowUpRight, ChevronDown, SlidersHorizontal } from '@lucide/svelte';
+	import { ArrowUpRight, ChevronDown, Shuffle, SlidersHorizontal } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
@@ -14,7 +14,10 @@
 	import {
 		maxSeconds,
 		muscleGroups,
-		randomizedSequence,
+		customize,
+		intervalCount,
+		restLimit,
+		shuffleSequence,
 		replacementOptions,
 		type Choices
 	} from './today.js';
@@ -24,9 +27,14 @@
 	let {
 		choices,
 		seconds,
+		minimum = 1,
 		apply
-	}: { choices: Choices; seconds: number; apply: (value: Choices, duration: number) => void } =
-		$props();
+	}: {
+		choices: Choices;
+		seconds: number;
+		minimum?: number;
+		apply: (value: Choices, duration: number) => void;
+	} = $props();
 	const nl = getLocale() === 'nl';
 	const filters = [
 		['standing', nl ? 'Alleen staand' : 'Standing only'],
@@ -37,6 +45,11 @@
 	let draft = $state<Choices>();
 	let duration = $state(30);
 	const options = $derived(draft ? replacementOptions(draft) : []);
+	const prepared = $derived(draft && customize(choices, draft));
+	const count = $derived(
+		Math.max(duration === seconds ? minimum : 1, intervalCount(choices, duration))
+	);
+	const limit = $derived(restLimit(count, duration));
 	function changeOpen(value: boolean) {
 		if (value) {
 			draft = $state.snapshot(choices);
@@ -87,9 +100,9 @@
 							if (v) duration = Number(v);
 						}}
 					>
-						{#each [1, 2, 5, 7] as minutes (minutes)}
-							<ToggleGroup.Item class="h-11 min-w-0 flex-1 px-0" value={String(minutes * 60)}>
-								{minutes} min
+						{#each [30, 120, 300, 600] as time (time)}
+							<ToggleGroup.Item class="h-11 min-w-0 flex-1 px-0" value={String(time)}>
+								{time === 30 ? '30 sec' : `${time / 60} min`}
 							</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
@@ -153,11 +166,21 @@
 							</Field.Group>
 						</Collapsible.Content>
 					</Collapsible.Root>
-					<Field.Description>
-						{nl
-							? 'Bij het bijwerken kiezen we willekeurig uit de passende oefeningen.'
-							: 'Updating picks exercises at random from those that match your preferences.'}
-					</Field.Description>
+					{#if prepared?.list.length}
+						<Field.Description aria-live="polite">
+							{prepared.list.slice(0, count).map(name).join(' · ')}
+						</Field.Description>
+						<Button
+							variant="secondary"
+							class="min-h-11"
+							disabled={options.length < 2}
+							onclick={() => {
+								if (prepared) edit.list = shuffleSequence(prepared, duration);
+							}}
+						>
+							<Shuffle data-icon="inline-start" />{nl ? 'Husselen' : 'Shuffle'}
+						</Button>
+					{/if}
 					<Button
 						variant="ghost"
 						class="min-h-11 whitespace-normal"
@@ -176,6 +199,15 @@
 							? 'Geen passende oefeningen. Pas je voorkeuren aan.'
 							: 'No exercises match. Change your preferences.'}
 					</p>
+				{:else if edit.rest > limit}
+					<p role="alert" class="w-full text-sm text-destructive">
+						{nl
+							? 'Er blijft minder dan 10 seconden per oefening over. Kies minder rust of meer tijd.'
+							: 'That leaves less than 10 seconds per exercise. Reduce rest or extend the workout.'}
+					</p>
+					<Button variant="outline" class="min-h-11 w-full" onclick={() => (edit.rest = limit)}>
+						{nl ? `Rust aanpassen naar ${limit} sec` : `Reduce rest to ${limit} sec`}
+					</Button>
 				{/if}
 				<Dialog.Close>
 					{#snippet child({ props })}
@@ -184,11 +216,10 @@
 				</Dialog.Close>
 				<Button
 					class="h-11"
-					disabled={!options.length}
+					disabled={!options.length || edit.rest > limit}
 					onclick={() => {
-						const list = randomizedSequence(edit, duration);
-						if (!list.length) return;
-						apply({ ...$state.snapshot(edit), list }, duration);
+						if (!prepared?.list.length || edit.rest > limit) return;
+						apply($state.snapshot(prepared), duration);
 						open = false;
 					}}
 				>

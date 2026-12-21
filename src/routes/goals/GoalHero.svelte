@@ -2,6 +2,8 @@
 	import { Activity, CalendarDays, Check, Clock, Dumbbell, Play, Target } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { Goal, progress } from '#lib/goals.js';
+	import { goalHeading } from '#lib/progress.js';
+	import { duration } from './labels';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -9,12 +11,14 @@
 		goal,
 		row,
 		summary,
+		returning = false,
 		plan,
 		start,
 		planLater,
 		review
 	}: {
 		goal: Goal;
+		returning?: boolean;
 		row: ReturnType<typeof progress>[number];
 		plan?: { day: string; time: string; cue: string };
 	} & (
@@ -38,7 +42,7 @@
 	const full = new Intl.DateTimeFormat(getLocale(), { ...options, weekday: 'short' });
 	const range = $derived(short.formatRange(new Date(row.start), new Date(row.end)));
 	const total = $derived(goal.minimumNrOfWorkouts);
-	const left = $derived(total - row.count);
+	const heading = $derived(goalHeading(goal, row.count, returning, getLocale() === 'nl'));
 	const minutes = $derived((goal.minimumDuration ?? 0) / 60);
 	const exercises = $derived(
 		goal.minimumNrOfExercises === 1
@@ -137,19 +141,17 @@
 		<div class="overline">
 			<Target size={20} />{periods[goal.period]()}
 			<span>
-				· {summary || row.met ? range : m.hero_by({ date: full.format(new Date(row.end)) })}
+				· {range}
 			</span>
 		</div>
-		<h2>
-			{row.met ? m.hero_met() : left === 1 ? m.hero_one_left() : m.hero_left({ n: left })}<b>.</b>
-		</h2>
+		<h2>{heading.title}</h2>
 		{#if summary}
-			<div class="terms">{summary}</div>
+			<div class="terms">{heading.detail ?? summary}</div>
 			<div class="dial">{@render dial()}</div>
 		{:else}
 			<div class="terms">
 				{#if row.met}
-					{row.count === 1 ? m.hero_one_counted() : m.hero_counted({ n: row.count })} · {range}
+					{heading.detail ?? range}
 				{:else}
 					{#if minutes}<span><Clock size={17} />{m.hero_duration({ n: minutes })}</span>{/if}
 					{#if exercises}<span><Dumbbell size={17} />{exercises}</span>{/if}
@@ -222,9 +224,7 @@
 		{:else if hit}
 			<strong>{short.format(new Date(hit.day))}</strong>
 			<span>
-				{m.hero_minutes({
-					n: Math.round(hit.workout.duration / 60)
-				})}{#if hit.workout.quality !== undefined}
+				{duration(hit.workout.duration)}{#if hit.workout.quality !== undefined}
 					· {Math.round(hit.workout.quality)}%{/if}
 			</span>
 		{:else if plan && hovered === row.count}
@@ -295,9 +295,6 @@
 		line-height: 1.13;
 		margin: 17px 0 13px;
 		text-wrap: balance;
-	}
-	b {
-		color: #ff8146;
 	}
 	.terms {
 		flex-wrap: wrap;

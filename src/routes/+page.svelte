@@ -3,13 +3,14 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
-	import { simulateHistory } from '#lib/goal-preview.js';
+	import { plannedSeconds } from '#lib/calendar.js';
 	import { Tabs } from 'bits-ui';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Calendar from './goals/Calendar.svelte';
-	import { date, requirement, form, recap, reason } from './goals/labels';
+	import { date, requirement, form, exercises } from './goals/labels';
+	import SessionDetail from './goals/SessionDetail.svelte';
 	import GoalHero from './goals/GoalHero.svelte';
 	import GoalEditor from './goals/GoalEditor.svelte';
 	import HomeProgress from './HomeProgress.svelte';
@@ -18,18 +19,18 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { getEmbed } from '#lib/embed.js';
 	import { updateLocked } from '#lib/offline.js';
-	import { history, type HistoryData } from '#lib/history.js';
-	import { localDay, validMoment } from '#lib/goals.js';
+	import { history, recording, type HistoryData } from '#lib/history.js';
+	import { localDay, validMoment, type Entry } from '#lib/goals.js';
 	import { progressIndex } from '#lib/progress.js';
 	import { saving, applyOverrides } from '#lib/preferences.js';
 	import { startWorkout } from '#lib/start.js';
-	import { clock, name } from '#lib/words.js';
+	import { clock } from '#lib/words.js';
 	import {
 		circuit,
 		prepareToday,
 		readChoices,
 		remember,
-		replacementOptions,
+		feasibility,
 		type Choices
 	} from '#lib/today.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
@@ -47,15 +48,8 @@
 	let tab = $state('today');
 	let creatingGoal = $state(false);
 	const overview = resolve('goals/#overview');
-	let real = $state.raw<HistoryData>({ workouts: [], goals: [], coverage: [], plan: undefined });
-	let simulation = $state(false);
-	let simulatingWorkout = $state(false);
-	let simulated = $state.raw<HistoryData['workouts']>([]);
+	let data = $state.raw<HistoryData>({ workouts: [], goals: [], coverage: [], plan: undefined });
 	let today = $state(localDay(new Date()));
-	const sample = $derived(simulation ? simulateHistory(today) : undefined);
-	const data = $derived(
-		sample ? { ...sample, workouts: [...simulated, ...sample.workouts] } : real
-	);
 	let choices = $state.raw(readChoices());
 	let duration = $state<number>();
 	let ready = $state(false);
@@ -68,8 +62,34 @@
 	const workout = $derived(
 		seconds === prepared.suggested ? prepared.workout : circuit(choices, seconds)
 	);
-	const first = $derived(workout.steps[0]);
+	const total = $derived(plannedSeconds(workout));
+	const lengthLabel = $derived(
+		new Intl.NumberFormat(getLocale(), {
+			style: 'unit',
+			unit: total % 60 ? 'second' : 'minute',
+			unitDisplay: 'long'
+		}).format(total % 60 ? total : total / 60)
+	);
+	const preview = $derived.by(() => {
+		const { standing, quiet } = feasibility(workout);
+		const count = workout.steps.filter((step) => 'exercise' in step).length;
+		return [
+			exercises(count),
+			standing
+				? nl
+					? 'Alleen staand'
+					: 'Standing only'
+				: nl
+					? 'Ook grondoefeningen'
+					: 'Includes floor exercises',
+			quiet ? (nl ? 'Zonder springen' : 'No jumping') : nl ? 'Met sprongen' : 'Includes jumps'
+		].join(' · ');
+	});
+	const index = $derived(progressIndex(data, today));
+	const row = $derived(index.days.get(today)?.slot?.row);
 	const startLabel = $derived.by(() => {
+		if (!goal) return m.hero_start();
+		if (row?.met) return nl ? 'Nog een training doen' : 'Do another workout';
 		const count = goal?.minimumNrOfExercises;
 		if (count && !goal?.minimumDuration && seconds === prepared.suggested) {
 			return m.hero_start_exercises({
@@ -80,22 +100,22 @@
 			? `${m.hero_start()} · ${clock(seconds)}`
 			: m.hero_start_minutes({ n: seconds / 60 });
 	});
-	const easySeconds = $derived(Math.max(30, Math.min(300, Math.floor(seconds / 10) * 5)));
-	const index = $derived(progressIndex(data, today));
-	const row = $derived(index.days.get(today)?.slot?.row);
 	let now = $state(Date.now());
 	const plan = $derived(
 		data.plan &&
 			row &&
 			data.plan.goal === goal?.start &&
-			data.plan.period === row.start &&
-			validMoment(data.plan.day, data.plan.time, new Date(now), row.end)
+			data.plan.day >= row.effectiveStart &&
+			validMoment(data.plan.day, data.plan.time, new Date(now), row.effectiveEnd)
 			? data.plan
 			: undefined
 	);
 	let selected = $state('');
 	const day = $derived(index.days.get(selected));
-	function inspect(value: string) {
+	let session = $state.raw<Entry>();
+	const details = $derived(session ? [session] : (day?.workouts ?? []));
+	function inspect(value: string, entry?: Entry) {
+		session = entry;
 		selected = value;
 	}
 	function apply(value: Choices, n: number) {
@@ -105,41 +125,15 @@
 	}
 	function startPrepared() {
 		selected = '';
-		if (sample) simulatingWorkout = true;
-		else startWorkout(workout);
-	}
-	function toggleSimulation(enabled: boolean) {
-		simulation = enabled;
-		simulated = [];
-		selected = '';
-	}
-	function finishSimulation(hit: boolean) {
-		if (!sample || !goal) return;
-		const end = new Date();
-		const length = hit ? Math.max(seconds, goal.minimumDuration ?? 0) : 30;
-		const exercises = hit ? Math.max(workout.steps.length, goal.minimumNrOfExercises ?? 0) : 1;
-		simulated = [
-			{
-				id: -1 - simulated.length,
-				workoutTemplateId: 0,
-				status: 'completed',
-				start: new Date(Math.max(+end - length * 1000, Date.parse(`${today}T00:00`))),
-				end,
-				duration: length,
-				exercises,
-				quality: Math.max(86, goal.minimumQuality ?? 0),
-				activeExerciseTime: Math.max(0, length - (exercises - 1) * (workout.rest ?? 0))
-			},
-			...simulated
-		];
-		simulatingWorkout = false;
+		startWorkout(workout);
 	}
 	function refresh() {
 		now = Date.now();
 		today = localDay(new Date(now));
 		history()
 			.then((result) => {
-				real = result;
+				data = result;
+				saving.set(recording());
 				unavailable = false;
 			})
 			.catch(() => (unavailable = true))
@@ -168,53 +162,46 @@
 			content="#f8f8f4"
 		/>{/if}
 </svelte:head>
-{#snippet startButton()}
+{#snippet startButton(label?: string)}
 	<Button
 		class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
 		disabled={$updateLocked}
 		onclick={startPrepared}
 	>
-		<Play fill="currentColor" data-icon="inline-start" />{startLabel}
+		<Play fill="currentColor" data-icon="inline-start" />{label ?? startLabel}
 	</Button>
 {/snippet}
 {#snippet goalCard()}
-	<Card.Root class="gap-3 rounded-2xl bg-studio-paper p-4 text-center shadow-none">
-		<Card.Header class="gap-1 px-0">
-			<Card.Title>{nl ? 'Train met een doel' : 'Train with a goal'}</Card.Title>
-			<Card.Description>
-				{nl
-					? 'Kies hoe vaak je wilt trainen en volg je voortgang.'
-					: 'Choose how often you want to exercise and track your progress.'}
-			</Card.Description>
-		</Card.Header>
-		<Card.Footer class="p-0">
-			<Dialog.Root bind:open={creatingGoal}>
-				<Dialog.Trigger>
-					{#snippet child({ props })}
-						<Button {...props} class="min-h-11 w-full whitespace-normal" variant="outline">
-							<Target data-icon="inline-start" />{nl
-								? 'Persoonlijk doel stellen'
-								: 'Set a personal goal'}
-						</Button>
-					{/snippet}
-				</Dialog.Trigger>
-				<Dialog.Content
-					class="home-goal flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-0"
-				>
-					<GoalEditor
-						{data}
-						{today}
-						showSimulation={false}
-						close={() => (creatingGoal = false)}
-						onsaved={() => {
-							duration = undefined;
-							refresh();
-						}}
-					/>
-				</Dialog.Content>
-			</Dialog.Root>
-		</Card.Footer>
-	</Card.Root>
+	<div class="text-center">
+		<p class="text-sm text-muted-foreground">
+			{nl ? 'Wil je vaker bewegen?' : 'Want to exercise more regularly?'}
+		</p>
+		<Dialog.Root bind:open={creatingGoal}>
+			<Dialog.Trigger>
+				{#snippet child({ props })}
+					<Button {...props} class="min-h-11 w-full whitespace-normal" variant="ghost">
+						<Target data-icon="inline-start" />{nl
+							? 'Persoonlijk doel stellen'
+							: 'Set a personal goal'}
+					</Button>
+				{/snippet}
+			</Dialog.Trigger>
+			<Dialog.Content
+				class="home-goal flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-0"
+			>
+				<GoalEditor
+					{data}
+					{today}
+					showSimulation={false}
+					close={() => (creatingGoal = false)}
+					onsaved={() => {
+						duration = undefined;
+						refresh();
+					}}
+				/>
+			</Dialog.Content>
+		</Dialog.Root>
+	</div>
 {/snippet}
 {#if planner}
 	<PlannerPage />
@@ -225,7 +212,7 @@
 				<rect width="40" height="40" fill="#f3713c" />
 				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
 			</svg>
-			<TodaySettings onclear={refresh} {simulation} onSimulationChange={toggleSimulation} />
+			<TodaySettings onclear={refresh} />
 		</header>
 		<Tabs.Root bind:value={tab}>
 			<Card.Root
@@ -260,13 +247,13 @@
 				</Card.Header>
 				<Tabs.Content value="progress">
 					{#if ready && !unavailable}<Card.Content class="flex flex-col gap-4 max-sm:px-4">
-							{#if noGoal && tab === 'progress'}{@render goalCard()}{:else if !noGoal && !sample}<Button
+							{#if noGoal && tab === 'progress'}{@render goalCard()}{:else if !noGoal}<Button
 									variant="outline"
 									href={overview}
 								>
 									{nl ? 'Doel beheren' : 'Manage goal'}
 								</Button>{/if}
-							{#key simulation}<HomeProgress {index} {data} {inspect} {simulation} />{/key}
+							<HomeProgress {index} {data} {inspect} />
 						</Card.Content>{/if}
 				</Tabs.Content>
 				<Tabs.Content value="today" class="flex flex-col gap-4">
@@ -278,6 +265,7 @@
 										<GoalHero
 											{goal}
 											{row}
+											returning={index.returning && $saving}
 											summary={`${requirement(goal)} ${nl ? 'per training' : 'each'}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
 										/>
 										<button
@@ -289,11 +277,26 @@
 										></button>
 									</div>
 								{/if}
-								<div data-testid="planner-start" class="grid grid-cols-2 gap-2">
+								<p class="text-center text-sm text-muted-foreground">{lengthLabel} · {preview}</p>
+								<div data-testid="planner-start" class="flex flex-col gap-2">
 									{@render startButton()}
-									<Plan {workout} />
+									<div class="grid grid-cols-2 gap-2">
+										<Customize
+											{choices}
+											{seconds}
+											{apply}
+											minimum={seconds === prepared.suggested
+												? goal.minimumNrOfExercises
+												: undefined}
+										/>
+										<Plan
+											{workout}
+											workouts={data.workouts}
+											nextPeriod={row?.met ? goal : undefined}
+										/>
+									</div>
 								</div>
-								{#if !$saving && !sample}<Button
+								{#if !$saving}<Button
 										variant="link"
 										class="h-auto min-h-11 whitespace-normal"
 										href={overview}
@@ -304,7 +307,6 @@
 									</Button>{/if}
 								<div class="week">
 									{#key today + row?.start}<Calendar
-											mondayFirst
 											history={index}
 											{today}
 											{plan}
@@ -312,58 +314,33 @@
 										/>{/key}
 								</div>
 							{:else}
-								<section class="flex flex-col gap-3" class:intro={noGoal}>
-									<div class="flex flex-col gap-1 text-center">
-										<h2 class="text-lg font-semibold">
-											{prepared.returning
-												? nl
-													? 'Welkom terug!'
-													: 'Welcome back!'
-												: workout.steps.length === 1 && 'exercise' in first
-													? name(first.exercise)
-													: choices.easy
-														? nl
-															? 'Rustige training'
-															: 'Gentle movement'
-														: choices.standing
-															? nl
-																? 'Staande training'
-																: 'Standing workout'
-															: nl
-																? 'Eenmalige training'
-																: 'One-off workout'}
-										</h2>
-										<p class="text-sm text-muted-foreground">
-											{nl ? 'Totale tijd incl. rust' : 'Total time incl. rest'} · {clock(seconds)}
-										</p>
+								<section class="flex flex-col gap-3 pt-3 text-center">
+									<h2 class="text-2xl font-semibold tracking-tight">
+										{nl ? 'Klaar om te bewegen?' : 'Ready to move?'}
+									</h2>
+									<div>
+										<p class="text-xl font-semibold">{lengthLabel}</p>
+										<p class="text-sm text-muted-foreground">{preview}</p>
 									</div>
 									<div data-testid="planner-start" class="flex flex-col gap-2">
 										{@render startButton()}
-										{#if prepared.next}<Plan {workout} />{/if}
-										{#if !sample && prepared.returning && replacementOptions( { ...choices, easy: true } ).length}
-											<Button
-												variant="outline"
-												class="h-auto min-h-11 w-full whitespace-normal"
-												disabled={$updateLocked}
-												onclick={() =>
-													startWorkout(circuit({ ...choices, easy: true }, easySeconds))}
-											>
-												{nl ? 'Rustig opbouwen' : 'Ease back in'} · {clock(easySeconds)}
+										<Customize {choices} {seconds} {apply} />
+										{#if prepared.next}
+											<Plan {workout} workouts={data.workouts} />
+											<Button variant="link" href={overview}>
+												{nl ? 'Doel beheren' : 'Manage goal'} · {date(prepared.next.start)}
 											</Button>
 										{/if}
 									</div>
-									{#if temporary}<p role="status">
-											{nl
-												? 'Voorkeuren gelden alleen in dit tabblad.'
-												: 'Preferences apply only in this tab.'}
-										</p>{/if}
-									{#if !sample}<Customize {choices} {seconds} {apply} />{/if}
 								</section>
 							{/if}
+							{#if temporary}<p role="status">
+									{nl
+										? 'Voorkeuren gelden alleen in dit tabblad.'
+										: 'Preferences apply only in this tab.'}
+								</p>{/if}
 							{#if noGoal && tab === 'today'}
-								<div class="flex items-center gap-3 text-sm text-muted-foreground">
-									<Separator class="flex-1" />{nl ? 'of' : 'or'}<Separator class="flex-1" />
-								</div>
+								<Separator />
 								{@render goalCard()}
 							{/if}
 						</Card.Content>
@@ -371,22 +348,6 @@
 				</Tabs.Content>
 			</Card.Root>
 		</Tabs.Root>
-		{#if sample}
-			<Dialog.Root bind:open={simulatingWorkout}>
-				<Dialog.Content>
-					<Dialog.Header>
-						<Dialog.Title>{m.preview_train()}</Dialog.Title><Dialog.Description>
-							{m.preview_choose()}
-						</Dialog.Description>
-					</Dialog.Header>
-					<Dialog.Footer>
-						<Button variant="outline" onclick={() => finishSimulation(false)}>
-							{m.goal_miss()}
-						</Button><Button onclick={() => finishSimulation(true)}>{m.preview_hit()}</Button>
-					</Dialog.Footer>
-				</Dialog.Content>
-			</Dialog.Root>
-		{/if}
 		<Dialog.Root
 			open={!!selected}
 			onOpenChange={(open) => {
@@ -400,36 +361,32 @@
 					<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 						<Dialog.Title>{date(selected, { dateStyle: 'full' })}</Dialog.Title>
 						<Dialog.Description>
-							{day?.slot
-								? `${requirement(day.slot.goal)} · ${form(day.slot.goal)}`
-								: m.dash_empty()}
+							{day?.slot ? requirement(day.slot.goal) : m.dash_empty()}
 						</Dialog.Description>
 					</Dialog.Header>
 					<div class="flex flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4">
-						{#each day?.workouts ?? [] as entry (entry)}
-							<div>
-								<p class="font-semibold">
-									{entry.start.toLocaleTimeString(getLocale(), { timeStyle: 'short' })} · {recap(
-										entry
-									)}
-								</p>
-								{#if day?.slot}<p class="text-sm text-muted-foreground">
-										{reason(entry, day.slot.goal)}
-									</p>{/if}
-							</div>
+						{#each details as entry (entry)}
+							<SessionDetail {entry} goal={day?.slot?.goal} {today} />
 						{:else}<p>{m.dash_none()}</p>{/each}
 						{#if plan?.day === selected}<p>
 								{m.dash_planned({ time: plan.time })} · {plan.cue}
 							</p>{/if}
 					</div>
-					{@const canStart = tab === 'today' && selected === today}
-					{#if canStart || (selected >= today && day?.slot && !day.slot.row.met)}
+					{@const activity = details.length > 0}
+					{#if activity || selected >= today}
 						<Dialog.Footer class="flex-col border-t px-5 py-4 sm:flex-col">
-							{#if canStart}
+							{#if activity}
+								{@render startButton(nl ? 'Nog een training starten' : 'Start another workout')}
+							{:else if selected === today}
 								{@render startButton()}
-								<Plan {workout} triggerLabel={m.dash_plan()} />
-							{:else}
-								<Button href={overview}>{m.dash_plan()}</Button>
+							{/if}
+							{#if selected >= today}
+								<Plan
+									{workout}
+									workouts={data.workouts}
+									day={selected}
+									triggerLabel={m.dash_plan()}
+								/>
 							{/if}
 						</Dialog.Footer>
 					{/if}
@@ -461,12 +418,6 @@
 	:global(.home-goal [data-slot='dialog-footer']) {
 		bottom: 0;
 		border-top: 1px solid var(--border);
-	}
-	.intro {
-		border: 1px solid var(--border);
-		border-radius: var(--radius-2xl, 1rem);
-		padding: 1rem;
-		background: var(--studio-paper);
 	}
 	:global(button.start-workout) {
 		background: linear-gradient(#ff935a, #ff793b);

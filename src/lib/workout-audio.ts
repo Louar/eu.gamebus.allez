@@ -10,15 +10,11 @@ type Cue =
 	| 'rest-complete'
 	| 'workout-complete';
 
-const encouragement = {
-	en: ['Keep going!', 'You’ve got this!', 'Nice work!', 'Stay strong!'],
-	nl: ['Ga zo door!', 'Je kunt het!', 'Goed bezig!', 'Hou vol!']
-};
-
 export function workoutAudio(
 	enabled: () => boolean,
 	locale: () => string,
-	name: (id: ExerciseId) => string
+	name: (id: ExerciseId) => string,
+	spoken: () => boolean = () => true
 ) {
 	const clips = new Map<Cue, HTMLAudioElement>();
 	let speech: SpeechSynthesisUtterance | undefined;
@@ -26,7 +22,7 @@ export function workoutAudio(
 		resting = false,
 		previewed = false;
 	let lastSecond = Infinity,
-		encourageAt = Infinity;
+		halfway = Infinity;
 
 	function play(cue: Cue) {
 		if (!enabled() || typeof Audio === 'undefined') return;
@@ -39,24 +35,39 @@ export function workoutAudio(
 		});
 	}
 	function silence() {
-		if (speech) speechSynthesis.cancel();
+		if (speech) {
+			try {
+				speechSynthesis.cancel();
+			} catch {
+				/* Voice service unavailable. */
+			}
+		}
 		speech = undefined;
 	}
 	function say(text: string) {
 		if (
 			!enabled() ||
+			!spoken() ||
 			typeof speechSynthesis === 'undefined' ||
 			typeof SpeechSynthesisUtterance === 'undefined'
 		)
 			return;
 		silence();
-		const prompt = new SpeechSynthesisUtterance(text);
-		prompt.lang = locale() === 'nl' ? 'nl-NL' : 'en-US';
-		prompt.onend = prompt.onerror = () => {
-			if (speech === prompt) speech = undefined;
-		};
-		speech = prompt;
-		speechSynthesis.speak(prompt);
+		try {
+			const voices = speechSynthesis.getVoices?.();
+			const voice = voices?.find((v) => v.lang.split('-')[0] === locale());
+			if (voices && !voice) return;
+			const prompt = new SpeechSynthesisUtterance(text);
+			if (voice) prompt.voice = voice;
+			prompt.lang = locale() === 'nl' ? 'nl-NL' : 'en-US';
+			prompt.onend = prompt.onerror = () => {
+				if (speech === prompt) speech = undefined;
+			};
+			speech = prompt;
+			speechSynthesis.speak(prompt);
+		} catch {
+			speech = undefined;
+		}
 	}
 	function countdown(remaining: number) {
 		const second = Math.ceil(remaining);
@@ -67,6 +78,12 @@ export function workoutAudio(
 	function update(session: Session, next: ExerciseId | null) {
 		if (session.state !== 'exercise' && session.state !== 'rest') return;
 		const { step, elapsed, current } = session;
+		const nl = locale() === 'nl';
+		const limit = session.circuitRemaining ?? Infinity;
+		const remaining = Math.min(
+			limit,
+			session.remaining ?? ('hold' in step ? step.hold - (current?.continuous ?? 0) : Infinity)
+		);
 		// Epochs also change on pause and camera interruptions, not just transitions.
 		const key = `${session.round}:${session.stepIndex}:${session.state}:${'exercise' in step ? step.exercise : ''}`;
 		if (key !== previous) {
@@ -75,41 +92,64 @@ export function workoutAudio(
 			previous = key;
 			resting = 'rest' in step;
 			lastSecond = Infinity;
-			encourageAt = elapsed + 8 + Math.random() * 10;
+			halfway = !resting && remaining >= 20 ? elapsed + remaining / 2 : Infinity;
+			previewed = false;
 			if ('exercise' in step) {
-				previewed = false;
-				say(`${locale() === 'nl' ? 'We doen nu' : 'Let’s do'}: ${name(step.exercise)}`);
+				if (remaining >= 3) say(`${nl ? 'We doen nu' : 'Let’s do'}: ${name(step.exercise)}`);
+			} else if (remaining >= 3) {
+				previewed = true;
+				const rest = nl ? 'Rust.' : 'Rest.';
+				if (next)
+					say(
+						remaining < 5
+							? `${nl ? 'Hierna' : 'Next up'}: ${name(next)}`
+							: `${rest} ${nl ? 'Volgende oefening' : 'Next exercise'}. ${name(next)}.`
+					);
+				else say(rest);
 			}
 		}
-		const limit = session.circuitRemaining ?? Infinity;
-		const remaining =
-			session.remaining ?? ('hold' in step ? step.hold - (current?.continuous ?? 0) : Infinity);
-		countdown(Math.min(limit, remaining));
-		const nearEnd = remaining <= 6 || ('reps' in step && step.reps - (current?.reps ?? 0) <= 2);
+		const five = lastSecond > 5 && remaining > 4 && remaining <= 5;
+		countdown(remaining);
+		const nearEnd = remaining <= 10 || ('reps' in step && step.reps - (current?.reps ?? 0) <= 2);
 		const { steps, rest } = session.workout;
 		const immediate = !rest && 'exercise' in (steps[session.stepIndex + 1] ?? steps[0]);
-		if (next && !previewed && (resting || (immediate && nearEnd && (current?.elapsed ?? 0) >= 3))) {
+		if (
+			!resting &&
+			next &&
+			!previewed &&
+			immediate &&
+			nearEnd &&
+			remaining >= 3 &&
+			(current?.elapsed ?? 0) >= 4
+		) {
 			previewed = true;
-			say(`${locale() === 'nl' ? 'Hierna' : 'Next up'}: ${name(next)}`);
-		} else if (!resting && !nearEnd && limit > 6 && elapsed >= encourageAt && !speech) {
-			const phrases = encouragement[locale() === 'nl' ? 'nl' : 'en'];
-			say(phrases[Math.floor(Math.random() * phrases.length)]);
-			encourageAt = elapsed + 12 + Math.random() * 12;
+			say(`${nl ? 'Hierna' : 'Next up'}: ${name(next)}`);
+		} else if (five && !speech && !resting && (current?.elapsed ?? 0) >= 4) {
+			say(nl ? 'Nog vijf seconden.' : 'Five seconds.');
+		} else if (!nearEnd && elapsed >= halfway && !speech) {
+			say(nl ? 'Halverwege.' : 'Halfway.');
 		}
+		if (elapsed >= halfway) halfway = Infinity;
 	}
 	return {
-		prepare(id: ExerciseId) {
+		prepare(id: ExerciseId, seconds = 3) {
 			lastSecond = Infinity;
 			resting = false;
-			say(`${locale() === 'nl' ? 'Maak je klaar voor' : 'Get ready for'}: ${name(id)}`);
+			const nl = locale() === 'nl';
+			say(
+				seconds === 10
+					? `${nl ? 'Volgende oefening' : 'Next exercise'}. ${name(id)}. ${nl ? 'Tien seconden om je klaar te maken.' : 'Ten seconds to get ready.'}`
+					: `${nl ? 'Maak je klaar voor' : 'Get ready for'}: ${name(id)}`
+			);
 		},
 		countdown,
 		update,
 		rep: () => play('rep'),
 		complete: (quality: number | null) =>
 			play(quality !== null && quality > 80 ? 'exercise-complete-excellent' : 'exercise-complete'),
-		finish(partial: boolean) {
+		finish(partial: boolean, completed = true) {
 			silence();
+			if (completed) say(locale() === 'nl' ? 'Training voltooid.' : 'Workout complete.');
 			if (partial) play('workout-complete');
 			else if (resting) play('rest-complete');
 		},

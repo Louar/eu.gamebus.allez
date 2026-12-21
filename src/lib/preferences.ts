@@ -1,25 +1,28 @@
 import { get, writable } from 'svelte/store';
 import { recording } from './history';
 import { workerRequest, type Model } from './offline';
+import { storageKey } from './scenarios.ts';
 
-type Choices = { sound: boolean; camera: boolean };
+type Choices = { sound: boolean; camera: boolean; speech: boolean };
 export const saving = writable(false, (set) => set(recording()));
 export const storageError = writable(false);
 
 function read(key: keyof Choices) {
 	try {
-		return localStorage.getItem(`alez.${key}`) !== '0';
+		const value = localStorage.getItem(storageKey(`alez.${key}`));
+		return key === 'speech' ? value === '1' : value !== '0';
 	} catch {
-		return true;
+		return key !== 'speech';
 	}
 }
 
-const stored = { sound: read('sound'), camera: read('camera') };
+const stored = { sound: read('sound'), camera: read('camera'), speech: read('speech') };
 export const preferences = writable({ ...stored });
 
 // Links can override a choice for one launch without changing device preferences.
 export function applyOverrides(params: Pick<URLSearchParams, 'has' | 'get'>) {
 	preferences.set({
+		speech: stored.speech,
 		sound: params.has('sound') ? params.get('sound') !== '0' : stored.sound,
 		camera: params.has('camera') ? params.get('camera') !== '0' : stored.camera
 	});
@@ -30,7 +33,7 @@ export function remember(key: keyof Choices, enabled: boolean) {
 	stored[key] = enabled;
 	preferences.update((current) => ({ ...current, [key]: enabled }));
 	try {
-		localStorage.setItem(`alez.${key}`, enabled ? '1' : '0');
+		localStorage.setItem(storageKey(`alez.${key}`), enabled ? '1' : '0');
 	} catch {
 		storageError.set(true);
 	}

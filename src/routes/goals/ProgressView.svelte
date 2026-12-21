@@ -33,11 +33,11 @@
 	const pinned = $derived(scope.days.get(pinnedStart)?.slot ?? scope.periods.at(-1));
 	const selected = $derived(scope.days.get(hovering)?.slot ?? pinned);
 	function preview(slot?: Slot) {
-		hovering = slot?.row.start ?? '';
+		hovering = slot?.row.effectiveStart ?? '';
 	}
 	function pin(slot: Slot) {
 		hovering = '';
-		pinnedStart = slot.row.start;
+		pinnedStart = slot.row.effectiveStart;
 	}
 	function choose(value: string) {
 		hovering = '';
@@ -46,7 +46,7 @@
 	function reset() {
 		if (!scope.days.has(today)) choose('');
 		hovering = '';
-		pinnedStart = index.days.get(today)?.slot?.row.start ?? '';
+		pinnedStart = index.days.get(today)?.slot?.row.effectiveStart ?? '';
 	}
 	function details(slot: Slot) {
 		pin(slot);
@@ -82,7 +82,7 @@
 			<ActivityMap {scope} {today} {selected} {pinned} {plan} {preview} {pin} {inspect} {reset} />
 			{#if selected}
 				{@const { goal, row } = selected}
-				{@const open = row.end >= today}
+				{@const open = row.effectiveEnd >= today}
 				{@const left = goal.minimumNrOfWorkouts - row.count}
 				{@const saved = row.entries.reduce((n, e) => n + e.attempts.length, 0)}
 				<Card.Root class="min-w-0 gap-4 rounded-[19px] py-5" data-testid="period-card">
@@ -113,7 +113,7 @@
 									: left === 0
 										? m.hero_met()
 										: open
-											? m.progress_left({ n: left, date: full(row.end) })
+											? m.progress_left({ n: left, date: full(row.effectiveEnd) })
 											: m.progress_short({ n: left })}
 							</p>
 						</div>

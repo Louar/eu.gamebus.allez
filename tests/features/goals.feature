@@ -4,7 +4,7 @@ Feature: Personal workout goals
     Then the dashboard separates live progress from closed weeks
     When I inspect Friday's workout and compare the next goal
     And I plan a Monday workout and reload
-    Then the dashboard separates live progress from closed weeks
+    Then a new week begins without credit for the plan
     And my Monday plan can be edited without counting as a workout
 
   Scenario: Inspect historical goals without changing the live target

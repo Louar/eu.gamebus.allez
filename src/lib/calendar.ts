@@ -1,6 +1,18 @@
 import { encodeWorkout, type Workout } from './workout.ts';
 import { workoutDefaults } from './minimal-workout.ts';
 
+export function workoutTitle(seconds: number, nl: boolean) {
+	if (seconds % 60 === 0) {
+		const minutes = seconds / 60;
+		return nl
+			? `Training van ${minutes} ${minutes === 1 ? 'minuut' : 'minuten'}`
+			: `${minutes}-minute workout`;
+	}
+	return nl
+		? `Training van ${seconds} ${seconds === 1 ? 'seconde' : 'seconden'}`
+		: `${seconds}-second workout`;
+}
+
 export function plannedSeconds({ steps, repeat, rest = workoutDefaults.rest }: Workout) {
 	if (repeat && 'duration' in repeat) return repeat.duration;
 	const rounds = repeat?.rounds ?? 1;

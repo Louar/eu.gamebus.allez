@@ -6,12 +6,9 @@
 	import { liveQuery } from 'dexie';
 	import {
 		Dumbbell,
-		FlaskConical,
 		LayoutDashboard,
 		ChartNoAxesColumn,
 		History as HistoryIcon,
-		ShieldCheck,
-		ChevronDown,
 		Plus,
 		Pencil,
 		SlidersHorizontal,
@@ -23,23 +20,15 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import TodaySettings from '#lib/TodaySettings.svelte';
+	import { saving as enabled } from '#lib/preferences.js';
 	import { history, recording, setRecording, removePlan, type HistoryData } from '#lib/history.js';
-	import { localDay, validMoment, type Goal } from '#lib/goals.js';
+	import { localDay, validMoment, type Goal, type Entry } from '#lib/goals.js';
+	import SessionDetail from './SessionDetail.svelte';
 	import { progressIndex, type Slot } from '#lib/progress.js';
 	import ProgressView from './ProgressView.svelte';
 	import { prepareLaunch } from '#lib/goal-launch.js';
-	import {
-		full,
-		range,
-		date,
-		frequency,
-		requirement,
-		form,
-		duration,
-		exercises,
-		reason
-	} from './labels';
+	import { full, range, date, frequency, requirement, form, duration, exercises } from './labels';
 	import GoalHero from './GoalHero.svelte';
 	import Calendar from './Calendar.svelte';
 	import History from './History.svelte';
@@ -48,25 +37,11 @@
 	import Compare from './Compare.svelte';
 	import GoalEditor from './GoalEditor.svelte';
 
-	import { simulateHistory } from '#lib/goal-preview.js';
-	let real = $state.raw<HistoryData>();
-	let preview = $state(false);
-	let simulated = $state.raw<HistoryData['workouts']>([]);
-	function switchPreview() {
-		simulated = [];
-		preview = !preview;
-		filter = '';
-		pinnedStart = '';
-		reviewing = '';
-	}
-	let enabled = $state(false),
+	let data = $state.raw<HistoryData>();
+	let settingsOpen = $state(false),
 		failed = $state(false),
 		now = $state(new Date());
 	const today = $derived(localDay(now));
-	const sample = $derived(preview ? simulateHistory(today) : undefined);
-	const data = $derived(
-		sample ? { ...sample, workouts: [...simulated, ...sample.workouts] } : real
-	);
 	const tabs = [
 		{ key: 'overview', label: m.progress_overview, icon: LayoutDashboard },
 		{ key: 'progress', label: m.progress_tab, icon: ChartNoAxesColumn },
@@ -82,10 +57,10 @@
 	let reviewing = $state('');
 	const reviewSlot = $derived(index?.days.get(reviewing)?.slot);
 	function review(slot: Slot) {
-		reviewing = slot.row.start;
+		reviewing = slot.row.effectiveStart;
 		show('review');
 	}
-	const active = $derived(reports.find((r) => r.rows[0]?.end >= today));
+	const active = $derived(reports.find((r) => r.rows[0]?.effectiveEnd >= today));
 	const row = $derived(active?.rows[0]);
 	const upcoming = $derived(data?.goals.filter((g) => g.start > today).reverse() ?? []);
 	const next = $derived(upcoming[0]);
@@ -93,25 +68,16 @@
 		data?.plan &&
 			data.plan.goal === active?.goal.start &&
 			data.plan.period === row?.start &&
-			data.plan.day <= row.end &&
-			validMoment(data.plan.day, data.plan.time, now, row.end)
+			validMoment(data.plan.day, data.plan.time, now, row.effectiveEnd)
 			? data.plan
 			: undefined
 	);
-	const canPlan = $derived(row && !row.met && validMoment(row.end, '23:59', now, row.end));
+	const canPlan = $derived(
+		row && !row.met && validMoment(row.effectiveEnd, '23:59', now, row.effectiveEnd)
+	);
 	let expired = $state(false);
-	type View =
-		| 'preview'
-		| 'training'
-		| 'settings'
-		| 'editor'
-		| 'compare'
-		| 'schedule'
-		| 'day'
-		| 'review'
-		| 'plan'
-		| 'start';
-	let view = $state<View>('settings'),
+	type View = 'editor' | 'compare' | 'schedule' | 'day' | 'review' | 'plan' | 'start';
+	let view = $state<View>('day'),
 		open = $state(false),
 		selected = $state('');
 	let editing = $state.raw<Goal>();
@@ -121,7 +87,7 @@
 	function show(name: View) {
 		if (!open)
 			trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-		view = preview && ['editor', 'settings', 'start', 'plan'].includes(name) ? 'preview' : name;
+		view = name;
 		open = true;
 		void tick().then(() => {
 			if (content) {
@@ -141,9 +107,17 @@
 		selected = day || plan?.day || '';
 		show('plan');
 	}
-	function inspect(day: string) {
+	let selectedEntry = $state.raw<Entry>();
+	function inspect(day: string, entry?: Entry) {
+		selectedEntry = entry;
 		if (!open) reviewing = '';
-		if (row && day >= today && day <= row.end && canPlan && !index?.days.get(day)?.workouts.length)
+		if (
+			row &&
+			day >= today &&
+			day <= row.effectiveEnd &&
+			canPlan &&
+			!index?.days.get(day)?.workouts.length
+		)
 			return planLater(day);
 		selected = day;
 		show('day');
@@ -155,52 +129,20 @@
 		} catch {
 			failed = true;
 		}
-		enabled = recording();
-	}
-	function simulateWorkout(hit: boolean) {
-		if (!preview || !active || view !== 'training') return;
-		const goal = active.goal;
-		const duration = goal.minimumDuration
-			? Math.max(30, goal.minimumDuration + (hit ? 120 : -120))
-			: 900;
-		const exercises = goal.minimumNrOfExercises
-			? Math.max(0, goal.minimumNrOfExercises + (hit ? 1 : -2))
-			: Math.max(1, Math.round(duration / 75));
-		const end = new Date();
-		const midnight = Date.parse(`${localDay(end)}T00:00`);
-		const start = new Date(Math.max(midnight, +end - duration * 1000));
-		simulated = [
-			{
-				id: -1 - simulated.length,
-				workoutTemplateId: 0,
-				status: 'completed',
-				start,
-				end,
-				duration,
-				exercises,
-				quality: Math.max(86, goal.minimumQuality ?? 0),
-				activeExerciseTime: duration - Math.max(0, exercises - 1) * 15
-			},
-			...simulated
-		];
-		selected = localDay(start);
-		reviewing = '';
-		show('day');
+		$enabled = recording();
 	}
 	function start() {
-		if (preview) return show('training');
 		if (!active) return;
 		preset = prepareLaunch(active.goal);
-		enabled = recording();
-		if (!preset || preset.adjusted || !enabled) show('start');
+		$enabled = recording();
+		if (!preset || preset.adjusted || !$enabled) show('start');
 		else preset.launch();
 	}
 	onMount(() => {
 		document.documentElement.lang = getLocale();
 		function refresh() {
 			now = new Date();
-			enabled = recording();
-			if (preview) return;
+			$enabled = recording();
 			if (data?.plan && !plan) {
 				expired = data.plan.period === row?.start && !row.met;
 				void removePlan(data.plan).catch(() => (failed = true));
@@ -209,7 +151,7 @@
 		refresh();
 		const sub = liveQuery(history).subscribe({
 			next: (value) => {
-				real = value;
+				data = value;
 				refresh();
 			},
 			error: () => (failed = true)
@@ -244,27 +186,7 @@
 			>
 				<Dumbbell class="size-4 max-[365px]:hidden" />{m.planner_home()}
 			</a>
-			<Button
-				variant="outline"
-				size="sm"
-				class="ml-auto"
-				aria-pressed={preview}
-				onclick={switchPreview}
-			>
-				<FlaskConical data-icon="inline-start" />{preview
-					? m.preview_exit()
-					: m.preview_two_years()}
-			</Button>
-			<Button
-				variant="ghost"
-				class="px-2"
-				aria-label={enabled ? m.dash_saving() : m.dash_off()}
-				onclick={() => show('settings')}
-			>
-				<ShieldCheck data-icon="inline-start" /><span class="max-[700px]:hidden">
-					{enabled ? m.dash_saving() : m.dash_off()}
-				</span><ChevronDown class="max-[380px]:hidden" data-icon="inline-end" />
-			</Button>
+			<div class="ml-auto"><TodaySettings bind:open={settingsOpen} /></div>
 		</nav>
 	</header>
 	<main class="wrap">
@@ -296,100 +218,95 @@
 				<Alert.Title>{m.goal_storage_error()}</Alert.Title>
 			</Alert.Root>{/if}
 		{#if data}
-			{#if preview}<Alert.Root class="mb-4">
-					<Alert.Description class="flex flex-row flex-wrap items-center justify-between gap-2">
-						{m.preview_note({ years: `${now.getFullYear() - 1}–${now.getFullYear()}` })}
-						{#if active}<Button size="sm" onclick={start}>
-								<FlaskConical data-icon="inline-start" />{m.preview_train()}
-							</Button>{/if}
-					</Alert.Description>
-				</Alert.Root>
-			{:else if !enabled}<Alert.Root class="mb-4" style="background:var(--tint);color:var(--ember)">
+			{#if !$enabled}<Alert.Root class="mb-4" style="background:var(--tint);color:var(--ember)">
 					<Alert.Description class="flex flex-row flex-wrap items-center justify-between gap-1">
-						{m.dash_warning()}<Button variant="link" size="sm" onclick={() => show('settings')}>
+						{m.dash_warning()}<Button
+							variant="link"
+							size="sm"
+							onclick={() => (settingsOpen = true)}
+						>
 							{m.dash_settings()}
 						</Button>
 					</Alert.Description>
 				</Alert.Root>{/if}
-			{#key preview}
-				{#if tab === 'history'}
-					<History {reports} {today} {data} {inspect} />
-				{:else if tab === 'progress' && index}
-					<ProgressView {index} {plan} {inspect} {review} bind:filter bind:pinnedStart />
-				{:else}
-					{#if active && row}
-						<GoalHero
-							goal={active.goal}
-							{row}
-							{plan}
-							{start}
-							planLater={() => planLater()}
-							review={() => {
-								reviewing = row.start;
-								show('review');
-							}}
-						/>
-						{#if expired && canPlan}<Button variant="link" onclick={() => planLater()}>
-								{m.dash_expired()}
-							</Button>{/if}
-					{/if}
-					{#if !active}
-						<Card.Root class="rounded-[19px]">
-							<Card.Header>
-								<Card.Title><h2>{m.dash_empty()}</h2></Card.Title><Card.Description>
-									{m.goal_hint()}
-								</Card.Description>
-							</Card.Header><Card.Footer>
-								<Button onclick={() => edit()}>{m.goal_new()}</Button>
-							</Card.Footer>
-						</Card.Root>
-					{/if}
-					<div class="pair">
-						{#if index}{#key today + row?.start}<Calendar
-									history={index}
-									{today}
-									{plan}
-									{inspect}
-								/>{/key}{/if}
-						<Card.Root class="min-w-0 gap-4 rounded-[19px] px-4 py-5 sm:px-6">
-							<Card.Header class="flex items-center justify-between px-0">
-								<Card.Title><h2>{m.dash_next()}</h2></Card.Title><Button
-									variant="ghost"
-									size="icon"
-									aria-label={next ? m.dash_edit() : m.goal_new()}
-									onclick={() => edit(next)}
-								>
-									{#if next}<Pencil />{:else}<Plus />{/if}
-								</Button>
-							</Card.Header>
-							{#if next}
-								<Card.Content class="flex flex-1 items-center gap-4 px-0">
-									<div class="leaf" aria-hidden="true">
-										<b>{date(next.start, { month: 'short' })}</b>{Number(next.start.slice(-2))}
-									</div>
-									<div>
-										<p class="text-sm text-muted-foreground">{range(next.start, next.end)}</p>
-										<h3 class="my-1 text-[1.06rem] font-semibold tracking-tight">
-											{frequency(next)}
-										</h3>
-										<p class="text-sm text-muted-foreground">{requirement(next)} · {form(next)}</p>
-									</div>
-								</Card.Content>
-								<Card.Footer class="flex-wrap justify-between border-t px-0 pt-2">
-									<Button variant="link" class="px-0" onclick={() => show('compare')}>
-										<SlidersHorizontal data-icon="inline-start" />{m.dash_changes()}
-									</Button>{#if upcoming.length > 1}<Button
-											variant="link"
-											onclick={() => show('schedule')}
-										>
-											{m.dash_more({ n: upcoming.length - 1 })}
-										</Button>{/if}
-								</Card.Footer>
-							{:else}<Card.Content class="px-0">{m.dash_next_empty()}</Card.Content>{/if}
-						</Card.Root>
-					</div>
+			{#if tab === 'history'}
+				<History {reports} {today} {data} {inspect} />
+			{:else if tab === 'progress' && index}
+				<ProgressView {index} {plan} {inspect} {review} bind:filter bind:pinnedStart />
+			{:else}
+				{#if active && row}
+					<GoalHero
+						returning={index?.returning && $enabled}
+						goal={active.goal}
+						{row}
+						{plan}
+						{start}
+						planLater={() => planLater()}
+						review={() => {
+							reviewing = row.effectiveStart;
+							show('review');
+						}}
+					/>
+					{#if expired && canPlan}<Button variant="link" onclick={() => planLater()}>
+							{m.dash_expired()}
+						</Button>{/if}
 				{/if}
-			{/key}
+				{#if !active}
+					<Card.Root class="rounded-[19px]">
+						<Card.Header>
+							<Card.Title><h2>{m.dash_empty()}</h2></Card.Title><Card.Description>
+								{m.goal_hint()}
+							</Card.Description>
+						</Card.Header><Card.Footer>
+							<Button onclick={() => edit()}>{m.goal_new()}</Button>
+						</Card.Footer>
+					</Card.Root>
+				{/if}
+				<div class="pair">
+					{#if index}{#key today + row?.start}<Calendar
+								history={index}
+								{today}
+								{plan}
+								{inspect}
+							/>{/key}{/if}
+					<Card.Root class="min-w-0 gap-4 rounded-[19px] px-4 py-5 sm:px-6">
+						<Card.Header class="flex items-center justify-between px-0">
+							<Card.Title><h2>{m.dash_next()}</h2></Card.Title><Button
+								variant="ghost"
+								size="icon"
+								aria-label={next ? m.dash_edit() : m.goal_new()}
+								onclick={() => edit(next)}
+							>
+								{#if next}<Pencil />{:else}<Plus />{/if}
+							</Button>
+						</Card.Header>
+						{#if next}
+							<Card.Content class="flex flex-1 items-center gap-4 px-0">
+								<div class="leaf" aria-hidden="true">
+									<b>{date(next.start, { month: 'short' })}</b>{Number(next.start.slice(-2))}
+								</div>
+								<div>
+									<p class="text-sm text-muted-foreground">{range(next.start, next.end)}</p>
+									<h3 class="my-1 text-[1.06rem] font-semibold tracking-tight">
+										{frequency(next)}
+									</h3>
+									<p class="text-sm text-muted-foreground">{requirement(next)} · {form(next)}</p>
+								</div>
+							</Card.Content>
+							<Card.Footer class="flex-wrap justify-between border-t px-0 pt-2">
+								<Button variant="link" class="px-0" onclick={() => show('compare')}>
+									<SlidersHorizontal data-icon="inline-start" />{m.dash_changes()}
+								</Button>{#if upcoming.length > 1}<Button
+										variant="link"
+										onclick={() => show('schedule')}
+									>
+										{m.dash_more({ n: upcoming.length - 1 })}
+									</Button>{/if}
+							</Card.Footer>
+						{:else}<Card.Content class="px-0">{m.dash_next_empty()}</Card.Content>{/if}
+					</Card.Root>
+				</div>
+			{/if}
 		{/if}
 	</main>
 </div>
@@ -414,46 +331,7 @@
 			class="goal-dialog flex max-h-[min(92dvh,92vh)] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5"
 		>
 			{#if data}
-				{#if view === 'training' && preview && active}
-					<Dialog.Header>
-						<Dialog.Title>{m.preview_train()}</Dialog.Title><Dialog.Description>
-							{requirement(active.goal)} · {form(active.goal)}
-						</Dialog.Description>
-					</Dialog.Header>
-					<p>{m.preview_choose()}</p>
-					<Dialog.Footer>
-						<Button variant="outline" onclick={() => simulateWorkout(false)}>
-							{m.goal_miss()}
-						</Button><Button onclick={() => simulateWorkout(true)}>{m.preview_hit()}</Button>
-					</Dialog.Footer>
-				{:else if view === 'preview'}
-					<Dialog.Header><Dialog.Title>{m.preview_two_years()}</Dialog.Title></Dialog.Header>
-					<Dialog.Description>
-						{m.preview_note({ years: `${now.getFullYear() - 1}–${now.getFullYear()}` })}
-					</Dialog.Description>
-					<Dialog.Footer>
-						<Button
-							onclick={() => {
-								close();
-								switchPreview();
-							}}
-						>
-							{m.preview_exit()}
-						</Button>
-					</Dialog.Footer>
-				{:else if view === 'settings'}
-					<Dialog.Header><Dialog.Title>{m.dash_settings()}</Dialog.Title></Dialog.Header>
-					<label
-						class="flex cursor-pointer items-center justify-between gap-2 font-semibold"
-						for="record"
-					>
-						{m.goal_record()}<Checkbox id="record" checked={enabled} onCheckedChange={toggle} />
-					</label>
-					<Dialog.Description>
-						{m.goal_privacy()}
-						{enabled ? '' : m.dash_warning()}
-					</Dialog.Description>
-				{:else if view === 'editor'}
+				{#if view === 'editor'}
 					{#key editing?.start}<GoalEditor {data} {today} {editing} {close} />{/key}
 				{:else if view === 'compare' && next}<Compare
 						{data}
@@ -492,14 +370,14 @@
 									target: preset.duration ? duration(preset.duration) : exercises(preset.exercises)
 								})}
 							</p>{/if}
-						{#if !enabled}<p>{m.dash_warning()}</p>
+						{#if !$enabled}<p>{m.dash_warning()}</p>
 							<Dialog.Footer>
 								<Button variant="outline" onclick={() => preset?.launch()}>
 									{m.dash_keep()}
 								</Button><Button
 									onclick={async () => {
 										await toggle(true);
-										if (enabled && !failed) preset?.launch();
+										if ($enabled && !failed) preset?.launch();
 									}}
 								>
 									{m.dash_enable()}
@@ -535,48 +413,24 @@
 					{@const day = index?.days.get(selected)}
 					{@const goal = day?.slot?.goal}
 					<Dialog.Header><Dialog.Title>{full(selected)}</Dialog.Title></Dialog.Header>
-					{#if !goal}<p>{m.progress_empty_day()}</p>{/if}
 					{#if day && selected <= today && day.coverage !== 'known'}<p
 							class="text-muted-foreground"
 						>
 							{day.coverage === 'disabled' ? m.progress_disabled() : m.progress_unknown()}
 						</p>{/if}
-					{#each day?.workouts ?? [] as w (w.id)}
+					{@const entries = selectedEntry ? [selectedEntry] : (day?.workouts ?? [])}
+					{#each entries as w (w.id)}
 						<section class="rounded-xl bg-muted p-4">
-							<h3 class="mb-2 font-semibold">
-								{w.start.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })} · {goal
-									? reason(w, goal)
-									: m.dash_empty()}
-							</h3>
-							<dl>
-								<dt>{m.goal_minutes()}</dt>
-								<dd>
-									{duration(w.duration)}{goal?.minimumDuration
-										? ` / ${duration(goal.minimumDuration)}`
-										: ''}
-								</dd>
-								<dt>{m.goal_steps()}</dt>
-								<dd>
-									{w.exercises}{goal?.minimumNrOfExercises ? ` / ${goal.minimumNrOfExercises}` : ''}
-								</dd>
-								<dt>{m.form_quality()}</dt>
-								<dd>
-									{w.quality === undefined
-										? m.dash_missing()
-										: `${w.quality}%`}{goal?.minimumQuality !== undefined
-										? ` / ${goal.minimumQuality}%`
-										: ''}
-								</dd>
-							</dl>
+							<SessionDetail entry={w} {goal} {today} />
 						</section>
 					{:else}<p>{m.dash_none()}</p>{/each}
 					{#if goal}<Dialog.Description>{m.dash_rule()}</Dialog.Description>{/if}
-					{#if reviewSlot || (canPlan && row && selected >= today && selected <= row.end)}
+					{#if reviewSlot || (canPlan && row && selected >= today && selected <= row.effectiveEnd)}
 						<Dialog.Footer>
 							{#if reviewSlot}<Button variant="outline" onclick={() => show('review')}>
 									{m.progress_back()}
 								</Button>{/if}
-							{#if canPlan && row && selected >= today && selected <= row.end}<Button
+							{#if canPlan && row && selected >= today && selected <= row.effectiveEnd}<Button
 									onclick={() => planLater(selected)}
 								>
 									{m.dash_plan()}
@@ -709,15 +563,6 @@
 	.dashboard :global(:focus-visible) {
 		outline: 3px solid var(--flame);
 		outline-offset: 2px;
-	}
-	dl {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 8px;
-	}
-	dd {
-		text-align: right;
-		font-weight: 550;
 	}
 	@media (max-width: 810px) {
 		.pair {

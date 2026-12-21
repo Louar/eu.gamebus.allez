@@ -66,7 +66,7 @@
 	}
 
 	function status(row: Period) {
-		if (row.end >= today) return row.met ? m.timeline_reached() : m.timeline_open();
+		if (row.effectiveEnd >= today) return row.met ? m.timeline_reached() : m.timeline_open();
 		return row.met ? m.timeline_met() : m.timeline_below();
 	}
 
@@ -194,8 +194,8 @@
 							data-position={position}
 							class:active={active === position}
 							class:boundary={i > 0 && visible[i - 1].goal.start !== goal.start}
-							class:pending={!row.met && row.end >= today}
-							class:below={!row.met && row.end < today}
+							class:pending={!row.met && row.effectiveEnd >= today}
+							class:below={!row.met && row.effectiveEnd < today}
 							aria-label={summary(slot)}
 							aria-pressed={position === current}
 							tabindex={position ===
@@ -228,7 +228,7 @@
 								</span>
 							</span>
 							<span class="date">{axisLabel(slot)}</span>
-							{#if row.met && row.end >= today}<span class="reached">
+							{#if row.met && row.effectiveEnd >= today}<span class="reached">
 									{m.timeline_reached()}
 								</span>{/if}
 						</button>

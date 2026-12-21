@@ -10,6 +10,26 @@
 	import { connectGameBus } from '#lib/gamebus.js';
 	import { setEmbed, type HostSettings } from '#lib/embed.js';
 	import type { ActivityListener } from '#lib/lifecycle.js';
+	import {
+		holdScenario,
+		scenario,
+		scenarioLabel,
+		scopeChanged,
+		storageKey
+	} from '#lib/scenarios.js';
+	import { getLocale, overwriteGetLocale, overwriteSetLocale } from '#lib/paraglide/runtime.js';
+	import { workoutBusy } from '#lib/offline.js';
+
+	if (scenario) {
+		const key = storageKey('locale');
+		const locale = localStorage.getItem(key);
+		if (locale === 'en' || locale === 'nl') overwriteGetLocale(() => locale);
+		overwriteSetLocale((value, options) => {
+			localStorage.setItem(key, value);
+			if (options?.reload !== false) location.reload();
+		});
+	}
+	const nl = getLocale() === 'nl';
 
 	let { children }: LayoutProps = $props();
 	const settings = writable<HostSettings>({ variables: {}, taskReceived: false });
@@ -23,7 +43,8 @@
 	};
 	setEmbed({
 		settings,
-		onactivity: typeof window !== 'undefined' && window.parent !== window ? report : undefined
+		onactivity:
+			!scenario && typeof window !== 'undefined' && window.parent !== window ? report : undefined
 	});
 	onMount(() => {
 		bridge = connectGameBus(
@@ -34,17 +55,49 @@
 				})),
 			(error) => (reportingError = error)
 		);
-		return () => bridge?.destroy();
+		// A switch in another tab must not reset a timer or move its draft.
+		function sync() {
+			if (!$workoutBusy && scopeChanged()) location.reload();
+		}
+		let release: (() => void) | undefined;
+		const unsubscribe = workoutBusy.subscribe((busy) => {
+			if (busy) release = holdScenario();
+			else {
+				release?.();
+				queueMicrotask(sync);
+			}
+		});
+		window.addEventListener('storage', sync);
+		window.addEventListener('pageshow', sync);
+		return () => {
+			release?.();
+			unsubscribe();
+			window.removeEventListener('storage', sync);
+			window.removeEventListener('pageshow', sync);
+			bridge?.destroy();
+		};
 	});
 </script>
 
-<ModeWatcher defaultMode="light" />
+<ModeWatcher
+	defaultMode="light"
+	modeStorageKey={storageKey('mode-watcher-mode')}
+	themeStorageKey={storageKey('mode-watcher-theme')}
+/>
 <svelte:head>
 	<link rel="icon" href={favicon} />
 	<link rel="manifest" href={`${resolve('/')}manifest.webmanifest`} />
 	<link rel="apple-touch-icon" href={`${resolve('/')}icons/icon-192.png`} />
 </svelte:head>
 
+{#if scenario}
+	<p
+		role="status"
+		class="sticky top-0 z-30 bg-primary px-2 py-1 text-center text-xs font-medium text-primary-foreground"
+	>
+		{nl ? 'Prototypemodus' : 'Prototyping'} · {scenarioLabel(scenario, nl)}
+	</p>
+{/if}
 {@render children()}
 {#if reportingError}<p role="alert">{reportingError}</p>{/if}
 <Pwa />

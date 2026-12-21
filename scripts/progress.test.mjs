@@ -8,7 +8,9 @@ test('December timeline separates periods, participation and scored sessions', (
 	const all = progressScope(index);
 	assert.deepEqual(
 		all.periods.map((p) => p.row.count),
-		[9, 5, 3, 1, 0, 0, 1, 1, 1, 3, 2, 3, 2]
+		// Thursday-anchored weeks used to show 3,2,3,2. The same ten dated
+		// sessions fall into 1,3,3,3 when displayed Monday through Sunday.
+		[9, 5, 3, 1, 0, 0, 1, 1, 1, 1, 3, 3, 3]
 	);
 	assert.deepEqual(
 		all.consistency.map((c) => [c.met, c.closed]),

@@ -1,4 +1,20 @@
 import type { Result, Session, Workout } from './workout';
+import { shortfalls, type Goal, type Entry } from './goals.ts';
+
+/** An extension buys time, not guaranteed reps or a measured technique score. */
+export function continuation(entry: Entry, goal?: Goal) {
+	if (
+		goal?.minimumDuration &&
+		!goal.minimumNrOfExercises &&
+		goal.minimumQuality === undefined &&
+		!goal.minimumNrOfRepetitions &&
+		!goal.minimumActiveExerciseTime
+	) {
+		const { seconds } = shortfalls(entry, goal);
+		if (seconds > 0) return { seconds, goal: true };
+	}
+	return { seconds: 120, goal: false };
+}
 
 export type ActivitySnapshot = {
 	sessionId?: string;

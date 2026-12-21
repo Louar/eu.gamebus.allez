@@ -54,7 +54,7 @@
 		{:else}
 			{#each reports as report (report.goal.start)}
 				{@const { goal, rows } = report}
-				{@const active = rows[0].end >= today}
+				{@const active = rows[0].effectiveEnd >= today}
 				{@const n = limits[goal.start] ?? 6}
 				<button
 					class="record"
@@ -92,7 +92,9 @@
 						<div class="mb-2 rounded-xl bg-muted p-4 text-sm">
 							<div class="mb-2 flex justify-between gap-1 font-semibold">
 								<span>
-									{range(row.start, row.end)}{row.end >= today ? ` · ${m.dash_open()}` : ''}
+									{range(row.start, row.end)}{row.effectiveEnd >= today
+										? ` · ${m.dash_open()}`
+										: ''}
 								</span><span>{row.count}/{goal.minimumNrOfWorkouts}</span>
 							</div>
 							<Sessions

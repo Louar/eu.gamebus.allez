@@ -27,7 +27,8 @@ export function progressIndex(data: History, today: string) {
 			for (const e of row.entries) parent.set(e.day, slot);
 		}
 	}
-	const first = [...indexed.keys()].filter((d) => d <= today).sort()[0];
+	const activity = [...indexed.keys()].filter((d) => d <= today).sort();
+	const first = activity[0];
 	const start = [first, periods[0]?.row.start].filter(Boolean).sort()[0] ?? '';
 	const last = periods.at(-1)?.row.end;
 	const end = start ? (last && last > today ? last : today) : '';
@@ -54,23 +55,58 @@ export function progressIndex(data: History, today: string) {
 			coverage: disabled ? 'disabled' : unknown ? 'unknown' : 'known'
 		});
 	}
-	return { days, reports, periods, today, start, end };
+	const lastActivity = activity.at(-1);
+	const cutoff = dayOffset(today, -14);
+	const returning =
+		!!lastActivity &&
+		lastActivity <= cutoff &&
+		[...days.values()].every(
+			({ day, coverage }) => day <= cutoff || day > today || coverage === 'known'
+		);
+	return { days, reports, periods, today, start, end, returning };
 }
 export type ProgressIndex = ReturnType<typeof progressIndex>;
+
+export function goalHeading(goal: Goal, count: number, returning: boolean, nl: boolean) {
+	const period = nl
+		? { daily: 'vandaag', weekly: 'deze week', biweekly: 'deze twee weken', monthly: 'deze maand' }
+		: { daily: 'today', weekly: 'this week', biweekly: 'this fortnight', monthly: 'this month' };
+	const workouts = nl
+		? count === 1
+			? 'training'
+			: 'trainingen'
+		: count === 1
+			? 'workout'
+			: 'workouts';
+	const completed = `${count} ${workouts} ${nl ? 'voltooid' : 'completed'}`;
+	const left = goal.minimumNrOfWorkouts - count;
+	if (left < 0) return { title: `${count} ${workouts} ${period[goal.period]}` };
+	if (!left)
+		return {
+			title: nl ? 'Je hebt je doel bereikt!' : 'You’ve reached your goal!',
+			detail: `${completed} ${period[goal.period]}.`
+		};
+	if (returning)
+		return { title: nl ? 'Welkom terug. Begin rustig.' : 'Welcome back. Let’s start small.' };
+	if (!count)
+		return { title: nl ? 'Klaar voor je eerste training?' : 'Ready for your first workout?' };
+	if (left === 1) return { title: nl ? 'Nog één training te gaan!' : 'One workout to go!' };
+	return { title: completed };
+}
 
 export function progressScope(index: ProgressIndex, requested = '') {
 	const { today } = index;
 	const filter = index.reports.some((r) => r.goal.start === requested) ? requested : '';
 	const periods = filter ? index.periods.filter((s) => s.goal.start === filter) : index.periods;
-	const start = filter ? periods[0].row.start : index.start;
-	const end = filter ? periods.at(-1)!.row.end : index.end;
+	const start = filter ? periods[0].row.effectiveStart : index.start;
+	const end = filter ? periods.at(-1)!.row.effectiveEnd : index.end;
 	const days = filter
 		? new Map([...index.days].filter(([d]) => d >= start && d <= end))
 		: index.days;
 	const consistency = index.reports
 		.filter((r) => !filter || r.goal.start === filter)
 		.map(({ goal, rows }) => {
-			const closed = rows.filter((row) => row.end < today);
+			const closed = rows.filter((row) => row.effectiveEnd < today);
 			return { goal, closed: closed.length, met: closed.filter((r) => r.met).length };
 		});
 	const workouts: Entry[] = [];

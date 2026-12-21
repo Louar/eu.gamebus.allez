@@ -52,7 +52,7 @@
 		if (latest.goal.period === 'weekly' && latest.met === 2) {
 			return m.measure_both({
 				date: stamp(start),
-				weekday: date(dayOffset(start, 1), { weekday: 'long' })
+				weekday: date(dayOffset(closed[0].row.start, 1), { weekday: 'long' })
 			});
 		}
 		return m.measure_early({ date: stamp(start), early, met: latest.met });

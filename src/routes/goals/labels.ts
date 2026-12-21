@@ -1,6 +1,6 @@
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
-import { shortfalls, type Goal, type Entry, type Period } from '#lib/goals.js';
+import { localDay, meets, type Goal, type Entry, type Period } from '#lib/goals.js';
 
 import type { Slot } from '#lib/progress.js';
 
@@ -70,7 +70,7 @@ export function frequency(goal: Goal) {
 	return `${n} workout${n === 1 ? '' : 's'} ${unit[goal.period]}`;
 }
 export function closed({ goal, rows }: Report, today: string) {
-	const finished = rows.filter((r) => r.end < today);
+	const finished = rows.filter((r) => r.effectiveEnd < today);
 	const total = finished.length;
 	const units =
 		getLocale() === 'nl'
@@ -94,22 +94,44 @@ export function closed({ goal, rows }: Report, today: string) {
 			})
 		: m.dash_open();
 }
-export function recap(w: Entry) {
-	return `${duration(w.duration)} · ${exercises(w.exercises)} · ${w.quality === undefined ? m.dash_missing() : w.quality + '%'}`;
+export function elapsed(seconds: number) {
+	const amount = (n: number, unit: string) =>
+		new Intl.NumberFormat(getLocale(), { style: 'unit', unit, unitDisplay: 'long' }).format(n);
+	const minutes = Math.floor(seconds / 60);
+	return [
+		minutes && amount(minutes, 'minute'),
+		(!minutes || seconds % 60) && amount(seconds % 60, 'second')
+	]
+		.filter(Boolean)
+		.join(' ');
 }
-export function reason(w: Entry, goal: Goal) {
-	const misses = shortfalls(w, goal);
-	return (
-		[
-			misses.seconds ? m.dash_short({ amount: duration(misses.seconds) }) : '',
-			misses.exercises ? m.dash_short({ amount: exercises(misses.exercises) }) : '',
-			misses.quality
-				? w.quality === undefined
-					? m.dash_missing()
-					: m.dash_form({ n: goal.minimumQuality! })
-				: ''
-		]
-			.filter(Boolean)
-			.join(' · ') || m.goal_hit()
-	);
+export function recap(w: Entry) {
+	return `${elapsed(w.duration)} · ${exercises(w.exercises)}`;
+}
+export function reason(w: Entry, goal: Goal, today = localDay(new Date())) {
+	const nl = getLocale() === 'nl';
+	const past = goal.end && goal.end < today;
+	const target = [
+		goal.minimumDuration && elapsed(goal.minimumDuration),
+		goal.minimumNrOfExercises && exercises(goal.minimumNrOfExercises),
+		goal.minimumQuality !== undefined && form(goal)
+	]
+		.filter(Boolean)
+		.join(' · ');
+	const qualified = meets(w, goal);
+	const short = w.duration < (goal.minimumDuration ?? 0);
+	if (nl) {
+		const result = qualified
+			? 'Deze training telde mee voor je doel.'
+			: short
+				? 'Dit was een korte training.'
+				: 'Deze training telde niet mee voor je doel.';
+		return `${result} ${past ? 'Je doel was' : 'Je huidige doel is'} ${target} per training.`;
+	}
+	const result = qualified
+		? 'This workout counted toward your goal.'
+		: short
+			? 'This was a short workout.'
+			: 'This workout did not count toward your goal.';
+	return `${result} ${past ? 'Your goal was' : 'Your current goal is'} ${target} per session.`;
 }

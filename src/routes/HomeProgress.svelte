@@ -3,6 +3,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import type { HistoryData } from '#lib/history.js';
+	import type { Entry } from '#lib/goals.js';
 	import type { ProgressIndex } from '#lib/progress.js';
 	import { saving } from '#lib/preferences.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -13,13 +14,11 @@
 	let {
 		index,
 		data,
-		inspect,
-		simulation
+		inspect
 	}: {
 		index: ProgressIndex;
 		data: HistoryData;
-		inspect: (day: string) => void;
-		simulation: boolean;
+		inspect: (day: string, entry?: Entry) => void;
 	} = $props();
 	const nl = getLocale() === 'nl';
 	const medium = new Intl.DateTimeFormat(nl ? 'nl-NL' : 'en-GB', {
@@ -53,7 +52,7 @@
 	);
 </script>
 
-{#if !$saving && !simulation}<p class="text-center text-sm text-muted-foreground">
+{#if !$saving}<p class="text-center text-sm text-muted-foreground">
 		{nl
 			? 'Opslaan staat uit. Zet het aan in Instellingen.'
 			: 'Saving is off. Turn it on in Settings.'}
@@ -95,7 +94,7 @@
 				{@const { goal, row } = slot}
 				{@const target = goal.minimumNrOfWorkouts}
 				{@const step = 100 / scale / target}
-				{@const pending = !row.met && row.end >= index.today}
+				{@const pending = !row.met && row.effectiveEnd >= index.today}
 				{@const status = row.met
 					? m.timeline_met()
 					: pending

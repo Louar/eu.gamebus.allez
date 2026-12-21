@@ -46,7 +46,7 @@
 
 	function anchor(slot?: Slot) {
 		if (slot) {
-			const { start, end } = slot.row;
+			const { effectiveStart: start, effectiveEnd: end } = slot.row;
 			if (chosen >= start && chosen <= end) return chosen;
 			return today >= start && today <= end ? today : start;
 		}
@@ -60,9 +60,7 @@
 	// External previews reveal their period temporarily without losing the browsed page.
 	let browse = $derived(pageOf(anchor(pinned)));
 	const page = $derived(
-		!reading && selected && selected.row.start !== pinned?.row.start
-			? pageOf(anchor(selected))
-			: browse
+		!reading && selected && selected.index !== pinned?.index ? pageOf(anchor(selected)) : browse
 	);
 	const first = $derived(dayOffset(monday, page * size * 7));
 	const columns = $derived(Math.min(size, weeks - page * size));
@@ -221,7 +219,7 @@
 							tabindex={cursor === day ? 0 : -1}
 							style:grid-column={(compact ? i % 7 : Math.floor(i / 7)) + 2}
 							style:grid-row={(compact ? Math.floor(i / 7) : i % 7) + 2}
-							class:active={slot && slot.row.start === active?.row.start}
+							class:active={slot && slot.index === active?.index}
 							class:gap={!slot}
 							class:future={day > today}
 							class:hit={hits > 0}

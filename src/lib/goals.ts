@@ -24,14 +24,25 @@ export function dayOffset(day: string, days: number) {
 	return date.toISOString().slice(0, 10);
 }
 
+export function monday(day: string) {
+	return dayOffset(day, -((new Date(day).getUTCDay() + 6) % 7));
+}
+
 function boundary(goal: Goal, index: number) {
+	if (goal.period === 'weekly') return dayOffset(monday(goal.start), index * 7);
 	if (goal.period !== 'monthly')
-		return dayOffset(goal.start, index * { daily: 1, weekly: 7, biweekly: 14 }[goal.period]);
+		return dayOffset(goal.start, index * { daily: 1, biweekly: 14 }[goal.period]);
 	const date = new Date(goal.start);
 	const anchor = date.getUTCDate();
 	date.setUTCMonth(date.getUTCMonth() + index + 1, 0);
 	date.setUTCDate(Math.min(anchor, date.getUTCDate()));
 	return date.toISOString().slice(0, 10);
+}
+
+export function nextPeriodBounds(goal: Goal, today: string) {
+	let index = 1;
+	while (boundary(goal, index) <= today) index++;
+	return { start: boundary(goal, index), end: dayOffset(boundary(goal, index + 1), -1) };
 }
 
 export type Entry = {
@@ -68,6 +79,7 @@ export function byDay(workouts: Entry[]) {
 	const days = new Map<string, Entry[]>();
 	const seen = new Set<number>();
 	for (const workout of workouts) {
+		if (!(workout.start instanceof Date) || !Number.isFinite(+workout.start)) continue;
 		if (workout.id !== undefined) {
 			if (seen.has(workout.id)) continue;
 			seen.add(workout.id);
@@ -81,13 +93,17 @@ export function byDay(workouts: Entry[]) {
 export function progress(goal: Goal, workouts: Entry[] | Map<string, Entry[]>, today: string) {
 	const days = Array.isArray(workouts) ? byDay(workouts) : workouts;
 	const rows = [];
-	let start = goal.start;
-	for (let i = 1; start <= today && (!goal.end || start <= goal.end); i++) {
+	// Legacy rolling weeks are regrouped, not migrated. A Sunday and Monday
+	// previously credited together may now belong to two different weeks.
+	let effectiveStart = goal.start;
+	for (let i = 1; effectiveStart <= today && (!goal.end || effectiveStart <= goal.end); i++) {
 		const next = boundary(goal, i);
-		const end = goal.end && goal.end < next ? goal.end : dayOffset(next, -1);
+		const effectiveEnd = goal.end && goal.end < next ? goal.end : dayOffset(next, -1);
+		const start = goal.period === 'weekly' ? dayOffset(next, -7) : effectiveStart;
+		const end = goal.period === 'weekly' ? dayOffset(next, -1) : effectiveEnd;
 		const entries = [];
 		let count = 0;
-		for (let day = start; day <= end; day = dayOffset(day, 1)) {
+		for (let day = effectiveStart; day <= effectiveEnd; day = dayOffset(day, 1)) {
 			const attempts =
 				day > today
 					? []
@@ -96,8 +112,16 @@ export function progress(goal: Goal, workouts: Entry[] | Map<string, Entry[]>, t
 			count += hits;
 			entries.push({ day, attempts, hits });
 		}
-		rows.push({ start, end, count, entries, met: count >= goal.minimumNrOfWorkouts });
-		start = next;
+		rows.push({
+			start,
+			end,
+			effectiveStart,
+			effectiveEnd,
+			count,
+			entries,
+			met: count >= goal.minimumNrOfWorkouts
+		});
+		effectiveStart = next;
 	}
 	return rows.reverse();
 }

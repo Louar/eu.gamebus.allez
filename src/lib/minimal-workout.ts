@@ -1,4 +1,5 @@
 import { exercises, type ExerciseId } from './motion.ts';
+import { setupOrder } from './exercise-categories.ts';
 export { groups, eligible, type Group } from './exercise-categories.ts';
 import type { Step, Workout } from './workout';
 
@@ -83,7 +84,13 @@ export function quickWorkout(
 		pool.splice(pool.indexOf(exercise), 1);
 		selected.push(exercise);
 	}
-	const steps = selected.map((exercise): Step => {
+	// Group within a draw, never across a refill of the exercise pool.
+	const ordered: ExerciseId[] = [];
+	for (let i = 0; i < selected.length; i += catalog.length) {
+		ordered.push(...setupOrder(selected.slice(i, i + catalog.length)));
+	}
+	const repeats = ordered.some((id, i) => id === ordered[(i + 1) % ordered.length]);
+	const steps = (repeats ? selected : ordered).map((exercise): Step => {
 		if (duration !== undefined) return { exercise, duration: interval };
 		return exercise === 'plank' || exercise === 'squat-hold'
 			? { exercise, hold: 15 }

@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
+import { decodeWorkout } from '../../src/lib/workout';
+import { feasibility } from '../../src/lib/today';
 
 const { Given, Then } = createBdd();
 const advance = (page: Page, seconds: number) =>
@@ -29,9 +31,17 @@ Given(
 			await page.getByRole('radio', { name: 'Nederlands' }).click();
 		}
 		await expect(page.locator('html')).toHaveAttribute('lang', language);
-		await expect(start(page)).toHaveText(
-			language === 'nl' ? 'Start training van 2 min' : 'Start 2-min workout'
-		);
+		await expect(start(page)).toHaveText(language === 'nl' ? 'Training starten' : 'Start workout');
+		await expect(
+			page.getByText(language === 'nl' ? '2 minuten' : '2 minutes', { exact: true })
+		).toBeVisible();
+		await expect(
+			page.getByText(
+				language === 'nl'
+					? /3 oefeningen · Alleen staand · Zonder springen/
+					: /3 exercises · Standing only · No jumping/
+			)
+		).toBeVisible();
 		await expect(start(page)).toBeInViewport();
 		await fits(page);
 		expect(await page.evaluate(() => sessionStorage.getItem('requested'))).toBeNull();
@@ -39,8 +49,17 @@ Given(
 );
 
 Then('I can decline the camera and complete the introduction privately', async ({ page }) => {
+	const dutch = (await page.locator('html').getAttribute('lang')) === 'nl';
+	const settings = page.getByRole('button', { name: dutch ? 'Instellingen' : 'Settings' });
+	await settings.click();
+	await page.getByRole('button', { name: dutch ? 'Sluiten' : 'Close', exact: true }).click();
+	await expect(settings).toBeFocused();
 	await start(page).click();
 	await expect(page.getByTestId('session-controls')).toBeVisible();
+	const workout = decodeWorkout(new URL(page.url()).pathname.split('/').at(-2)!);
+	expect(workout.repeat).toEqual({ duration: 120 });
+	expect(workout.steps).toHaveLength(3);
+	expect(feasibility(workout)).toMatchObject({ standing: true, quiet: true });
 	await page.getByRole('button', { name: /without camera|zonder camera/i }).click();
 	await advance(page, 3);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
@@ -52,6 +71,87 @@ Then('I can decline the camera and complete the introduction privately', async (
 	await page.getByRole('button', { name: /^(Done|Klaar)$/ }).click();
 	await expect(start(page)).toBeVisible();
 	expect(await savedWorkouts(page)).toHaveLength(0);
+});
+
+async function completePrivateWorkout(page: Page, seconds: number) {
+	await start(page).click();
+	await page.getByRole('button', { name: 'Continue without camera' }).click();
+	await advance(page, 3);
+	await advance(page, seconds);
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
+}
+
+Then(
+	'I can set a goal after exercising and save {int} session records',
+	async ({ page }, records: number) => {
+		await completePrivateWorkout(page, 120);
+		const invite = page.getByRole('button', { name: 'Set a personal goal' });
+		const modal = page.getByRole('dialog');
+		await invite.click();
+		await expect(modal.getByRole('combobox', { name: 'Workouts per period' })).toContainText(
+			'3 times'
+		);
+		await expect(modal.getByRole('combobox', { name: 'Duration' })).toContainText('2 minutes');
+		await expect(modal.getByRole('button', { name: 'Change', exact: true })).toBeVisible();
+		await expect(modal.getByRole('grid')).toHaveCount(0);
+		await modal.getByRole('button', { name: 'Cancel' }).click();
+		await expect(invite).toBeFocused();
+		expect(await savedWorkouts(page)).toHaveLength(0);
+		expect(await page.evaluate(() => localStorage.getItem('alez.saveWorkouts'))).not.toBe('on');
+		await invite.click();
+		const include = modal.getByRole('checkbox', { name: 'Include this workout' });
+		await expect(include).not.toBeChecked();
+		if (records) await include.click();
+		await modal.getByRole('button', { name: 'Enable tracking and set goal' }).click();
+		await expect(modal).toBeHidden();
+		await page.getByRole('button', { name: 'Done', exact: true }).click();
+		await expect(start(page)).toBeVisible();
+		await page.reload();
+		await expect(start(page)).toHaveText('Start 2-min workout');
+		expect(await savedWorkouts(page)).toHaveLength(records);
+	}
+);
+
+Then('I can continue the same session for two more minutes', async ({ page }) => {
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await page.getByRole('switch', { name: 'Save workouts locally' }).click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Customize' }).click();
+	await page.getByRole('radio', { name: '30 sec' }).click();
+	await page.getByRole('button', { name: 'Update workout' }).click();
+	await completePrivateWorkout(page, 30);
+	await expect(page.getByRole('button', { name: 'Finish workout', exact: true })).toBeVisible();
+	await advance(page, 15);
+	await page.getByRole('button', { name: 'Continue for 2 more minutes' }).click();
+	await advance(page, 10);
+	await advance(page, 120);
+	await page.getByRole('button', { name: 'Finish workout', exact: true }).dblclick();
+	await expect.poll(() => savedWorkouts(page)).toMatchObject([{ duration: 150 }]);
+	await page.getByRole('button', { name: 'Done', exact: true }).click();
+	await expect(start(page)).toBeVisible();
+	expect(await savedWorkouts(page)).toMatchObject([{ duration: 150 }]);
+});
+
+Then('I can extend twelve minutes to meet a fifteen minute goal', async ({ page }) => {
+	await page.getByRole('button', { name: 'Set a personal goal' }).click();
+	await page.getByRole('combobox', { name: 'Duration' }).click();
+	await page.getByRole('option', { name: '15 minutes', exact: true }).click();
+	await page.getByRole('button', { name: 'Enable tracking and set goal' }).click();
+	await expect(start(page)).toHaveText('Start 15-min workout');
+	await page.getByRole('button', { name: 'Customize' }).click();
+	await page.getByRole('radio', { name: '10 min', exact: true }).click();
+	const ruler = page.getByRole('slider', { name: 'Workout duration' });
+	await ruler.press('PageUp');
+	await ruler.press('PageUp');
+	await page.getByRole('button', { name: 'Update workout' }).click();
+	await expect(start(page)).toHaveText('Start 12-min workout');
+	await completePrivateWorkout(page, 720);
+	await page.getByRole('button', { name: 'Continue for 3 minutes to reach your goal' }).click();
+	await advance(page, 10);
+	await advance(page, 180);
+	await page.getByRole('button', { name: 'Done', exact: true }).click();
+	await expect(page.locator('.compact .readout')).toContainText(/1\s*\/\s*3/);
+	expect(await savedWorkouts(page)).toMatchObject([{ duration: 900 }]);
 });
 
 async function savedWorkouts(page: Page) {
@@ -101,7 +201,7 @@ Then('I can cancel or confirm deletion while keeping my preferences', async ({ p
 	);
 	expect(empty).toBe(true);
 	await page.keyboard.press('Escape');
-	await expect(start(page)).toContainText('Start 2-min workout');
+	await expect(start(page)).toHaveText('Start workout');
 	await page.reload();
 	await page.getByRole('button', { name: 'Settings' }).click();
 	await expect(page.getByRole('switch', { name: 'Save workouts locally' })).toBeChecked();
@@ -141,44 +241,43 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await page.getByRole('button', { name: 'Customize' }).click();
 	const modal = page.getByRole('dialog');
 	await expect(modal.getByRole('switch')).toHaveCount(3);
-	for (const n of [1, 2, 5, 7])
-		await modal.getByRole('radio', { name: `${n} min`, exact: true }).click();
+	for (const name of ['30 sec', '2 min', '5 min', '10 min'])
+		await modal.getByRole('radio', { name, exact: true }).click();
 	await modal.getByRole('button', { name: 'Update workout' }).click();
-	await expect(start(page)).toContainText('Start 7-min workout');
+	await expect(page.getByText('10 minutes', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Plan for later' })).toHaveCount(0);
 	const setGoal = page.getByRole('button', { name: 'Set a personal goal' });
 	const home = page.url();
 	await setGoal.click();
-	await expect(modal).toHaveAccessibleName('New goal');
+	await expect(modal).toHaveAccessibleName('Want to do this more often?');
 	await expect(modal.getByText('Try it on recent workouts')).toHaveCount(0);
 	await modal.getByRole('button', { name: 'Cancel' }).click();
 	await expect(setGoal).toBeFocused();
-	await expect(start(page)).toContainText('Start 7-min workout');
+	await expect(page.getByText('10 minutes', { exact: true })).toBeVisible();
 	await page.getByRole('tab', { name: 'Progress' }).click();
 	await expect(setGoal).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Go to Today' })).toHaveCount(0);
 	await setGoal.click();
-	await modal.getByRole('button', { name: 'Save goal' }).click();
+	await modal.getByRole('button', { name: 'Enable tracking and set goal' }).click();
 	await expect(modal).toBeHidden();
 	await expect(page).toHaveURL(home);
 	await page.getByRole('tab', { name: 'Today' }).click();
-	await expect(start(page)).toContainText('Start 10-min workout');
+	await expect(start(page)).toContainText('Start 2-min workout');
 	const actions = page.getByTestId('planner-start');
 	const schedule = actions.getByRole('button', { name: 'Plan for later' });
 	await expect(schedule).toBeVisible();
-	expect((await start(page).boundingBox())!.y).toBe((await schedule.boundingBox())!.y);
-	await expect(page.getByRole('button', { name: 'Customize' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Customize' })).toBeVisible();
 	await fits(page);
 	await page.locator('.week button[aria-current="date"]').click();
-	const launch = modal.getByRole('button', { name: 'Start 10-min workout' });
+	const launch = modal.getByRole('button', { name: 'Start 2-min workout' });
 	const plan = modal.getByRole('button', { name: 'Plan a workout' });
 	await expect(launch).toBeVisible();
 	await expect(plan).toBeVisible();
 	expect((await launch.boundingBox())!.y).toBeLessThan((await plan.boundingBox())!.y);
 	await plan.click();
-	const planner = page.getByRole('dialog', { name: 'Plan for later' });
+	const planner = page.getByRole('dialog', { name: 'When will you exercise?' });
 	await expect(planner).toBeVisible();
-	await expect(planner).toHaveAccessibleDescription('10:00');
+	await expect(planner).toHaveAccessibleDescription(/2-minute workout/);
 	const download = page.waitForEvent('download');
 	await planner.getByRole('button', { name: 'Download calendar event' }).click();
 	expect((await download).suggestedFilename()).toBe('Alez.ics');
@@ -194,7 +293,9 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 Then('I can open the planner from Today', async ({ page }) => {
 	await page.goto('./');
 	const modal = page.getByRole('dialog');
-	await page.getByRole('button', { name: 'Plan for later' }).click();
+	await page.getByRole('button', { name: 'Plan next week' }).click();
+	await expect(modal.getByRole('radio', { name: 'In an hour' })).toHaveCount(0);
+	await modal.getByRole('radio', { name: 'Choose another time' }).click();
 	await modal.locator('button[id$="-date"]').click();
 	await expect(page.getByRole('grid')).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -205,18 +306,18 @@ Then('I can open the planner from Today', async ({ page }) => {
 });
 
 Then('I can simulate a workout without changing my history', async ({ page }) => {
-	const toggle = async () => {
-		await page.getByRole('button', { name: 'Settings' }).click();
-		await page.getByRole('switch', { name: 'Simulate 2 years' }).click();
-		await page.keyboard.press('Escape');
-	};
-	await toggle();
+	const settings = page.getByRole('button', { name: 'Settings', exact: true });
+	const toggle = page.getByRole('switch', { name: 'Prototyping' });
+	await settings.click();
+	await expect(toggle).not.toBeChecked();
+	await toggle.click();
+	await expect(page.getByRole('radio', { name: 'First visit' })).toBeChecked();
+	await expect(page.getByRole('switch', { name: 'Save workouts locally' })).not.toBeChecked();
+	await page.getByRole('switch', { name: 'Spoken coaching' }).click();
+	await page.getByRole('radio', { name: 'Sample history (2 years)' }).click();
 	const score = page.locator('.compact .readout strong');
 	await expect(page.getByRole('button', { name: 'Plan for later' })).toBeVisible();
-	const before = await score.innerText();
-	await page.getByRole('button', { name: /^Start .* · / }).click();
-	await page.getByRole('button', { name: 'Meet target' }).click();
-	await expect(score).not.toHaveText(before);
+	await expect(score).toHaveText(/1\s*\/\s*3/);
 	await page.getByRole('tab', { name: 'Progress' }).click();
 	const timeline = page.getByRole('region', { name: 'Goal timeline' });
 	const chart = timeline.locator('.plot');
@@ -225,6 +326,7 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	await expect(older).toBeEnabled();
 	await expect(newer).toBeDisabled();
 	await expect(chart.locator('button')).toHaveCount(0);
+	await expect(chart.locator('[data-position]')).not.toHaveCount(1);
 	const latest = await chart.innerText();
 	await older.click();
 	await expect(chart).not.toHaveText(latest, { useInnerText: true });
@@ -232,8 +334,17 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	await expect(chart).toHaveText(latest, { useInnerText: true });
 	await fits(page);
 	await page.getByRole('tab', { name: 'Today' }).click();
-	await toggle();
-	await expect(start(page)).toHaveText('Start 2-min workout');
+	await settings.click();
+	await page.getByRole('radio', { name: 'Returning after a break' }).click();
+	await expect(page.getByText(/Welcome back/)).toBeVisible();
+	await settings.click();
+	await page.getByRole('radio', { name: 'Goal reached' }).click();
+	await expect(start(page)).toHaveText('Do another workout');
+	await expect(score).toHaveText(/3\s*\/\s*3/);
+	await settings.click();
+	await toggle.click();
+	await expect(start(page)).toHaveText('Start workout');
+	expect(await page.evaluate(() => localStorage.getItem('alez.speech'))).toBeNull();
 	expect(await savedWorkouts(page)).toHaveLength(0);
 	expect(await page.evaluate(() => sessionStorage.getItem('requested'))).toBeNull();
 });
@@ -241,7 +352,8 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 Then('sound and camera opt-outs survive reload and player navigation', async ({ page }) => {
 	const settings = page.getByRole('button', { name: 'Settings' });
 	await settings.click();
-	await expect(page.getByRole('switch', { name: /Camera assistance|Sound cues/ })).toHaveCount(0);
+	await expect(page.getByRole('switch', { name: /Camera tracking|Sound cues/ })).toHaveCount(2);
+	await expect(page.getByRole('switch', { name: /Spoken coaching/i })).not.toBeChecked();
 	await page.getByRole('switch', { name: 'Dark mode' }).click();
 	await expect(page.locator('html')).toHaveClass(/dark/);
 	await page.keyboard.press('Escape');

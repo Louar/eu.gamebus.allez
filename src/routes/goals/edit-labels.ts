@@ -1,6 +1,31 @@
 import * as m from '#lib/paraglide/messages.js';
 import type { Goal } from '#lib/goals.js';
-import { date as format, frequency } from './labels.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
+import { date as format, duration, frequency } from './labels.js';
+
+export function timeLabel(seconds: number) {
+	const nl = getLocale() === 'nl';
+	if (seconds === 30) return nl ? '30 seconden' : '30 seconds';
+	if (seconds % 60) return duration(seconds);
+	if (seconds === 60) return nl ? '1 minuut' : '1 minute';
+	return `${seconds / 60} ${nl ? 'minuten' : 'minutes'}`;
+}
+
+export function dateSummary(goal: Goal, today: string) {
+	const nl = getLocale() === 'nl';
+	const start =
+		goal.start === today
+			? nl
+				? 'Begint vandaag'
+				: 'Starts today'
+			: `${nl ? 'Vanaf' : 'From'} ${date(goal.start)}`;
+	const end = goal.end
+		? `${nl ? 'Tot en met' : 'Through'} ${date(goal.end)}`
+		: nl
+			? 'Geen einddatum'
+			: 'No end date';
+	return `${start} · ${end}`;
+}
 
 export const labels = {
 	daily: m.edit_day,
@@ -18,7 +43,7 @@ export function criteria(g: Goal) {
 	return [
 		frequency(g),
 		g.minimumDuration
-			? m.edit_time({ n: g.minimumDuration / 60 })
+			? timeLabel(g.minimumDuration)
 			: m.edit_exercises({ n: g.minimumNrOfExercises! }),
 		g.minimumQuality === undefined ? m.edit_none() : m.edit_threshold({ n: g.minimumQuality })
 	];

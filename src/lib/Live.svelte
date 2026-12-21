@@ -4,6 +4,12 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import GoalEditor from '../routes/goals/GoalEditor.svelte';
+	import { timeLabel } from '../routes/goals/edit-labels';
+	import { exercises } from '../routes/goals/labels';
+	import { preferences, saving } from './preferences';
+	import { isPrototype } from './scenarios';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
@@ -16,6 +22,7 @@
 		activitySnapshot,
 		hasEffort,
 		activityEntry,
+		continuation,
 		type ActivityListener,
 		type ActivitySnapshot
 	} from './lifecycle';
@@ -26,15 +33,19 @@
 		loadDraft,
 		discardDraft,
 		history,
+		type HistoryData,
+		setRecording,
+		enableAndSave,
+		updateEffort,
 		type Effort
 	} from './history';
-	import { localDay, progress, shortfalls, meets } from './goals';
+	import { localDay, progress, meets } from './goals';
 	import { Tracker, type ExerciseId, type PoseFrame, type TrackingUpdate } from './motion';
 	import { camera } from './camera';
 	import { workoutAudio } from './workout-audio';
 	import { workoutBusy } from './offline';
 	import { name, feedback, clock, reps, staticExercise, movementGuide } from './words';
-	import { replacementOptions } from './today';
+	import { rankedReplacements, avoidExercise, saveFeedback } from './today';
 	import { members } from './exercise-categories';
 	import Skeleton from './Skeleton.svelte';
 	import Demo from './Demo.svelte';
@@ -86,6 +97,10 @@
 		error = $state<'' | 'camera' | 'model'>(''),
 		connecting = $state(false);
 	let panel = $state<'end' | 'swap' | ''>('');
+	let swapping = $state(false),
+		noEasier = $state(false),
+		skipped = $state<ExerciseId>(),
+		exclusion = $state('');
 	let countdown = $state(3),
 		deadline = 0,
 		extension = $state(0);
@@ -108,7 +123,12 @@
 	let count = $state(0),
 		held = $state(0),
 		quality = $state<number | null>(null);
-	const audio = workoutAudio(() => sound && !paused && !gone && !document.hidden, getLocale, name);
+	const audio = workoutAudio(
+		() => sound && !paused && !gone && !document.hidden,
+		getLocale,
+		name,
+		() => $preferences.speech
+	);
 	const create = (plan: Workout) =>
 		new Session(plan, (score) => {
 			activity('step');
@@ -134,9 +154,16 @@
 		state: ReturnType<Session['checkpoint']>;
 		recipe: string;
 		campaign: boolean;
+		early?: boolean;
 	};
 	let recovery = $state.raw<{ sessionId: string; state: Draft }>();
-	let target = $state(0),
+	let stored = $state.raw<HistoryData>(),
+		goalOpen = $state(false),
+		trackingOpen = $state(false);
+	let saved = $state(false),
+		early = $state(false),
+		adaptation = $state('');
+	let offer = $state({ seconds: 120, goal: false }),
 		period = $state(''),
 		rating = $state<Effort>();
 	const effortChoices: Effort[] = ['too-easy', 'just-right', 'too-hard'];
@@ -150,7 +177,7 @@
 		};
 	}
 	function activity(event: Parameters<ActivityListener>[0]) {
-		if (onactivity) onactivity(event, snapshot());
+		if (onactivity && !isPrototype()) onactivity(event, snapshot());
 	}
 	function checkpoint(force = false) {
 		if (
@@ -163,6 +190,7 @@
 			return;
 		lastSaved = session.elapsed;
 		const draft: Draft = {
+			early,
 			effort: rating,
 			snapshot: snapshot(),
 			origin,
@@ -214,6 +242,7 @@
 			return;
 		}
 		sessionId = id;
+		early = !!d.early;
 		rating = d.effort;
 		session = create(d.snapshot.workout);
 		// Rebase timestamps from the previous page's monotonic clock.
@@ -264,7 +293,7 @@
 	const activeId = $derived(
 		stage === 'practice'
 			? practice
-			: prep
+			: prep && !swapping
 				? live.workout.steps.find((s) => 'exercise' in s)!.exercise
 				: 'exercise' in live.step
 					? live.step.exercise
@@ -275,17 +304,24 @@
 			(live.workout.repeat && 'duration' in live.workout.repeat ? live.workout.repeat.duration : 0)
 	);
 	const lost = $derived(!timer && !paused && signal?.status === 'lost');
-	const choices = $derived.by(() => {
-		if (panel !== 'swap') return [];
+	function alternatives() {
 		const s = live.step;
-		return replacementOptions().filter(
+		if (!('exercise' in s)) return;
+		return rankedReplacements(
+			s.exercise,
+			live.nextExercise ?? undefined,
+			session.results
+				.filter((r) => !r.partial)
+				.slice(-3)
+				.map((r) => r.exercise),
+			undefined,
 			(id) =>
-				id !== activeId &&
 				(!('group' in s && s.group) || members[s.group].includes(id)) &&
 				(!('reps' in s) || !staticExercise(id)) &&
 				(!('hold' in s) || staticExercise(id))
 		);
-	});
+	}
+	let choices = $state.raw<ReturnType<typeof alternatives>>();
 	function sync() {
 		if (session.state === 'finished') {
 			recap();
@@ -312,7 +348,10 @@
 			countdown = Math.max(0, deadline - t);
 			audio.countdown(countdown);
 			if (countdown > 0) return;
-			if (extension) {
+			if (swapping) {
+				session.resume(deadline);
+				swapping = false;
+			} else if (extension) {
 				session.extend(extension, deadline);
 				extension = 0;
 			} else {
@@ -373,13 +412,13 @@
 	function prepare() {
 		stage = 'countdown';
 		live = view();
-		countdown = 3;
+		countdown = swapping || extension ? 10 : 3;
 		deadline = now() + countdown;
 		paused = document.hidden || !!panel;
 		image = signal = null;
 		quality = null;
 		count = held = 0;
-		if (activeId) audio.prepare(activeId);
+		if (activeId) audio.prepare(activeId, countdown);
 	}
 	function begin() {
 		stage = 'loading';
@@ -474,6 +513,7 @@
 		paused = false;
 	}
 	function skip(manual = false) {
+		panel = '';
 		if (stage === 'countdown') {
 			deadline = now();
 			paused = false;
@@ -482,14 +522,44 @@
 		}
 		pause();
 		if (session.state !== 'paused') return;
-		if (stage === 'exercise') eligible = false;
+		if (stage === 'exercise') {
+			eligible = false;
+			if (!manual && !campaign && activeId) {
+				skipped = activeId;
+				exclusion = '';
+			}
+		}
 		session.skip(manual, now());
 		paused = false;
 		sync();
+		checkpoint(true);
+	}
+	function avoid(id: ExerciseId) {
+		const result = avoidExercise(id);
+		skipped = undefined;
+		exclusion =
+			result === 'unavailable'
+				? nl
+					? 'Geen alternatief beschikbaar.'
+					: 'No alternative available.'
+				: `${name(id)} · ${result === 'temporary' ? (nl ? 'Tijdelijk uitgesloten' : 'Temporarily excluded') : nl ? 'Uitgesloten' : 'Excluded'}`;
+	}
+	function swap(easier: boolean) {
+		pause();
+		if (session.state !== 'paused' || stage !== 'exercise') return;
+		choices = alternatives();
+		noEasier = easier && !choices?.easier;
+		exclusion = '';
+		if (easier && choices?.easier) replace(choices.easier);
+		else panel = 'swap';
 	}
 	function replace(id: ExerciseId) {
+		if (session.state !== 'paused' || swapping) return;
 		session.replace(id);
-		play();
+		panel = '';
+		swapping = true;
+		checkpoint(true);
+		prepare();
 	}
 	function finish() {
 		panel = '';
@@ -499,20 +569,34 @@
 			leave();
 			return;
 		}
+		early = true;
+		extension = 0;
+		swapping = false;
 		session.finish(now());
 		recap();
 	}
 	async function goalInfo(data: ActivitySnapshot) {
-		if (!canSave || campaign) return;
+		if (campaign) return;
 		try {
-			const stored = await history();
+			const records = await history();
+			if (summary !== data || gone) return;
+			stored = records;
 			const entry = activityEntry(data, new Date(origin + startClock * 1000));
 			const day = localDay(entry.start);
-			const goal = stored.goals.find((g) => g.start <= day && (!g.end || g.end >= day));
-			if (!goal || summary !== data) return;
-			const row = progress(goal, [...stored.workouts, entry], day)[0];
-			const gap = shortfalls(entry, goal);
-			if (gap.seconds && !gap.exercises && !gap.quality) target = goal.minimumDuration!;
+			const goal = records.goals.find((g) => g.start <= day && (!g.end || g.end >= day));
+			if (!goal) return;
+			if (!canSave) {
+				period = nl
+					? 'Deze training telt niet mee voor je doel.'
+					: 'This workout won’t count toward your goal.';
+				return;
+			}
+			const row = progress(
+				goal,
+				[...records.workouts.filter((w) => w.sessionId !== sessionId), entry],
+				day
+			)[0];
+			offer = continuation(entry, goal);
 			const dates = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' });
 			const range = dates.formatRange(new Date(row.start + 'T12:00'), new Date(row.end + 'T12:00'));
 			period = `${meets(entry, goal) ? (nl ? 'Telt mee voor je doel' : 'Counts toward your goal') : nl ? 'Activiteit, nog niet op doel' : 'Activity only'} · ${row.count}/${goal.minimumNrOfWorkouts} · ${range}`;
@@ -527,50 +611,111 @@
 		stage = 'summary';
 		paused = false;
 		endClock = now();
-		audio.finish(session.results.at(-1)?.partial ?? true);
 		summary = snapshot();
+		audio.finish(session.results.at(-1)?.partial ?? true, !early && summary.isCompleted);
 		if (!hasEffort(summary)) {
 			leave();
 			return;
 		}
 		checkpoint(true);
-		target = 0;
+		offer = { seconds: 120, goal: false };
+		stored = undefined;
 		period = '';
 		void goalInfo(summary);
 	}
 	function extend() {
-		extension = target;
+		if (!summary || stage !== 'summary' || finalized || campaign || early) return;
+		audio.stop();
+		extension = Math.floor(summary.elapsed + 1e-8) + offer.seconds;
 		summary = undefined;
-		target = 0;
+		trackingOpen = false;
 		begin();
 	}
-	async function finalize() {
+	function payload(result: ActivitySnapshot): Parameters<typeof saveWorkout> {
+		return [result, origin, startClock, endClock, model, rating];
+	}
+	function goalSaved(included: boolean) {
+		goalOpen = false;
+		$saving = recording();
+		if (!canSave) {
+			canSave = saved = included;
+			finalized = true;
+		}
+		if (summary) void goalInfo(summary);
+	}
+	async function enableTracking(include: boolean) {
+		if (stage !== 'summary' || !summary || canSave) return;
+		stage = 'finalizing';
+		try {
+			if (include) {
+				if (!(await enableAndSave(...payload(summary)))) throw new Error('workout-not-saved');
+			} else await setRecording(true);
+			$saving = recording();
+			storageFailed = false;
+			canSave = saved = include;
+			finalized = true;
+			trackingOpen = false;
+			void goalInfo(summary);
+		} catch {
+			storageFailed = true;
+		}
+		stage = 'summary';
+	}
+	function rate(value: Effort) {
+		if (stage !== 'summary') return;
+		const answer = rating === value ? undefined : value;
+		rating = answer;
+		if (!campaign) {
+			adaptation = saveFeedback(
+				answer === 'too-hard'
+					? 'hard'
+					: answer === 'too-easy'
+						? 'easy'
+						: answer
+							? 'right'
+							: undefined,
+				sessionId,
+				session.workout
+			);
+		}
+		if (saved)
+			writes = writes
+				.then(async () => {
+					await updateEffort(sessionId, answer);
+				})
+				.catch(() => {
+					storageFailed = true;
+				});
+		else checkpoint(true);
+	}
+	async function finalize(exit = true) {
 		if (stage === 'finalizing' || !summary) return;
 		stage = 'finalizing';
 		const result = summary;
 		// A failed local write may be retried. The host request must never be replayed.
 		if (!finalized) {
 			finalized = true;
-			if (result.verificationEligible) onactivity?.('finish', result);
+			if (result.verificationEligible && !isPrototype()) onactivity?.('finish', result);
 		}
-		if (canSave) {
+		await writes;
+		if (canSave && !saved) {
 			try {
-				await writes;
-				if (
-					!(await saveWorkout(result, origin, startClock, endClock, model, rating)) &&
-					!recording()
-				) {
+				if (!(await saveWorkout(...payload(result))) && !recording()) {
 					canSave = false;
+					$saving = false;
 					stage = 'summary';
 					return;
 				}
+				saved = true;
+				storageFailed = false;
 			} catch {
 				storageFailed = true;
 				stage = 'summary';
 				return;
 			}
 		}
-		leave();
+		if (exit) leave();
+		else stage = 'summary';
 	}
 	function leave() {
 		audio.stop();
@@ -634,6 +779,12 @@
 	}
 </script>
 
+{#snippet avoidAction(id: ExerciseId)}
+	<Button variant="ghost" onclick={() => avoid(id)}>
+		{nl ? 'Deze oefening voortaan vermijden' : 'Avoid this exercise in future'} · {name(id)}
+	</Button>
+{/snippet}
+
 <section
 	class="player"
 	class:immersive={!recovery && !summary}
@@ -660,30 +811,52 @@
 					: 'Save previous workout and start fresh'}
 			</Button>
 		{:else if summary}
+			{@const completed = summary.results.filter((r) => !r.partial)}
+			{@const busy = stage === 'finalizing'}
+			{@const today = localDay(new Date())}
 			<h1 tabindex="-1" {@attach focusTitle}>{nl ? 'Goed bezig!' : 'Nicely done!'}</h1>
 			<div class="soft">
-				<strong class="digits">{clock(Math.floor(summary.elapsed))}</strong>
+				<strong class="digits">{clock(Math.floor(summary.elapsed + 1e-8))}</strong>
+				<strong>{exercises(completed.length)} {nl ? 'voltooid' : 'completed'}</strong>
 				<p>
-					{[
-						...new Set(summary.results.filter((r) => !r.partial).map((r) => name(r.exercise)))
-					].join(' · ') || m.partial()}
+					{[...new Set(completed.map((r) => name(r.exercise)))].join(' · ') || m.partial()}
 				</p>
 			</div>
 			{#if period}<p role="status">{period}</p>{/if}
 			{#if campaign && !summary.verificationEligible}<p>
 					{nl ? 'Geen geverifieerd GameBus-resultaat.' : 'No verified GameBus result.'}
 				</p>{/if}
-			<p>
-				{canSave
-					? nl
-						? 'Je resultaat wordt bij het afsluiten opgeslagen.'
-						: 'Your result will be saved when you finish.'
-					: nl
-						? 'Opslaan staat uit. Je doel wordt niet bijgewerkt.'
-						: 'Saving is off. Goal tracking is paused.'}
-			</p>
-			<Button class="primary" disabled={stage === 'finalizing'} onclick={() => void finalize()}>
-				{finalized && canSave && stage === 'summary'
+			{#if !campaign && !finalized && !early && summary.isCompleted}
+				<Button
+					class="primary"
+					disabled={busy || (canSave && !stored && !storageFailed)}
+					onclick={extend}
+				>
+					{#if canSave && !stored && !storageFailed}{m.loading()}{:else}
+						{offer.goal
+							? nl
+								? `Ga nog ${timeLabel(offer.seconds)} door om je doel te halen`
+								: `Continue for ${timeLabel(offer.seconds)} to reach your goal`
+							: nl
+								? 'Ga nog 2 minuten door'
+								: 'Continue for 2 more minutes'}
+					{/if}
+				</Button>
+				<Button variant="outline" disabled={busy} onclick={() => void finalize(false)}>
+					{nl ? 'Training afronden' : 'Finish workout'}
+				</Button>
+			{/if}
+			{#if canSave}<p role="status">
+					{saved
+						? nl
+							? 'Training opgeslagen.'
+							: 'Workout saved.'
+						: nl
+							? 'Je resultaat wordt bij het afsluiten opgeslagen.'
+							: 'Your result will be saved when you finish.'}
+				</p>{/if}
+			<Button class="primary" disabled={busy} onclick={() => void finalize()}>
+				{finalized && canSave && !saved && !busy
 					? m.retry()
 					: campaign
 						? m.close_task()
@@ -693,14 +866,68 @@
 								? 'Klaar'
 								: 'Done'}
 			</Button>
-			{#if finalized && canSave && stage === 'summary'}<Button variant="outline" onclick={leave}>
+			{#if finalized && canSave && !saved && !busy}<Button variant="outline" onclick={leave}>
 					{nl ? 'Afsluiten zonder opslaan' : 'Leave without saving'}
 				</Button>{/if}
-			{#if target && !finalized}<Button variant="outline" onclick={extend}>
-					{nl ? 'Ga verder voor' : 'Continue for'}
-					{clock(target - summary.elapsed)}
-				</Button>{/if}
-			{#if !campaign}<Plan workout={session.workout} />{/if}
+			{#if !campaign}
+				{#if !canSave && !$saving}
+					<strong>
+						{nl ? 'Wil je je trainingen bijhouden?' : 'Want to keep track of your workouts?'}
+					</strong>
+					{#if trackingOpen}
+						<p>
+							{nl
+								? 'Je resultaten worden op dit apparaat opgeslagen. Camerabeelden worden nooit opgeslagen.'
+								: 'Your results will be saved on this device. Camera video is never saved.'}
+						</p>
+						<Button disabled={busy} onclick={() => void enableTracking(true)}>
+							{nl
+								? 'Bijhouden en deze training opslaan'
+								: 'Enable tracking and include this workout'}
+						</Button>
+						<Button disabled={busy} variant="outline" onclick={() => void enableTracking(false)}>
+							{nl ? 'Alleen toekomstige trainingen bijhouden' : 'Track future workouts only'}
+						</Button>
+						<Button disabled={busy} variant="ghost" onclick={() => (trackingOpen = false)}>
+							{nl ? 'Annuleren' : 'Cancel'}
+						</Button>
+					{:else}
+						<Button disabled={busy} variant="outline" onclick={() => (trackingOpen = true)}>
+							{nl ? 'Voortgang bijhouden' : 'Enable progress tracking'}
+						</Button>
+					{/if}
+				{:else if !canSave}<p>
+						{nl
+							? 'Vanaf je volgende training houden we je voortgang bij.'
+							: 'Tracking starts with your next workout.'}
+					</p>{/if}
+				{#if stored && completed.length && !stored.goals.some((g) => !g.end || g.end >= today)}
+					<Dialog.Root bind:open={goalOpen}>
+						<Dialog.Trigger>
+							{#snippet child({ props })}
+								<Button {...props} variant="outline" disabled={busy}>
+									{nl ? 'Persoonlijk doel instellen' : 'Set a personal goal'}
+								</Button>
+							{/snippet}
+						</Dialog.Trigger>
+						<Dialog.Content
+							class="flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-0"
+						>
+							<GoalEditor
+								data={stored}
+								{today}
+								recapSeconds={Math.floor(summary.elapsed + 1e-8)}
+								pending={!canSave && !$saving ? payload(summary) : undefined}
+								close={() => (goalOpen = false)}
+								onsaved={goalSaved}
+							/>
+						</Dialog.Content>
+					</Dialog.Root>
+				{/if}
+				{#if skipped}{@render avoidAction(skipped)}{/if}
+				{#if exclusion}<p role="status">{exclusion}</p>{/if}
+				<Plan workout={session.workout} />
+			{/if}
 			<details>
 				<summary>{nl ? 'Trainingsdetails' : 'Workout details'}</summary>
 				<p>
@@ -740,27 +967,29 @@
 						variant={rating === effortChoices[i] ? 'default' : 'outline'}
 						aria-pressed={rating === effortChoices[i]}
 						disabled={stage === 'finalizing'}
-						onclick={() => {
-							rating = rating === effortChoices[i] ? undefined : effortChoices[i];
-							checkpoint(true);
-						}}
+						onclick={() => rate(effortChoices[i])}
 					>
 						{label}
 					</Button>
 				{/each}
 			</div>
-			{#if rating}<p role="status">
-					{rating === 'too-easy'
+			{#if rating && !campaign}<p role="status">
+					{adaptation === 'unavailable'
 						? nl
-							? 'Probeer een langere duur via Aanpassen.'
-							: 'Try a longer duration in Customize.'
-						: rating === 'too-hard'
+							? 'Geen passende aanpassing beschikbaar.'
+							: 'No compatible adjustment is available.'
+						: rating === 'too-easy'
 							? nl
-								? 'Kies de volgende keer rustigere oefeningen via Aanpassen.'
-								: 'Choose gentler moves in Customize next time.'
-							: nl
-								? 'Houd dit tempo aan.'
-								: 'Keep this pace next time.'}
+								? 'Volgende keer stellen we iets meer uitdaging voor.'
+								: 'We’ll suggest a little more challenge next time.'
+							: rating === 'too-hard'
+								? nl
+									? 'Volgende keer stellen we makkelijkere oefeningen voor.'
+									: 'We’ll suggest easier exercises next time.'
+								: nl
+									? 'We houden dit niveau aan.'
+									: 'We’ll keep this level.'}
+					{#if adaptation === 'temporary'}{nl ? 'Alleen tijdelijk.' : 'Temporary only.'}{/if}
 				</p>{/if}
 		{:else}
 			<div class="preview" hidden={timer || !!error || connecting}>
@@ -921,19 +1150,61 @@
 								? 'Training verlaten'
 								: 'Leave workout'}
 					</Button>
-				{:else if panel === 'swap'}
+				{:else if panel === 'swap' && choices && activeId}
 					<strong tabindex="-1" {@attach focusTitle}>
-						{nl ? 'Oefening vervangen' : 'Replace exercise'}
+						{nl ? 'Probeer iets anders' : 'Try something else'}
 					</strong>
-					<Button onclick={play}>{m.resume()}</Button>
-					{#each choices as id (id)}<Button variant="outline" onclick={() => replace(id)}>
-							{name(id)}
-						</Button>
+					{#if noEasier}<p role="status">
+							{nl ? 'Geen makkelijkere variant beschikbaar.' : 'No easier variation available.'}
+						</p>{/if}
+					<Button onclick={play}>
+						{nl ? 'Oorspronkelijke oefening hervatten' : 'Resume original exercise'}
+					</Button>
+					{#if !exclusion}{@render avoidAction(activeId)}{:else}<p role="status">
+							{exclusion}
+						</p>{/if}
+					{#each choices.suggestions as { id, kind } (id)}
+						<div class="alternative">
+							<Demo exercise={id} />
+							<Button variant="outline" onclick={() => replace(id)}>
+								<span>
+									{name(id)}<br /><small>
+										{kind === 'easier'
+											? nl
+												? 'Makkelijker alternatief'
+												: 'Easier alternative'
+											: kind === 'standing'
+												? nl
+													? 'Staand alternatief'
+													: 'Standing alternative'
+												: nl
+													? 'Andere oefening'
+													: 'Different exercise'}
+									</small>
+								</span>
+							</Button>
+						</div>
 					{:else}<p>
 							{nl
 								? 'Geen alternatief binnen je voorkeuren.'
 								: 'No alternative matches your preferences.'}
-						</p>{/each}
+						</p>
+						<Button variant="outline" onclick={() => skip()}>
+							{nl ? 'Overslaan' : 'Skip'}
+						</Button>{/each}
+					{#if choices.more.length}
+						<details>
+							<summary>{nl ? 'Kies uit alle oefeningen' : 'Choose from all exercises'}</summary>
+							<div class="grid gap-1">
+								{#each choices.more as id (id)}<Button
+										variant="outline"
+										onclick={() => replace(id)}
+									>
+										{name(id)}
+									</Button>{/each}
+							</div>
+						</details>
+					{/if}
 				{:else}
 					{#if error || connecting}
 						<p role="status">
@@ -958,7 +1229,7 @@
 							</Button>{/if}
 					{:else if stage !== 'practice'}
 						<div class="actions">
-							{#if stage === 'countdown' && !extension}<Button
+							{#if stage === 'countdown' && !extension && !swapping}<Button
 									variant="outline"
 									onclick={() => {
 										if (activeId) practiceMove(activeId);
@@ -968,12 +1239,11 @@
 								</Button>{/if}
 							{#if stage === 'exercise' && !campaign}<Button
 									variant="outline"
-									onclick={() => {
-										pause();
-										panel = 'swap';
-									}}
+									onclick={() => swap(false)}
 								>
 									{nl ? 'Vervangen' : 'Replace'}
+								</Button><Button variant="outline" onclick={() => swap(true)}>
+									{nl ? 'Maak het makkelijker' : 'Make it easier'}
 								</Button>{/if}
 							{#if !campaign || prep}<Button variant="outline" onclick={() => skip()}>
 									{prep
@@ -995,6 +1265,8 @@
 									{nl ? 'Oefening voltooid' : 'Mark complete'}
 								</Button>{/if}
 						</div>
+						{#if skipped}{@render avoidAction(skipped)}{/if}
+						{#if exclusion}<p role="status">{exclusion}</p>{/if}
 					{/if}
 					{#if !timer}
 						{#if campaign}<p>
@@ -1235,8 +1507,16 @@
 		text-align: center;
 	}
 	.options.expanded {
-		max-height: 45dvh;
+		max-height: 58dvh;
 		overflow-y: auto;
+	}
+	.alternative {
+		display: grid;
+		grid-template-columns: 30% minmax(0, 1fr);
+		gap: 0.5rem;
+	}
+	.alternative :global(.docked .poses) {
+		height: 4.5rem;
 	}
 	.options p {
 		font-size: 0.8rem;

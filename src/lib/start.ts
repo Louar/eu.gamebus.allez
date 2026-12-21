@@ -5,6 +5,7 @@ import { preferences } from './preferences';
 import { encodeWorkout, type Workout } from './workout';
 
 export function primeAudio() {
+	if (!get(preferences).speech) return;
 	try {
 		const unlock = new SpeechSynthesisUtterance(' ');
 		unlock.volume = 0;

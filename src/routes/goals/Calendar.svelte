@@ -3,40 +3,45 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { dayOffset, type Plan } from '#lib/goals.js';
+	import { dayOffset, monday, type Plan } from '#lib/goals.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import type { ProgressIndex } from '#lib/progress.js';
 	import { date, full, range } from './labels';
 	let {
 		history,
 		today,
 		plan,
-		mondayFirst = false,
 		inspect
 	}: {
 		history: ProgressIndex;
 		today: string;
 		plan?: Plan;
-		mondayFirst?: boolean;
 		inspect: (day: string) => void;
 	} = $props();
-	let index = $state(0);
+	const nl = getLocale() === 'nl';
+	let earlier = $state<string[]>([]);
 	const current = $derived(history.days.get(today)?.slot);
-	// Retain the goal's weekday anchor, but give daily goals a Monday-first week.
-	const anchor = $derived(
-		!mondayFirst && current && current.goal.period !== 'daily'
-			? current.row.start
-			: dayOffset(today, -((new Date(today).getUTCDay() + 6) % 7))
+	const anchor = $derived(earlier.at(-1) ?? today);
+	const shown = $derived(history.days.get(anchor)?.slot);
+	const start = $derived(shown?.row.start ?? monday(anchor));
+	const end = $derived(shown?.row.end ?? dayOffset(start, 6));
+	const title = $derived(
+		earlier.length
+			? m.dash_earlier()
+			: {
+					daily: m.dash_today(),
+					weekly: m.dash_week(),
+					biweekly: nl ? 'Deze twee weken' : 'This fortnight',
+					monthly: nl ? 'Deze maand' : 'This month'
+				}[shown?.goal.period ?? 'weekly']
 	);
-	const offset = $derived(((Date.parse(today) - Date.parse(anchor)) / 86400000) % 7);
-	const start = $derived(dayOffset(today, -offset - index * 7));
-	const end = $derived(dayOffset(start, 6));
 	const entries = $derived(
-		Array.from({ length: 7 }, (_, i) => {
+		Array.from({ length: 1 + (Date.parse(end) - Date.parse(start)) / 86400000 }, (_, i) => {
 			const day = dayOffset(start, i);
 			const entry = history.days.get(day);
 			const hits = entry?.hits ?? 0;
 			const saved = entry?.workouts.length ?? 0;
-			return { day, hits, saved, missed: entry?.slot ? saved - hits : 0 };
+			return { day, hits, saved, missed: saved - hits };
 		})
 	);
 </script>
@@ -45,7 +50,7 @@
 	<Card.Header class="flex flex-wrap items-center justify-between gap-1 px-0">
 		<div class="flex flex-wrap items-baseline gap-x-2">
 			<Card.Title>
-				<h2>{index ? m.dash_earlier() : m.dash_week()}</h2>
+				<h2>{title}</h2>
 			</Card.Title><Card.Description>{range(start, end)}</Card.Description>
 		</div>
 		<div class="flex gap-1">
@@ -54,37 +59,36 @@
 				size="icon"
 				aria-label={m.dash_prev()}
 				disabled={!history.start || start <= history.start}
-				onclick={() => index++}
+				onclick={() => earlier.push(dayOffset(start, -1))}
 			>
 				<ChevronLeft />
 			</Button><Button
 				variant="outline"
 				size="icon"
 				aria-label={m.dash_forward()}
-				disabled={end >= (current?.row.end ?? today)}
-				onclick={() => index--}
+				disabled={!earlier.length}
+				onclick={() => earlier.pop()}
 			>
 				<ChevronRight />
 			</Button>
 		</div>
 	</Card.Header>
 	<Card.Content class="px-0">
-		<div class="days">
+		<div class="days" style:--columns={Math.min(entries.length, 7)}>
 			{#each entries as { day, hits, saved, missed } (day)}
 				{@const planned = plan?.day === day}
-				{@const available = current && day >= today && day <= current.row.end && !current.row.met}
+				{@const available =
+					current && day >= today && day <= current.row.effectiveEnd && !current.row.met}
 				{@const status = [
 					hits ? m.dash_counted({ n: hits }) : '',
-					missed ? m.dash_below({ n: missed }) : '',
+					missed ? `${missed} ${nl ? 'niet meegeteld' : 'not counted'}` : '',
 					planned
 						? m.dash_planned({ time: plan.time })
 						: !saved
 							? available
 								? m.dash_plan()
 								: m.dash_none()
-							: !hits && !missed
-								? m.map_saved({ n: saved })
-								: ''
+							: ''
 				]
 					.filter(Boolean)
 					.join(', ')}
@@ -103,7 +107,6 @@
 								{#if hits === 1}<Check size={14} strokeWidth={3} />{:else}{hits}{/if}
 							</i>{/if}
 						{#if missed}<i class="stripe"></i>{/if}
-						{#if saved && !hits && !missed}<i>{saved}</i>{/if}
 						{#if planned}<CalendarDays
 								size={16}
 							/>{:else if !saved && available}{#if day === today}<Plus size={17} />{:else}<i
@@ -114,19 +117,12 @@
 			{/each}
 		</div>
 	</Card.Content>
-	<Card.Footer class="flex-wrap gap-x-4 gap-y-1 px-0">
-		<div class="key" aria-live="polite">
-			<i class="check"><Check size={11} /></i>{m.dash_counted({
-				n: entries.reduce((sum, e) => sum + e.hits, 0)
-			})}<i class="stripe"></i>{m.dash_below({ n: entries.reduce((sum, e) => sum + e.missed, 0) })}
-		</div>
-	</Card.Footer>
 </Card.Root>
 
 <style>
 	.days {
 		display: grid;
-		grid-template-columns: repeat(7, minmax(0, 1fr));
+		grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
 		gap: clamp(3px, 0.7vw, 9px);
 	}
 	.day {
@@ -166,7 +162,6 @@
 		color: inherit;
 	}
 	.marks,
-	.key,
 	i {
 		display: flex;
 		align-items: center;
@@ -178,19 +173,12 @@
 		gap: 2px;
 		margin-top: 3px;
 	}
-	.key {
-		flex-wrap: wrap;
-		font-size: 0.84rem;
-		gap: 6px;
-		color: var(--muted-foreground);
-	}
 	i {
 		width: 18px;
 		height: 18px;
 		border-radius: 50%;
 		font-style: normal;
 	}
-	.key i,
 	.marks:has(> :nth-child(2)) i {
 		width: 14px;
 		height: 14px;
@@ -198,13 +186,6 @@
 	.check {
 		background: var(--glow);
 		color: var(--charcoal);
-	}
-	.key .check {
-		background: var(--primary);
-		color: var(--primary-foreground);
-	}
-	.key .stripe {
-		margin-left: 8px;
 	}
 	.stripe {
 		background: repeating-linear-gradient(-45deg, white, white 2px, #959c9e 2px, #959c9e 3.5px);

@@ -32,10 +32,27 @@ Feature: Today and quick sessions
     When I can revise my effort response before saving
     Then I can cancel or confirm deletion while keeping my preferences
 
-  Scenario: Customize a randomized workout without a goal
+  Scenario: Customize a prepared workout without a goal
     Given Today is open in "en" at 320 pixels
     Then I can customize a workout or set a goal on either tab
 
   Scenario: Schedule an existing goal workout
     Given the December goal history is stored on this device
     Then I can open the planner from Today
+
+  Scenario Outline: Decide whether to include a private session when setting a goal
+    Given Today is open in "en" at 390 pixels
+    Then I can set a goal after exercising and save <records> session records
+
+    Examples:
+      | records |
+      | 0       |
+      | 1       |
+
+  Scenario: Extend a 30 second session and finish just once
+    Given Today is open in "en" at 320 pixels
+    Then I can continue the same session for two more minutes
+
+  Scenario: Reach a duration goal by continuing a customized session
+    Given Today is open in "en" at 390 pixels
+    Then I can extend twelve minutes to meet a fifteen minute goal

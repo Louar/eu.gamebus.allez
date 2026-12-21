@@ -1,5 +1,6 @@
 import { hasEffort, verificationEligible, type ActivitySnapshot } from './lifecycle.ts';
 import { parseWorkout } from './workout.ts';
+import { isPrototype } from './scenarios.ts';
 
 type Property = { template: string; obj: unknown };
 type Write = {
@@ -54,7 +55,7 @@ export function connectGameBus(
 	onError?: (message: string) => void
 ) {
 	const parent = window.parent;
-	const embedded = parent !== window;
+	const embedded = parent !== window && !isPrototype();
 	let origin: string | undefined;
 	let collectionSettings: Record<string, unknown> = {};
 	let taskWorkout: ReturnType<typeof parseWorkout> | false | undefined;
