@@ -14,6 +14,9 @@
 	import { exercises } from '../routes/goals/labels';
 	import { preferences, saving } from './preferences';
 	import { isPrototype, randomId } from './scenarios';
+	import { Portal } from 'bits-ui';
+	import FastForward from '@lucide/svelte/icons/fast-forward';
+	import { plannedSeconds } from './calendar';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
@@ -133,8 +136,10 @@
 		name,
 		() => $preferences.speech
 	);
+	let simulating = false;
 	const create = (plan: Workout) =>
 		new Session(plan, (score) => {
+			if (simulating) return;
 			activity('step');
 			audio.complete(score);
 		});
@@ -566,6 +571,31 @@
 		checkpoint(true);
 		prepare();
 	}
+	function simulateCompletion() {
+		if (!isPrototype() || campaign || recovery || summary || simulating) return;
+		simulating = true;
+		audio.stop();
+		disconnect();
+		error = '';
+		eligible = false;
+		timer = true;
+		const t = now();
+		if (session.state === 'exercise' || session.state === 'rest') session.pause(t);
+		session.useTimer();
+		if (extension) {
+			session.extend(extension, t);
+			extension = 0;
+		} else if (session.state === 'ready') {
+			origin = Date.now() - t * 1000;
+			startClock = t;
+			session.start(t);
+		} else session.resume(t);
+		swapping = false;
+		const before = session.elapsed;
+		session.tick(t + plannedSeconds(session.workout) + 1);
+		simulating = false;
+		recap(t + session.elapsed - before);
+	}
 	function finish() {
 		panel = '';
 		audio.stop();
@@ -609,13 +639,13 @@
 			storageFailed = true;
 		}
 	}
-	function recap() {
+	function recap(finishedAt = now()) {
 		if (stage === 'summary' || stage === 'finalizing') return;
 		disconnect();
 		panel = '';
 		stage = 'summary';
 		paused = false;
-		endClock = now();
+		endClock = finishedAt;
 		summary = snapshot();
 		audio.finish(session.results.at(-1)?.partial ?? true, !early && summary.isCompleted);
 		if (!hasEffort(summary)) {
@@ -791,6 +821,26 @@
 		{nl ? 'Deze oefening voortaan vermijden' : 'Avoid this exercise in future'} · {name(id)}
 	</Button>
 {/snippet}
+
+{#if isPrototype() && !campaign && !summary && !recovery && (stage !== 'loading' || connecting || error)}
+	{@const label = nl
+		? 'Geslaagde training simuleren'
+		: 'Simulate successful completion of the workout'}
+	<Portal to="#prototype-action">
+		<div class="flex items-center pl-1">
+			<span aria-hidden="true">·</span>
+			<button
+				type="button"
+				class="flex h-6 items-center gap-1 rounded px-1 font-semibold whitespace-nowrap hover:bg-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-2"
+				title={label}
+				onclick={simulateCompletion}
+			>
+				<FastForward size={15} aria-hidden="true" />
+				{nl ? 'Afronden simuleren' : 'Simulate completion'}
+			</button>
+		</div>
+	</Portal>
+{/if}
 
 <section
 	class="player"

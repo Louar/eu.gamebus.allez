@@ -94,12 +94,14 @@
 </svelte:head>
 
 {#if scenario}
-	<p
-		role="status"
-		class="sticky top-0 z-30 bg-primary px-2 py-1 text-center text-xs font-medium text-primary-foreground"
+	<div
+		class="sticky top-0 z-30 flex h-6 items-center justify-center bg-primary px-2 text-xs font-medium text-primary-foreground"
 	>
-		{nl ? 'Prototypemodus' : 'Prototyping'} · {scenarioLabel(scenario, nl)}
-	</p>
+		<p role="status" class="truncate">
+			{nl ? 'Prototypemodus' : 'Prototyping'} · {scenarioLabel(scenario, nl)}
+		</p>
+		<div id="prototype-action" class="shrink-0"></div>
+	</div>
 {/if}
 {@render children()}
 {#if reportingError}<p role="alert">{reportingError}</p>{/if}
