@@ -6,7 +6,8 @@ import {
 	continuation,
 	verificationEligible
 } from '../src/lib/lifecycle.ts';
-import { Session } from '../src/lib/workout.ts';
+import { Session, preparation } from '../src/lib/workout.ts';
+import { continuation as generateExtra } from '../src/lib/today.ts';
 import { workoutAudio } from '../src/lib/workout-audio.ts';
 import { avoidExercise, rankedReplacements, readChoices } from '../src/lib/today.ts';
 import { meets, progress } from '../src/lib/goals.ts';
@@ -90,54 +91,178 @@ test('skip does not imply exclusion; explicit exclusion targets the skipped exer
 	assert.deepEqual(readChoices().excludedExercises, ['squat']);
 });
 
-test('30 + 120 seconds, repeated extension and reload keep a single ledger', () => {
+test('30 + 30 seconds, repeated extension and reload keep a single ledger', () => {
 	const session = timed(30);
 	session.tick(30);
 	const initial = activitySnapshot(session);
 	const extra = continuation(activityEntry(initial, new Date()));
-	assert.deepEqual(extra, { goal: false, seconds: 120 });
+	assert.deepEqual(extra, { goal: false, seconds: 30 });
 	session.tick(300);
 	assert.equal(session.elapsed, 30);
-	session.extend(150, 310);
-	session.extend(150, 320);
-	session.tick(430);
-	assert.equal(session.elapsed, 150);
-	assert.equal(session.results.length, 5);
+	const next = generateExtra(extra.seconds, ['squat']);
+	session.extend(60, 310, next);
+	session.extend(60, 320, next);
+	session.tick(340);
+	assert.equal(session.elapsed, 60);
+	assert.equal(session.results.length, 2);
+	assert.notEqual(session.results[1].exercise, 'squat');
+	assert.equal(session.results[1].stepIndex, 1);
 	assert.equal(initial.results.length, 1);
-	session.extend(270, 500);
+	const repeated = continuation(
+		activityEntry(activitySnapshot(session), new Date()),
+		undefined,
+		30
+	);
+	assert.equal(repeated.seconds, 30);
+	session.extend(
+		90,
+		500,
+		generateExtra(
+			repeated.seconds,
+			session.results.map((r) => r.exercise)
+		)
+	);
 	session.tick(515);
 	const ledger = activitySnapshot(session);
 	const recovered = new Session(ledger.workout);
 	recovered.restore(session.checkpoint(), ledger, 0);
 	recovered.resume(50);
-	recovered.tick(155);
-	assert.equal(recovered.elapsed, 270);
-	assert.equal(recovered.results.length, 9);
+	recovered.tick(65);
+	assert.equal(recovered.elapsed, 90);
+	assert.equal(recovered.results.length, 3);
+	assert.deepEqual(
+		recovered.results.map((r) => r.exercise),
+		recovered.workout.steps.map((s) => s.exercise)
+	);
 });
 
-test('12 + 3 minutes qualifies once; count and technique goals do not promise credit', () => {
+test('9 + 1 minutes qualifies once; count and technique goals do not promise credit', () => {
 	const start = new Date(2026, 11, 15, 12);
 	const goal = {
 		period: 'weekly',
 		start: '2026-12-14',
-		minimumDuration: 900,
+		minimumDuration: 600,
 		minimumNrOfWorkouts: 3
 	};
-	const session = timed(720);
-	session.tick(720);
+	const session = timed(540);
+	session.tick(540);
 	const before = activityEntry(activitySnapshot(session), start);
 	assert.equal(meets(before, goal), false);
-	assert.deepEqual(continuation(before, goal), { goal: true, seconds: 180 });
+	assert.deepEqual(continuation(before, goal), { goal: true, seconds: 60 });
+	assert.deepEqual(continuation({ ...before, duration: 599 }, goal), { goal: true, seconds: 1 });
+	assert.deepEqual(continuation({ ...before, duration: 120 }, goal), { goal: false, seconds: 120 });
 	for (const constraint of [{ minimumNrOfExercises: 2 }, { minimumQuality: 85 }])
 		assert.deepEqual(continuation(before, { ...goal, ...constraint }), {
 			goal: false,
 			seconds: 120
 		});
-	session.extend(900, 760);
-	session.tick(940);
+	session.extend(600, 760, generateExtra(60, ['squat']));
+	session.tick(820);
 	const after = activityEntry(activitySnapshot(session), start);
-	assert.equal(after.duration, 900);
+	assert.equal(after.duration, 600);
+	assert.deepEqual(continuation(after, goal), { goal: false, seconds: 120 });
 	assert.equal(progress(goal, [after], '2026-12-15')[0].count, 1);
+});
+
+test('similar, unfamiliar and floor transitions reuse rest and require camera readiness', () => {
+	assert.equal(preparation('side-steps', 'march-in-place').seconds, 3);
+	assert.equal(preparation('squat', 'arm-circles').seconds, 5);
+	assert.equal(preparation('squat', 'plank').seconds, 10);
+	assert.deepEqual(preparation('squat', 'plank', 10, true), { seconds: 0, ready: true });
+	assert.equal(preparation('side-steps', 'march-in-place', 0, false, true).seconds, 10);
+	for (const rest of [0, 3, 10]) {
+		const session = new Session({
+			v: 1,
+			rest,
+			steps: [
+				{ exercise: 'squat', duration: 11 },
+				{ exercise: 'plank', duration: 15 }
+			]
+		});
+		session.guided = true;
+		session.useTimer();
+		session.start(0);
+		session.tick(11 + rest);
+		if (rest < 10) {
+			assert.equal(session.setup.seconds, 10 - rest);
+			session.tick(100);
+			assert.equal(session.elapsed, 11 + rest);
+			session.resume(100);
+			session.tick(115);
+		} else session.tick(36);
+		assert.equal(session.elapsed, 26 + rest);
+		assert.equal(session.state, 'finished');
+	}
+});
+
+test('continuation preserves different rest prescriptions and result identities on replay', () => {
+	const block = (rest) => ({
+		v: 1,
+		rest,
+		steps: [
+			{ exercise: 'squat', duration: 10 },
+			{ exercise: 'plank', duration: 10 }
+		]
+	});
+	const session = new Session(block(10));
+	session.useTimer();
+	session.start(0);
+	session.tick(30);
+	const before = activitySnapshot(session);
+	session.extend(55, 100, block(5));
+	session.tick(125);
+	assert.equal(before.results[1].stepIndex, 1);
+	assert.deepEqual(
+		session.results.map((r) => session.workout.steps[r.stepIndex].exercise),
+		['squat', 'plank', 'squat', 'plank']
+	);
+	const replay = new Session(session.workout);
+	replay.useTimer();
+	replay.start(0);
+	replay.tick(55);
+	assert.deepEqual(
+		replay.results.map((r) => r.startedAt),
+		[0, 20, 30, 45]
+	);
+});
+
+test('ready change, second rejection and skipped identity survive pause, camera fallback and recovery', () => {
+	const session = new Session({
+		v: 1,
+		rest: 10,
+		steps: [
+			{ exercise: 'squat', duration: 30 },
+			{ exercise: 'plank', duration: 20 }
+		]
+	});
+	session.guided = true;
+	session.replace('jumping-jack');
+	assert.equal(session.state, 'ready');
+	session.start(0);
+	session.pause(11);
+	assert.equal(session.changed, false);
+	session.replace('side-steps');
+	assert.equal(session.changed, true);
+	const checkpoint = session.checkpoint();
+	const restored = new Session(session.workout);
+	restored.guided = true;
+	restored.restore(checkpoint, activitySnapshot(session), 0);
+	restored.useTimer();
+	assert.equal(restored.changed, true);
+	restored.resume(50);
+	restored.pause(51);
+	assert.equal(restored.remaining, 18);
+	restored.skip(false, 51);
+	assert.equal(restored.changed, false);
+	assert.equal(restored.setup.seconds, 10);
+	assert.equal(restored.elapsed, 12);
+	assert.deepEqual(
+		restored.results.map((r) => [r.exercise, r.elapsed, !!r.skipped]),
+		[
+			['jumping-jack', 11, false],
+			['side-steps', 1, true]
+		]
+	);
 });
 
 test('spoken coaching follows real transitions, cancels and does not repeat on resume', (t) => {

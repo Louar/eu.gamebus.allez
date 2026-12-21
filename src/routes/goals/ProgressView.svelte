@@ -13,14 +13,14 @@
 
 	let {
 		index,
-		plan,
+		plans,
 		inspect,
 		review,
 		filter = $bindable(),
 		pinnedStart = $bindable()
 	}: {
 		index: ProgressIndex;
-		plan?: Plan;
+		plans: Plan[];
 		inspect: (day: string) => void;
 		review: (slot: Slot) => void;
 		filter: string;
@@ -79,7 +79,7 @@
 	{/if}
 	{#if scope.start}
 		<div class="charts" class:solo={!selected}>
-			<ActivityMap {scope} {today} {selected} {pinned} {plan} {preview} {pin} {inspect} {reset} />
+			<ActivityMap {scope} {today} {selected} {pinned} {plans} {preview} {pin} {inspect} {reset} />
 			{#if selected}
 				{@const { goal, row } = selected}
 				{@const open = row.effectiveEnd >= today}
@@ -120,9 +120,7 @@
 						<div class="flex flex-col gap-2 border-t pt-4 text-sm">
 							<p class="fact"><CalendarDays />{frequency(goal)}</p>
 							<p class="fact">
-								<Target />{goal.minimumDuration
-									? m.hero_duration({ n: goal.minimumDuration / 60 })
-									: requirement(goal)} · {form(goal)}
+								<Target />{requirement(goal)} · {form(goal)}
 							</p>
 						</div>
 						<p class="mt-auto text-sm text-muted-foreground">

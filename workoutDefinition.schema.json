@@ -23,7 +23,22 @@
 				"glute-bridge",
 				"pogo-jump",
 				"squat-jump",
-				"dead-bug"
+				"dead-bug",
+				"march-in-place",
+				"side-steps",
+				"heel-raises",
+				"alternating-knee-raises",
+				"step-touches",
+				"standing-heel-curls",
+				"standing-side-leg-raises",
+				"shoulder-rolls",
+				"arm-circles",
+				"wall-push-up",
+				"sit-to-stand",
+				"seated-marching",
+				"standing-reaches",
+				"standing-side-bends",
+				"alternating-toe-taps"
 			]
 		},
 		"repetitionStep": {

@@ -1,5 +1,16 @@
 import { encodeWorkout, type Workout } from './workout.ts';
 import { workoutDefaults } from './minimal-workout.ts';
+import { randomId } from './scenarios.ts';
+
+// Ordinary share links redraw group exercises. Calendar appointments must not.
+export function exactWorkout(workout: Workout): Workout {
+	return {
+		...workout,
+		steps: workout.steps.map((s) =>
+			'group' in s ? { exercise: s.exercise, duration: s.duration } : s
+		)
+	};
+}
 
 export function workoutTitle(seconds: number, nl: boolean) {
 	if (seconds % 60 === 0) {
@@ -48,11 +59,13 @@ export function futureStart(local: string, now: Date) {
 export function workoutLink(
 	root: URL,
 	workout: Workout,
-	preferences: { camera: boolean; sound: boolean }
+	preferences: { camera: boolean; sound: boolean },
+	planId?: string
 ) {
-	const link = new URL(`workouts/${encodeWorkout(workout)}/`, root);
+	const link = new URL(`workouts/${encodeWorkout(exactWorkout(workout))}/`, root);
 	link.searchParams.set('camera', preferences.camera ? '1' : '0');
 	link.searchParams.set('sound', preferences.sound ? '1' : '0');
+	if (planId) link.searchParams.set('plan', planId);
 	return link.href;
 }
 
@@ -86,7 +99,8 @@ export function calendarEvent(
 	seconds: number,
 	title: string,
 	details: string,
-	link: string
+	link: string,
+	uid = `${randomId()}@allez.gamebus.eu`
 ) {
 	const end = new Date(start.getTime() + seconds * 1000);
 	if (!(end > start) || end.getUTCFullYear() > 9999) throw new RangeError('Invalid event duration');
@@ -95,7 +109,7 @@ export function calendarEvent(
 		'VERSION:2.0',
 		'PRODID:-//GameBus//Alez//EN',
 		'BEGIN:VEVENT',
-		`UID:${crypto.randomUUID()}@allez.gamebus.eu`,
+		`UID:${text(uid)}`,
 		`DTSTAMP:${utc(new Date())}`,
 		`DTSTART:${utc(start)}`,
 		`DTEND:${utc(end)}`,

@@ -7,7 +7,7 @@ import { progressIndex } from '../src/lib/progress.ts';
 for (const today of ['2026-12-20', '2026-12-21', '2027-01-01', '2028-02-29']) {
 	test(`deterministic isolated scenario states on ${today}`, () => {
 		const first = simulateHistory(today, 'first');
-		assert.deepEqual(first, { goals: [], workouts: [], coverage: [], plan: undefined });
+		assert.deepEqual(first, { goals: [], workouts: [], coverage: [], plans: [] });
 		for (const [scenario, count] of [
 			['sample', 1],
 			['reached', 3],
@@ -76,7 +76,7 @@ test(
 		await page.addInitScript(() =>
 			Object.defineProperty(crypto, 'randomUUID', { value: undefined })
 		);
-		const speech = page.getByRole('switch', { name: 'Spoken coaching' });
+		const speech = page.getByRole('radio', { name: 'Voice + cues' });
 		const theme = (name) => page.getByRole('radio', { name, exact: true });
 		await page.goto('/', { waitUntil: 'networkidle' });
 		await page.evaluate(async () => {
@@ -84,7 +84,10 @@ test(
 			await history.setRecording(true);
 			await history.saveDraft('real', { private: true });
 		});
-		const open = () => page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+		const open = async () => {
+			await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+			await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+		};
 		const toggle = page.getByRole('switch', { name: 'Prototyping' });
 		const live = await page.context().newPage();
 		await live.goto('/', { waitUntil: 'networkidle' });
@@ -105,7 +108,7 @@ test(
 		await expect(page.getByRole('radio', { name: 'First visit' })).toBeFocused();
 		await expect(page.getByRole('radio', { name: 'Goal reached' })).toBeInViewport();
 		await theme('Dark').click();
-		await speech.click();
+		await theme('Cues only').click();
 		await page.goto('/workouts/', { waitUntil: 'networkidle' });
 		await open();
 		await expect(speech).not.toBeChecked();

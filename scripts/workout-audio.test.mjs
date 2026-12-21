@@ -42,7 +42,8 @@ function setup(t, locale = 'en') {
 	const audio = workoutAudio(
 		() => !session.muted,
 		() => locale,
-		(id) => id
+		(id) => id,
+		() => !session.cuesOnly
 	);
 	return { audio, session, prompts, clips, cancel, pause };
 }
@@ -85,6 +86,41 @@ test('mute and pause cancel output without repeating prompts on resume', (t) => 
 	audio.update({ ...session, stepIndex: 1, remaining: 2 }, null);
 	assert.equal(prompts.length, 1);
 	assert.deepEqual(clips, ['rep.wav']);
+});
+
+test('switching voice to cues to silent cancels output without restarting the interval', (t) => {
+	const { audio, session, prompts, clips, cancel, pause } = setup(t);
+	audio.update(session, null);
+	assert.equal(prompts.length, 1);
+	audio.stop();
+	session.cuesOnly = true;
+	assert.equal(cancel.mock.callCount(), 1);
+	Object.assign(session, { elapsed: 15, remaining: 15 });
+	audio.update(session, null);
+	audio.countdown(3);
+	assert.deepEqual(clips, ['countdown.wav']);
+	audio.stop();
+	session.muted = true;
+	assert.equal(pause.mock.callCount(), 1);
+	audio.countdown(2);
+	audio.rep();
+	assert.equal(clips.length, 1);
+	assert.equal(prompts.length, 1);
+	session.muted = session.cuesOnly = false;
+	audio.update(session, null);
+	assert.equal(session.elapsed, 15);
+	assert.equal(prompts.length, 1);
+	audio.countdown(1);
+	assert.equal(clips.length, 2);
+});
+
+test('stop cancels queued speech even after an utterance has ended', (t) => {
+	const { audio, prompts, cancel } = setup(t);
+	audio.prepare('squat');
+	prompts[0].onend();
+	speechSynthesis.pending = true;
+	audio.stop();
+	assert.equal(cancel.mock.callCount(), 1);
 });
 
 test('active-time encouragement, adjacent preview and ordinary completion', (t) => {

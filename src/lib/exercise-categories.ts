@@ -11,7 +11,15 @@ const floor: ExerciseId[] = [
 	'bicycle-crunch'
 ];
 export const members: Record<Group, ExerciseId[]> = {
-	upper: ['push-up', 'plank', 'burpee'],
+	upper: [
+		'push-up',
+		'plank',
+		'burpee',
+		'standing-reaches',
+		'arm-circles',
+		'shoulder-rolls',
+		'wall-push-up'
+	],
 	lower: [
 		'glute-bridge',
 		'squat',
@@ -19,14 +27,55 @@ export const members: Record<Group, ExerciseId[]> = {
 		'reverse-lunge',
 		'forward-lunge',
 		'pogo-jump',
-		'squat-jump'
+		'squat-jump',
+		'march-in-place',
+		'side-steps',
+		'heel-raises',
+		'alternating-knee-raises',
+		'step-touches',
+		'standing-heel-curls',
+		'standing-side-leg-raises',
+		'sit-to-stand',
+		'seated-marching',
+		'alternating-toe-taps'
 	],
-	core: ['dead-bug', 'heel-tap', 'glute-bridge', 'plank', 'sit-up', 'bicycle-crunch'],
+	core: [
+		'dead-bug',
+		'heel-tap',
+		'glute-bridge',
+		'plank',
+		'sit-up',
+		'bicycle-crunch',
+		'standing-side-bends'
+	],
 	full: ['front-jack', 'jumping-jack', 'burpee'],
-	cardio: ['front-jack', 'jumping-jack', 'pogo-jump', 'squat-jump', 'burpee'],
-	stability: ['glute-bridge', 'dead-bug', 'squat-hold', 'plank', 'reverse-lunge', 'forward-lunge'],
+	cardio: [
+		'front-jack',
+		'jumping-jack',
+		'pogo-jump',
+		'squat-jump',
+		'burpee',
+		'march-in-place',
+		'seated-marching',
+		'side-steps',
+		'step-touches',
+		'alternating-knee-raises'
+	],
+	stability: [
+		'glute-bridge',
+		'dead-bug',
+		'squat-hold',
+		'plank',
+		'reverse-lunge',
+		'forward-lunge',
+		'heel-raises',
+		'standing-side-leg-raises',
+		'alternating-toe-taps'
+	],
 	floor,
-	standing: exercises.filter((id) => !floor.includes(id))
+	standing: exercises.filter(
+		(id) => !floor.includes(id) && id !== 'seated-marching' && id !== 'sit-to-stand'
+	)
 };
 export const groups = [
 	'upper',
@@ -47,88 +96,94 @@ export function eligible(include: Group[], avoid: Group[]) {
 	);
 }
 
-type Posture = 'standing' | 'prone' | 'supine';
+type Posture = 'standing' | 'prone' | 'supine' | 'seated';
 function movement(
 	posture: Posture,
-	objective: 'legs' | 'core' | 'push' | 'cardio',
+	objective: 'legs' | 'core' | 'push' | 'cardio' | 'mobility',
 	difficulty: 1 | 2 | 3 | 4,
 	coordination: 'low' | 'medium' | 'high',
 	familiar: boolean,
-	easier: ExerciseId[] = [],
 	space = posture === 'standing' ? 'compact' : 'mat',
-	framing = posture === 'standing' ? 'upright-side' : 'ground-side'
+	framing = posture === 'standing' ? 'upright-side' : 'ground-side',
+	equipment: 'none' | 'wall' | 'chair' = 'none'
 ) {
 	return {
 		start: posture,
 		end: posture,
 		framing,
-		equipment: 'none',
+		equipment,
 		space,
 		objective,
 		difficulty,
 		coordination,
-		familiar,
-		easier
+		familiar
 	};
 }
 
 const movements = {
-	squat: movement('standing', 'legs', 1, 'low', true),
-	'squat-hold': movement('standing', 'legs', 2, 'low', true, ['squat']),
-	'reverse-lunge': movement('standing', 'legs', 2, 'medium', true, ['squat'], 'stride'),
-	'forward-lunge': movement('standing', 'legs', 2, 'medium', true, ['squat'], 'stride'),
-	'squat-jump': movement('standing', 'legs', 3, 'medium', true, ['squat', 'squat-hold']),
-	'pogo-jump': movement('standing', 'cardio', 2, 'low', false, ['squat']),
-	'jumping-jack': movement(
+	'march-in-place': movement('standing', 'cardio', 1, 'low', true, 'compact', 'upright-front'),
+	'side-steps': movement('standing', 'cardio', 1, 'low', true, 'wide', 'upright-front'),
+	'heel-raises': movement('standing', 'legs', 1, 'low', true),
+	'alternating-knee-raises': movement(
 		'standing',
 		'cardio',
 		2,
 		'medium',
 		true,
-		['squat'],
+		'compact',
+		'upright-front'
+	),
+	'step-touches': movement('standing', 'cardio', 1, 'medium', true, 'wide', 'upright-front'),
+	'standing-heel-curls': movement('standing', 'legs', 1, 'low', true),
+	'standing-side-leg-raises': movement(
+		'standing',
+		'legs',
+		2,
+		'medium',
+		true,
 		'wide',
 		'upright-front'
 	),
-	'front-jack': movement(
-		'standing',
+	'shoulder-rolls': movement('standing', 'mobility', 1, 'low', true),
+	'arm-circles': movement('standing', 'mobility', 1, 'medium', true, 'wide', 'upright-angle'),
+	'wall-push-up': movement('standing', 'push', 1, 'low', true, 'compact', 'upright-side', 'wall'),
+	'sit-to-stand': movement('seated', 'legs', 1, 'low', true, 'compact', 'upright-side', 'chair'),
+	'seated-marching': movement(
+		'seated',
 		'cardio',
-		3,
-		'medium',
-		false,
-		['jumping-jack', 'pogo-jump'],
-		'wide',
-		'upright-angle'
-	),
-	burpee: movement(
-		'standing',
-		'cardio',
-		4,
-		'high',
+		1,
+		'low',
 		true,
-		['jumping-jack', 'squat-jump', 'squat'],
-		'mat',
-		'full-range'
+		'compact',
+		'upright-angle',
+		'chair'
 	),
-	'push-up': movement('prone', 'push', 3, 'medium', true, ['plank']),
-	plank: movement('prone', 'core', 2, 'low', true, ['heel-tap', 'dead-bug']),
-	'heel-tap': movement('supine', 'core', 1, 'low', false, [], 'mat', 'ground-angle'),
-	'dead-bug': movement('supine', 'core', 1, 'high', false, [], 'mat', 'ground-angle'),
+	'standing-reaches': movement('standing', 'mobility', 1, 'low', true, 'compact', 'upright-front'),
+	'standing-side-bends': movement('standing', 'core', 1, 'low', true, 'compact', 'upright-front'),
+	'alternating-toe-taps': movement('standing', 'legs', 1, 'low', true, 'stride', 'upright-angle'),
+	squat: movement('standing', 'legs', 1, 'low', true),
+	'squat-hold': movement('standing', 'legs', 2, 'low', true),
+	'reverse-lunge': movement('standing', 'legs', 2, 'medium', true, 'stride'),
+	'forward-lunge': movement('standing', 'legs', 2, 'medium', true, 'stride'),
+	'squat-jump': movement('standing', 'legs', 3, 'medium', true),
+	'pogo-jump': movement('standing', 'cardio', 2, 'low', false),
+	'jumping-jack': movement('standing', 'cardio', 2, 'medium', true, 'wide', 'upright-front'),
+	'front-jack': movement('standing', 'cardio', 3, 'medium', false, 'wide', 'upright-angle'),
+	burpee: movement('standing', 'cardio', 4, 'high', true, 'mat', 'full-range'),
+	'push-up': movement('prone', 'push', 3, 'medium', true),
+	plank: movement('prone', 'core', 2, 'low', true),
+	'heel-tap': movement('supine', 'core', 1, 'low', false, 'mat', 'ground-angle'),
+	'dead-bug': movement('supine', 'core', 1, 'high', false, 'mat', 'ground-angle'),
 	'glute-bridge': movement('supine', 'legs', 1, 'low', true),
-	'sit-up': movement('supine', 'core', 2, 'medium', true, ['heel-tap']),
-	'bicycle-crunch': movement(
-		'supine',
-		'core',
-		3,
-		'high',
-		true,
-		['heel-tap', 'dead-bug'],
-		'mat',
-		'ground-angle'
-	)
+	'sit-up': movement('supine', 'core', 2, 'medium', true),
+	'bicycle-crunch': movement('supine', 'core', 3, 'high', true, 'mat', 'ground-angle')
 } satisfies Record<ExerciseId, ReturnType<typeof movement>>;
 
 export function metadata(id: ExerciseId) {
-	return { ...movements[id], jumping: members.cardio.includes(id) };
+	return {
+		...movements[id],
+		jumping: ['front-jack', 'jumping-jack', 'pogo-jump', 'squat-jump', 'burpee'].includes(id)
+	};
 }
 
 // Only reorder generated draws. Score the wraparound too, without trading variety for fewer setups.

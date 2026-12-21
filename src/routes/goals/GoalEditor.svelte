@@ -18,7 +18,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import Simulation from './Simulation.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { criteria, date, range, timeLabel } from './edit-labels.js';
+	import { commitment, date, dateSummary, range } from './edit-labels.js';
+	import TimePerWorkout from './TimePerWorkout.svelte';
 
 	let {
 		data,
@@ -177,19 +178,7 @@
 			</div>
 			<div class="border-t pt-3">
 				{#if byTime}
-					<div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-2">
-						<Field.Title>{nl ? 'Duur per training' : 'Time per workout'}</Field.Title>
-						<strong class="text-lg tabular-nums" aria-live="polite">{timeLabel(seconds)}</strong>
-					</div>
-					<QuickCounter
-						inline
-						clock="goal"
-						presets
-						label={m.edit_duration()}
-						valueText={timeLabel(seconds)}
-						bind:value={seconds}
-						max={maxSeconds}
-					/>
+					<TimePerWorkout bind:seconds max={maxSeconds} />
 				{:else}
 					<div class="flex items-center justify-between gap-2">
 						<Field.Title>{nl ? 'Oefeningen per training' : 'Exercises per workout'}</Field.Title>
@@ -202,13 +191,13 @@
 					</div>
 				{/if}
 			</div>
+			<strong class="text-center tabular-nums" aria-live="polite">{commitment(draft)}</strong>
 		</Field.Set>
+		{#if change}<p class="text-sm">{dateSummary(change.goal, today)}</p>{/if}
+		{#if enable}<p class="text-sm text-muted-foreground">{m.goal_local_privacy()}</p>{/if}
 		{#if initial?.minimumQuality !== undefined}<p>
 				{m.edit_threshold({ n: initial.minimumQuality })}
 			</p>{/if}
-		{#if appliesToday}
-			<p class="text-sm" aria-live="polite">{m.edit_today()}</p>
-		{/if}
 		{#if !change && !invalidStart && !invalidEnd}<Field.Error>{m.edit_changed()}</Field.Error>{/if}
 		{#if pending}
 			<Field.Field orientation="horizontal">
@@ -310,12 +299,28 @@
 			<AlertDialog.Title>{m.edit_confirm()}</AlertDialog.Title>
 			<AlertDialog.Description class="flex flex-col gap-3">
 				{#if change}
-					<strong class="text-foreground">
-						{criteria(change.goal)
-							.slice(0, change.goal.minimumQuality === undefined ? 2 : 3)
-							.join(' · ')}
-					</strong>
-					<span>{nl ? 'Nieuwe periode' : 'New dates'}: {range(change.goal)}</span>
+					<span>{dateSummary(change.goal, today)}</span>
+					<strong class="text-foreground">{commitment(change.goal, true)}</strong>
+					<span>
+						{nl ? 'Je eerdere resultaten blijven bewaard.' : 'Your previous results will be kept.'}
+					</span>
+				{/if}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		{#if change}
+			<Collapsible.Root>
+				<Collapsible.Trigger
+					class="group flex min-h-11 w-full items-center justify-between text-sm"
+				>
+					{nl ? 'Hoe werkt dit?' : 'How this works'}<ChevronDown
+						class="size-4 group-aria-expanded:rotate-180"
+					/>
+				</Collapsible.Trigger>
+				<Collapsible.Content class="flex flex-col gap-2 text-sm text-muted-foreground">
+					{#if appliesToday}<span>{m.edit_today()}</span>{/if}
+					{#if change.goal.minimumQuality !== undefined}<span>
+							{m.edit_threshold({ n: change.goal.minimumQuality })}
+						</span>{/if}
 					{#if editing}<span>{m.edit_original({ dates: range(editing) })}</span>{/if}
 					{#if change.replace}
 						<span>
@@ -333,15 +338,9 @@
 						</span>
 					{/if}
 					{#if change.capped}<span>{m.edit_capped({ date: date(change.capped) })}</span>{/if}
-					<span>
-						{nl
-							? 'Je opgeslagen trainingen blijven bewaard.'
-							: 'Your saved workouts will not be deleted.'}
-						{appliesToday ? m.edit_today() : ''}
-					</span>
-				{/if}
-			</AlertDialog.Description>
-		</AlertDialog.Header>
+				</Collapsible.Content>
+			</Collapsible.Root>
+		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action onclick={() => save(reviewToken)} disabled={saving}>

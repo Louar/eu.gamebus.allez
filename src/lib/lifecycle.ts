@@ -1,22 +1,27 @@
 import type { Result, Session, Workout } from './workout';
-import { shortfalls, type Goal, type Entry } from './goals.ts';
+import type { Goal, Entry } from './goals.ts';
+import { extensionSeconds } from './today.ts';
+import { isGentle } from './gentle-motion.ts';
 
 /** An extension buys time, not guaranteed reps or a measured technique score. */
-export function continuation(entry: Entry, goal?: Goal) {
-	if (
-		goal?.minimumDuration &&
+export function continuation(entry: Entry, goal?: Goal, original = entry.duration) {
+	const target =
+		goal &&
 		!goal.minimumNrOfExercises &&
 		goal.minimumQuality === undefined &&
 		!goal.minimumNrOfRepetitions &&
 		!goal.minimumActiveExerciseTime
-	) {
-		const { seconds } = shortfalls(entry, goal);
-		if (seconds > 0) return { seconds, goal: true };
-	}
-	return { seconds: 120, goal: false };
+			? goal.minimumDuration
+			: undefined;
+	const seconds = extensionSeconds(original, entry.duration, target);
+	return { seconds, goal: entry.duration + seconds === target };
 }
 
 export type ActivitySnapshot = {
+	pauses?: number;
+	refusedCamera?: boolean;
+	extended?: boolean;
+	shortened?: boolean;
 	sessionId?: string;
 	verificationEligible?: boolean;
 	workout: Workout;
@@ -38,7 +43,7 @@ export function verificationEligible(snapshot: ActivitySnapshot) {
 	return (
 		snapshot.verificationEligible === true &&
 		snapshot.results.length > 0 &&
-		snapshot.results.every((r) => r.source === 'camera')
+		snapshot.results.every((r) => r.source === 'camera' && !isGentle(r.exercise))
 	);
 }
 

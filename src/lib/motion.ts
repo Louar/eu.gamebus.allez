@@ -9,6 +9,9 @@ import {
 } from './compound-motion.ts';
 import { compoundShape } from './compound-demo.ts';
 import { angle, dist } from './pose-geometry.ts';
+import { GentleTracker, gentleIds, isGentle, gentlePosture } from './gentle-motion.ts';
+import { gentleDemo } from './gentle-demo.ts';
+export { gentleIds };
 
 /** Source pixels: origin top left, +x right, +y down, square pixels. Names
  * refer to the subject's anatomy, never the mirrored preview. Optional z is
@@ -41,9 +44,11 @@ export const exercises = [
 	'squat-hold',
 	'burpee',
 	'plank',
-	...compoundIds
+	...compoundIds,
+	...gentleIds
 ] as const;
 export type ExerciseId = (typeof exercises)[number];
+export const staticExercise = (id: ExerciseId) => id === 'plank' || id === 'squat-hold';
 export interface TrackingUpdate {
 	phase: string;
 	/** This frame supports a lateral bend, not direct observation of the far hand. */
@@ -70,6 +75,7 @@ export const bones: [string, string][] = [
 	['left_shoulder', 'right_shoulder'],
 	['left_hip', 'right_hip']
 ];
+for (const s of sides) bones.push([`${s}_ankle`, `${s}_heel`], [`${s}_heel`, `${s}_foot_index`]);
 for (const s of sides)
 	for (const [a, b] of [
 		[0, 1],
@@ -91,7 +97,7 @@ const cycles = {
 	plank: ['plank'],
 	burpee: ['standing', 'support', 'lowered', 'support', 'tuck', 'jump', 'standing']
 } as const;
-type Phase = (typeof cycles)[ExerciseId][number] | 'waiting' | 'lost';
+type Phase = (typeof cycles)[keyof typeof cycles][number] | 'waiting' | 'lost';
 
 const usable = (q?: Keypoint) =>
 	q && Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.score) && q.score >= 0.25;
@@ -140,6 +146,7 @@ function trackedSide(id: ExerciseId, f: PoseFrame) {
 
 /** Single-frame evidence, exposed separately for scoring sparse archive stills. */
 export function posture(id: ExerciseId, f: PoseFrame, ground?: number): Phase {
+	if (isGentle(id)) return gentlePosture(id, f);
 	const side = trackedSide(id, f);
 	return isCompound(id) && side
 		? compoundPosture(id, f, side).phase
@@ -222,8 +229,16 @@ function classify(
 		}
 		return 'waiting';
 	}
-	if (id === 'squat' || id === 'squat-hold')
+	if (id === 'squat' || id === 'squat-hold') {
+		// A flexed knee on a lifted leg is not a two-foot squat.
+		if (
+			usable(p.left_ankle) &&
+			usable(p.right_ankle) &&
+			Math.abs(p.left_ankle.y - p.right_ankle.y) > 0.5 * scale
+		)
+			return 'waiting';
 		return squat ? 'lowered' : stand && id === 'squat' ? 'standing' : 'waiting';
+	}
 	if (id === 'sit-up') {
 		// A seated hip stays near ankle height, with either bent or extended legs.
 		if (Math.abs(h.y - a.y) < scale * 0.65 && Math.abs(a.x - h.x) > scale * 0.35) {
@@ -393,6 +408,7 @@ function phaseQuality(id: ExerciseId, phase: Phase, f: PoseFrame, side: (typeof 
 }
 
 export class Tracker implements ExerciseTracker {
+	private gentle = new GentleTracker();
 	private id: ExerciseId;
 	private index = 0;
 	private last = NaN;
@@ -438,6 +454,7 @@ export class Tracker implements ExerciseTracker {
 		this.lastTuck = -Infinity;
 		this.pogoTakeoff = -Infinity;
 		this.burpeeTakeoff = -Infinity;
+		this.gentle = new GentleTracker();
 	}
 	update(f: PoseFrame): TrackingUpdate {
 		let dt = f.timestamp - this.last;
@@ -452,6 +469,17 @@ export class Tracker implements ExerciseTracker {
 		if (f.provider !== this.provider || dt > 0.35) {
 			this.breakContinuity();
 			dt = 0;
+		}
+		if (isGentle(this.id)) {
+			const { score, ...update } = this.gentle.update(this.id, f);
+			if (update.status === 'lost') this.breakContinuity();
+			this.last = f.timestamp;
+			this.provider = f.provider;
+			if (score !== undefined) {
+				this.qualitySum += score;
+				this.qualityWeight++;
+			}
+			return update;
 		}
 		const side = trackedSide(this.id, f);
 		const observation =
@@ -750,6 +778,7 @@ const shapes: Record<string, number[][]> = {
 	]
 };
 export function demoFrames(id: ExerciseId): PoseFrame[] {
+	if (isGentle(id)) return gentleDemo(id);
 	const phases =
 		id === 'heel-tap' || id === 'bicycle-crunch'
 			? ['neutral', 'left', 'neutral', 'right', 'neutral']

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nextPeriodBounds, progress } from '../src/lib/goals.ts';
-import { goalHeading, progressIndex, progressScope } from '../src/lib/progress.ts';
+import { dayOffset, nextPeriodBounds, progress } from '../src/lib/goals.ts';
+import { goalHeading, progressIndex, progressScope, workoutArchive } from '../src/lib/progress.ts';
 
 process.env.TZ = 'Europe/Amsterdam';
 const sunday = '2026-12-20';
@@ -145,4 +145,57 @@ test('return requires prior activity and tracking coverage; even short activity 
 		false
 	);
 	assert.equal(returning([old, workout(sunday, 30)]), false);
+	for (const days of [6, 7, 8]) {
+		assert.equal(returning([workout(dayOffset(sunday, -days), 11)]), days >= 7);
+	}
+});
+
+test('28 inclusive local dates include short activity and exclude duplicates and future dates', () => {
+	const today = '2026-04-04';
+	const workouts = [
+		workout(today, 11),
+		workout(today, 30),
+		{ ...workout('2026-03-08'), start: new Date('2026-03-08T00:01') },
+		workout('2026-03-07'),
+		workout('2026-04-05'),
+		{ ...workout('2026-03-29'), id: 1, sessionId: 'one' },
+		{ ...workout('2026-03-30'), id: 2, sessionId: 'one' }
+	];
+	const index = progressIndex({ goals: [], workouts, coverage: [] }, today);
+	assert.equal(index.activeDays, 3);
+	assert.equal(index.days.get(today).workouts.length, 2);
+	assert.equal(index.days.get('2026-03-30').workouts.length, 0);
+});
+
+test('archive groups only older sessions by local month and year with exact seconds', () => {
+	const entries = [
+		workout(sunday),
+		workout(sunday),
+		workout(sunday),
+		{ ...workout('2026-01-01', 11), start: new Date('2026-01-01T00:01') },
+		workout('2025-12-31', 30),
+		workout('2025-12-31', 60),
+		workout('2025-01-01')
+	];
+	const { recent, months } = workoutArchive(entries);
+	assert.deepEqual(recent, entries.slice(0, 3));
+	assert.deepEqual(
+		[...months].map(([key, group]) => [key, group.entries.length, group.seconds]),
+		[
+			['2026-01', 1, 11],
+			['2025-12', 2, 90],
+			['2025-01', 1, 120]
+		]
+	);
+});
+
+test('one session receives one credit and invalid measurements never qualify', () => {
+	const entries = [
+		{ ...workout(sunday), sessionId: 'same', quality: 80 },
+		{ ...workout(sunday), sessionId: 'same', quality: 80 },
+		{ ...workout(sunday, NaN), quality: 80 },
+		{ ...workout(sunday), quality: NaN },
+		{ ...workout(sunday, 119), quality: 100 }
+	];
+	assert.equal(progress({ ...goal, minimumQuality: 80 }, entries, sunday)[0].count, 1);
 });

@@ -93,8 +93,12 @@ function near(actual: number, expected: number) {
 
 test('quick filters exclude floor work across overlapping groups and handle small pools', () => {
 	assert.deepEqual(eligible([], []), exercises);
-	assert.deepEqual(eligible([], ['floor']), eligible(['standing'], []));
-	assert.deepEqual(eligible(['upper'], ['floor']), []);
+	assert.deepEqual(
+		eligible([], ['floor']).filter((id) => id !== 'sit-to-stand' && id !== 'seated-marching'),
+		eligible(['standing'], [])
+	);
+	assert.ok(eligible(['upper'], ['floor']).includes('standing-reaches'));
+	assert.ok(!eligible(['upper'], ['floor']).includes('push-up'));
 	assert.throws(() => quickWorkout(3, 1, 0, []));
 	const pool = eligible(['full'], ['floor']);
 	const workout = quickWorkout(5, 2, 0, pool);

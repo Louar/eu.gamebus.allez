@@ -3,6 +3,7 @@ import { resolve } from '$app/paths';
 import { get } from 'svelte/store';
 import { preferences } from './preferences';
 import { encodeWorkout, type Workout } from './workout';
+import { exactWorkout } from './calendar';
 
 export function primeAudio() {
 	if (!get(preferences).speech) return;
@@ -15,13 +16,20 @@ export function primeAudio() {
 	}
 }
 
-export function startWorkout(workout: Workout) {
+export function startWorkout(workout: Workout, planId?: string, timerOnly = false) {
 	const { sound, camera } = get(preferences);
 	if (sound) primeAudio();
 	const url = new URL(location.href);
 	url.searchParams.set('quick', '1');
+	url.searchParams.delete('plan');
+	if (planId) url.searchParams.set('plan', planId);
 	for (const [key, value] of Object.entries({ sound, camera })) {
 		if (url.searchParams.has(key)) url.searchParams.set(key, value ? '1' : '0');
 	}
-	void goto(resolve(`workouts/${encodeWorkout(workout)}/${url.search}${url.hash}`));
+	if (timerOnly) url.searchParams.set('camera', '0');
+	void goto(
+		resolve(
+			`workouts/${encodeWorkout(planId ? exactWorkout(workout) : workout)}/${url.search}${url.hash}`
+		)
+	);
 }

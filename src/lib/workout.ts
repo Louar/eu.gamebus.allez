@@ -1,5 +1,5 @@
 import { randomWorkout, workoutDefaults } from './minimal-workout.ts';
-import { groups, members, type Group } from './exercise-categories.ts';
+import { groups, members, metadata, type Group } from './exercise-categories.ts';
 import {
 	exercises,
 	Tracker,
@@ -137,6 +137,7 @@ export function decodeWorkout(encoded: string): Workout {
 }
 
 export interface Result {
+	skipped?: boolean;
 	source?: 'manual' | 'timer' | 'camera';
 	startedAt?: number;
 	endedAt?: number;
@@ -152,6 +153,25 @@ export interface Result {
 	lost: number;
 	elapsed: number;
 	partial: boolean;
+}
+
+export function preparation(
+	from: ExerciseId,
+	to: ExerciseId,
+	rest = 0,
+	camera = false,
+	more = false
+) {
+	const a = metadata(from),
+		b = metadata(to);
+	const change = a.end !== b.start;
+	const similar =
+		from === to ||
+		(a.end === 'standing' && a.objective === b.objective && a.framing === b.framing && b.familiar);
+	return {
+		seconds: Math.max(0, (more || change ? 10 : similar ? 3 : 5) - rest),
+		ready: camera && (change || a.framing !== b.framing)
+	};
 }
 
 /** All public clock inputs are monotonic seconds, including frame capture times. */
@@ -178,6 +198,11 @@ export class Session {
 	private intervalLength: number | null = null;
 	private tracked = 0;
 	private seenAt: number | null = null;
+	guided = false;
+	morePrep = false;
+	changed = false;
+	setup?: ReturnType<typeof preparation>;
+	private lastWorkEnd = 0;
 
 	private readonly onExerciseComplete?: (quality: number | null) => void;
 	constructor(workout: Workout, onExerciseComplete?: (quality: number | null) => void) {
@@ -264,6 +289,7 @@ export class Session {
 		this.current = null;
 	}
 	private end() {
+		this.setup = undefined;
 		this.save(true);
 		this.state = 'finished';
 		this.update = null;
@@ -272,7 +298,10 @@ export class Session {
 	private advance(skip = false) {
 		const { steps, rest, repeat } = this.workout;
 		const quality = this.current?.quality ?? null;
-		if (skip && this.current) this.skipped = true;
+		if (this.current) {
+			this.lastWorkEnd = this.elapsed;
+			if (skip) this.current.skipped = this.skipped = true;
+		}
 		this.save(skip);
 		if (this.automaticRest) {
 			this.automaticRest = false;
@@ -302,6 +331,21 @@ export class Session {
 			return;
 		}
 		this.enter(this.automaticRest ? { rest: rest! } : steps[this.stepIndex]);
+		this.changed = false;
+		const previous = this.results.at(-1);
+		if (this.guided && previous && this.current) {
+			const setup = preparation(
+				previous.exercise,
+				this.current.exercise,
+				this.elapsed - this.lastWorkEnd,
+				!this.timer,
+				this.morePrep
+			);
+			if (setup.seconds || setup.ready) {
+				this.setup = setup;
+				this.state = 'paused';
+			}
+		}
 	}
 
 	private refreshLost() {
@@ -397,17 +441,23 @@ export class Session {
 		} else this.advance(true);
 	}
 	replace(exercise: ExerciseId) {
-		if (this.state !== 'paused' || !('exercise' in this.step)) return;
+		if ((this.state !== 'paused' && this.state !== 'ready') || !('exercise' in this.step)) return;
 		const replacement = parseWorkout({ v: 1, steps: [{ ...this.step, exercise }] }).steps[0];
+		this.workout.steps[this.stepIndex] = replacement;
+		if (this.state === 'ready') {
+			this.step = replacement;
+			return;
+		}
 		const remaining = this.remaining;
 		if (this.current?.elapsed) this.save(true);
-		this.workout.steps[this.stepIndex] = replacement;
+		this.changed = true;
+		this.setup = preparation(this.step.exercise, exercise, 0, !this.timer, this.morePrep);
 		this.enter(replacement);
 		this.intervalLength = remaining;
 		this.state = 'paused';
 	}
-	/** Restart the sequence under one absolute budget without clearing the ledger. */
-	extend(total: number, timestamp: number) {
+	/** Keep each block's rest prescription, without adding rest at the extension boundary. */
+	extend(total: number, timestamp: number, continuation?: Workout) {
 		if (
 			this.state !== 'finished' ||
 			!Number.isSafeInteger(total) ||
@@ -415,15 +465,36 @@ export class Session {
 			!Number.isFinite(timestamp)
 		)
 			return;
+		if (continuation) {
+			const extra = parseWorkout(continuation);
+			const steps: Step[] = [];
+			function append(block: Workout) {
+				return block.steps.map((step, i) => {
+					if (block.rest && i && 'exercise' in step && 'exercise' in block.steps[i - 1]) {
+						steps.push({ rest: block.rest });
+					}
+					return steps.push(step) - 1;
+				});
+			}
+			const indices = append(this.workout);
+			for (const result of this.results) result.stepIndex = indices[result.stepIndex];
+			this.stepIndex = steps.length;
+			append(extra);
+			this.workout.steps = steps;
+			this.workout.rest = 0;
+		} else this.stepIndex = this.workout.steps.findIndex((s) => 'exercise' in s);
 		this.workout.repeat = { duration: total };
 		this.round++;
-		this.stepIndex = this.workout.steps.findIndex((s) => 'exercise' in s);
+		this.changed = false;
 		this.automaticRest = this.skipped = false;
 		this.now = timestamp;
 		this.enter(this.workout.steps[this.stepIndex]);
 	}
 	checkpoint() {
 		return {
+			changed: this.changed,
+			lastWorkEnd: this.lastWorkEnd,
+			setup: this.setup,
 			round: this.round,
 			stepIndex: this.stepIndex,
 			automaticRest: this.automaticRest,
@@ -446,6 +517,9 @@ export class Session {
 		this.stepIndex = saved.stepIndex;
 		this.automaticRest = saved.automaticRest;
 		this.skipped = saved.skipped;
+		this.changed = saved.changed ?? false;
+		this.lastWorkEnd = saved.lastWorkEnd ?? 0;
+		this.setup = saved.setup;
 		this.timer = saved.timer;
 		this.now = timestamp;
 		this.elapsed = ledger.elapsed;
@@ -483,6 +557,8 @@ export class Session {
 	}
 	resume(timestamp: number) {
 		if (this.state !== 'paused' || !Number.isFinite(timestamp) || timestamp < this.now) return;
+		if (this.current && !this.current.elapsed) this.current.startedAt = timestamp;
+		this.setup = undefined;
 		this.now = this.acceptFrom = timestamp;
 		this.epoch++;
 		this.state = 'rest' in this.step ? 'rest' : 'exercise';

@@ -13,6 +13,9 @@
 	import { name, groupName } from './words.js';
 	import {
 		muscleGroups,
+		allowExercise,
+		circuit,
+		readChoices,
 		customize,
 		intervalCount,
 		restLimit,
@@ -32,7 +35,7 @@
 		choices: Choices;
 		seconds: number;
 		minimum?: number;
-		apply: (value: Choices, duration: number) => void;
+		apply: (value: Choices, duration: number, persist: boolean) => void;
 	} = $props();
 	const nl = getLocale() === 'nl';
 	const filters = [
@@ -40,6 +43,13 @@
 		['quiet', nl ? 'Niet springen' : 'No jumping'],
 		['easy', nl ? 'Rustigere oefeningen' : 'Easier exercises']
 	] as const;
+	const equipment = [
+		['wall', nl ? 'Muur beschikbaar' : 'Wall available'],
+		['chair', nl ? 'Stevige stoel beschikbaar' : 'Stable chair available']
+	] as const;
+	let persist = $state(false);
+	let permanent = $state<Choices['excludedExercises']>([]);
+	let restored = $state<NonNullable<Choices['excludedExercises']>>([]);
 	let open = $state(false);
 	let draft = $state<Choices>();
 	let duration = $state(30);
@@ -53,8 +63,14 @@
 		Math.max(duration === seconds ? minimum : 1, intervalCount(choices, duration))
 	);
 	const limit = $derived(restLimit(count, duration));
-	const preview = $derived(prepared?.list.slice(0, count) ?? []);
-	const included = $derived([...new Set(preview)]);
+	const preview = $derived(
+		prepared?.list.length && prepared.rest <= limit
+			? circuit(prepared, duration, duration === seconds ? minimum : 1).steps.flatMap((step) =>
+					'duration' in step ? [step] : []
+				)
+			: []
+	);
+	const included = $derived([...new Set(preview.map((step) => step.exercise))]);
 	function updateIncluded(tags: string[]) {
 		if (!draft) return;
 		const removed = included.find((id) => !tags.includes(name(id)));
@@ -70,7 +86,10 @@
 	}
 	function changeOpen(value: boolean) {
 		if (value) {
-			draft = $state.snapshot(choices);
+			persist = false;
+			restored = [];
+			permanent = readChoices().excludedExercises ?? [];
+			draft = { wall: false, chair: false, ...$state.snapshot(choices) };
 			duration = Math.min(maxSeconds, seconds);
 		}
 		open = value;
@@ -136,6 +155,14 @@
 						</Collapsible.Trigger>
 						<Collapsible.Content>
 							<Field.Group class="gap-4 pt-4">
+								{#each equipment as [key, label] (key)}
+									<Field.Field orientation="horizontal">
+										<Field.Label for="equipment-{key}" class="min-h-11 flex-1 cursor-pointer">
+											{label}
+										</Field.Label>
+										<Switch id="equipment-{key}" bind:checked={edit[key]} />
+									</Field.Field>
+								{/each}
 								<QuickCounter
 									clock="rest"
 									label={nl ? 'Rust tussen oefeningen' : 'Rest between exercises'}
@@ -179,21 +206,33 @@
 										bind:value={() => included.map(name), updateIncluded}
 									/>
 								</Field.Field>
+								{#each edit.excludedExercises ?? [] as id (id)}
+									<Button
+										variant="outline"
+										class="h-auto min-h-11 whitespace-normal"
+										onclick={() => {
+											edit.excludedExercises = exclusions(edit.excludedExercises, id, true);
+											if (permanent?.includes(id)) restored.push(id);
+										}}
+									>
+										{permanent?.includes(id)
+											? nl
+												? `${name(id)} ook voortaan toestaan`
+												: `Allow ${name(id)} in future too`
+											: nl
+												? `${name(id)} toestaan`
+												: `Allow ${name(id)}`}
+									</Button>
+								{/each}
 							</Field.Group>
 						</Collapsible.Content>
 					</Collapsible.Root>
-					<!-- <div class="flex items-center gap-3 text-sm text-muted-foreground">
-						<Separator class="flex-1" />{nl ? 'of' : 'or'}<Separator class="flex-1" />
-					</div>
-					<Button
-						variant="ghost"
-						class="min-h-11 whitespace-normal"
-						href={resolve(`workouts/create/?sound=${$preferences.sound ? 1 : 0}`)}
-					>
-						{nl ? 'Zelf een training maken' : 'Build your own workout'}<ArrowUpRight
-							data-icon="inline-end"
-						/>
-					</Button> -->
+					<Field.Field orientation="horizontal">
+						<Field.Label for="remember-preferences" class="min-h-11 flex-1 cursor-pointer">
+							{nl ? 'Deze voorkeuren onthouden' : 'Remember these preferences'}
+						</Field.Label>
+						<Switch id="remember-preferences" bind:checked={persist} />
+					</Field.Field>
 				</Field.Group>
 			</div>
 			<Dialog.Footer class="flex-row flex-wrap items-center border-t px-5 py-4">
@@ -202,7 +241,9 @@
 						class="max-h-20 w-full overflow-y-auto text-center text-sm text-muted-foreground"
 						aria-live="polite"
 					>
-						{preview.map(name).join(' · ')}
+						{included.length === 1 && preview.length > 1
+							? `${name(included[0])} · ${preview.length} ${nl ? 'intervallen' : 'intervals'}`
+							: preview.map((step) => `${name(step.exercise)} ${step.duration} s`).join(' · ')}
 					</p>
 				{/if}
 				{#if !options.length}
@@ -236,7 +277,11 @@
 					disabled={!options.length || edit.rest > limit}
 					onclick={() => {
 						if (!prepared?.list.length || edit.rest > limit) return;
-						apply($state.snapshot(prepared), duration);
+						if (!persist)
+							for (const id of restored) {
+								if (!prepared.excludedExercises?.includes(id)) allowExercise(id);
+							}
+						apply($state.snapshot(prepared), duration, persist);
 						open = false;
 					}}
 				>

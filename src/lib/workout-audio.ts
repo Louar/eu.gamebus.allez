@@ -35,12 +35,12 @@ export function workoutAudio(
 		});
 	}
 	function silence() {
-		if (speech) {
-			try {
+		try {
+			// The browser may still have queued speech after a prompt callback or priming.
+			if (typeof speechSynthesis !== 'undefined' && (speech || speechSynthesis.pending))
 				speechSynthesis.cancel();
-			} catch {
-				/* Voice service unavailable. */
-			}
+		} catch {
+			/* Voice service unavailable. */
 		}
 		speech = undefined;
 	}

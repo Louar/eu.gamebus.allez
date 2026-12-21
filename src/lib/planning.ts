@@ -1,5 +1,90 @@
 import { futureStart, localMinute } from './calendar.ts';
 import { dayOffset, localDay, type Entry } from './goals.ts';
+import { parseWorkout, type Workout } from './workout.ts';
+import { randomId } from './scenarios.ts';
+import type { Choices } from './today.ts';
+
+type Settings = { sound: boolean; camera: boolean; speech: boolean };
+export type Scheduled = {
+	id: string;
+	scheduledAt: Date;
+	timeZone: string;
+	status: 'planned' | 'completed' | 'cancelled';
+	createdAt: Date;
+	updatedAt: Date;
+	goal?: string;
+	cue: string;
+	calendarUid?: string;
+	exportedAt?: Date;
+	workoutId?: number;
+	readonly routine: {
+		version: 1;
+		workout: Workout;
+		preferences: Settings &
+			Pick<
+				Choices,
+				'standing' | 'quiet' | 'easy' | 'wall' | 'chair' | 'excludedExercises' | 'excludedGroups'
+			>;
+	};
+};
+export type Plan = Scheduled & { day: string; time: string };
+
+export function localPlan(plan: Scheduled): Plan {
+	const [day, time] = localMinute(plan.scheduledAt).split('T');
+	return { ...plan, day, time };
+}
+
+export function schedule(
+	scheduledAt: Date,
+	workout: Workout,
+	settings: Settings,
+	choices: Choices,
+	goal?: string,
+	cue = ''
+): Scheduled {
+	const now = new Date();
+	const { standing, quiet, easy, wall, chair, excludedExercises, excludedGroups } = choices;
+	return {
+		id: randomId(),
+		scheduledAt: new Date(scheduledAt),
+		status: 'planned',
+		goal,
+		cue,
+		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+		createdAt: now,
+		updatedAt: now,
+		routine: {
+			version: 1,
+			workout: parseWorkout(workout),
+			preferences: {
+				camera: settings.camera,
+				sound: settings.sound,
+				speech: settings.speech,
+				standing,
+				quiet,
+				easy,
+				wall,
+				chair,
+				excludedExercises: [...(excludedExercises ?? [])],
+				excludedGroups: [...(excludedGroups ?? [])]
+			}
+		}
+	};
+}
+
+export function pendingPlans(plans: Scheduled[], now: Date) {
+	const today = localDay(now);
+	// Prioritize today's appointments, then upcoming dates, then the most recent missed date.
+	const rank = (p: Plan) => (p.day === today ? 0 : p.day > today ? 1 : 2);
+	return plans
+		.filter((p) => p.status === 'planned')
+		.map(localPlan)
+		.sort(
+			(a, b) =>
+				rank(a) - rank(b) ||
+				(a.scheduledAt.getTime() - b.scheduledAt.getTime()) * (rank(a) === 2 ? -1 : 1)
+		);
+}
 
 export type Bounds = { start: string; end?: string };
 export type Activity = Pick<Entry, 'start' | 'duration'>;

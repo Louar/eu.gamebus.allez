@@ -1,5 +1,6 @@
 import * as m from '#lib/paraglide/messages.js';
 import type { ExerciseId } from './motion';
+import { isGentle, type GentleId } from './gentle-motion';
 import type { Group } from './exercise-categories';
 const headings = {
 	upper: m.picker_upper_body,
@@ -14,6 +15,21 @@ const headings = {
 export const groupName = (group: Group) => headings[group]();
 
 const names = {
+	'march-in-place': m.exercise_march_in_place,
+	'side-steps': m.exercise_side_steps,
+	'heel-raises': m.exercise_heel_raises,
+	'alternating-knee-raises': m.exercise_alternating_knee_raises,
+	'step-touches': m.exercise_step_touches,
+	'standing-heel-curls': m.exercise_standing_heel_curls,
+	'standing-side-leg-raises': m.exercise_standing_side_leg_raises,
+	'shoulder-rolls': m.exercise_shoulder_rolls,
+	'arm-circles': m.exercise_arm_circles,
+	'wall-push-up': m.exercise_wall_push_up,
+	'sit-to-stand': m.exercise_sit_to_stand,
+	'seated-marching': m.exercise_seated_marching,
+	'standing-reaches': m.exercise_standing_reaches,
+	'standing-side-bends': m.exercise_standing_side_bends,
+	'alternating-toe-taps': m.exercise_alternating_toe_taps,
 	'bicycle-crunch': m.exercise_bicycle_crunch,
 	'heel-tap': m.exercise_heel_tap,
 	'forward-lunge': m.exercise_forward_lunge,
@@ -32,6 +48,21 @@ const names = {
 	plank: m.exercise_plank
 };
 const waits = {
+	'march-in-place': m.wait_march_in_place,
+	'side-steps': m.wait_side_steps,
+	'heel-raises': m.wait_heel_raises,
+	'alternating-knee-raises': m.wait_alternating_knee_raises,
+	'step-touches': m.wait_step_touches,
+	'standing-heel-curls': m.wait_standing_heel_curls,
+	'standing-side-leg-raises': m.wait_standing_side_leg_raises,
+	'shoulder-rolls': m.wait_shoulder_rolls,
+	'arm-circles': m.wait_arm_circles,
+	'wall-push-up': m.wait_wall_push_up,
+	'sit-to-stand': m.wait_sit_to_stand,
+	'seated-marching': m.wait_seated_marching,
+	'standing-reaches': m.wait_standing_reaches,
+	'standing-side-bends': m.wait_standing_side_bends,
+	'alternating-toe-taps': m.wait_alternating_toe_taps,
 	'bicycle-crunch': m.wait_bicycle_crunch,
 	'heel-tap': m.wait_heel_tap,
 	'forward-lunge': m.wait_forward_lunge,
@@ -69,7 +100,24 @@ const phases: Record<string, () => string> = {
 	plank: m.phase_plank
 };
 export const name = (id: ExerciseId) => names[id]();
-const guides: Record<ExerciseId, [() => string, () => string]> = {
+const framing: Record<GentleId, () => string> = {
+	'march-in-place': m.tip_gentle_front,
+	'side-steps': m.tip_gentle_front,
+	'heel-raises': m.tip_gentle_feet,
+	'alternating-knee-raises': m.tip_gentle_front,
+	'step-touches': m.tip_gentle_front,
+	'standing-heel-curls': m.tip_gentle_side,
+	'standing-side-leg-raises': m.tip_gentle_front,
+	'shoulder-rolls': m.tip_gentle_roll,
+	'arm-circles': m.tip_gentle_angle,
+	'wall-push-up': m.tip_gentle_side,
+	'sit-to-stand': m.tip_gentle_side,
+	'seated-marching': m.tip_gentle_angle,
+	'standing-reaches': m.tip_gentle_reach,
+	'standing-side-bends': m.tip_gentle_front,
+	'alternating-toe-taps': m.tip_gentle_feet
+};
+const guides: Record<Exclude<ExerciseId, GentleId>, [() => string, () => string]> = {
 	'bicycle-crunch': [m.wait_bicycle_crunch, m.tip_bicycle_crunch],
 	'heel-tap': [m.wait_heel_tap, m.tip_heel_tap],
 	'dead-bug': [m.wait_dead_bug, m.tip_alternating],
@@ -88,17 +136,21 @@ const guides: Record<ExerciseId, [() => string, () => string]> = {
 	burpee: [m.guide_burpee, m.tip_burpee]
 };
 export function movementGuide(id: ExerciseId) {
+	if (isGentle(id))
+		return { movement: waits[id](), camera: `${framing[id]()} ${m.tip_gentle_trial()}` };
 	const [movement, camera] = guides[id];
 	return { movement: movement(), camera: camera() };
 }
 export const feedback = (id: ExerciseId, u?: { status: string; phase: string } | null) =>
 	u?.status === 'lost'
-		? m.lost()
+		? isGentle(id)
+			? framing[id]()
+			: m.lost()
 		: u?.status === 'tracking' && phases[u.phase]
 			? phases[u.phase]()
 			: waits[id]();
 export const reps = (n: number) => (n === 1 ? m.rep_one() : m.rep_many({ n }));
-export const staticExercise = (id: ExerciseId) => id === 'plank' || id === 'squat-hold';
+export { staticExercise } from './motion';
 export function clock(seconds: number) {
 	const n = Math.ceil(Math.max(0, seconds));
 	return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;

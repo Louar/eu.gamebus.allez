@@ -19,8 +19,17 @@ test('prescriptions reject unrelated demo cycles across the catalog', () => {
 	// also look alike. Do not treat an overlap as evidence of correct form.
 	const overlap = {
 		'push-up': ['burpee'],
-		squat: ['burpee', 'forward-lunge', 'reverse-lunge', 'squat-jump'],
-		'squat-hold': ['squat', 'burpee', 'forward-lunge', 'reverse-lunge', 'squat-jump'],
+		// A chair is not a pose landmark; sitting can satisfy the existing squat geometry.
+		squat: ['burpee', 'forward-lunge', 'reverse-lunge', 'squat-jump', 'sit-to-stand'],
+		'squat-hold': [
+			'squat',
+			'burpee',
+			'forward-lunge',
+			'reverse-lunge',
+			'squat-jump',
+			'sit-to-stand',
+			'seated-marching'
+		],
 		'squat-jump': ['burpee']
 	};
 	for (const prescribed of exercises) {

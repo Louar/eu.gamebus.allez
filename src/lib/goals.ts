@@ -47,25 +47,37 @@ export function nextPeriodBounds(goal: Goal, today: string) {
 
 export type Entry = {
 	id?: number;
+	sessionId?: string;
 	start: Date;
 	duration: number;
 	exercises: number;
 	quality?: number;
 };
 export type Period = ReturnType<typeof progress>[number];
-export type Plan = { goal: string; period: string; day: string; time: string; cue: string };
+export type { Plan } from './planning.ts';
 
 export function shortfalls(workout: Entry, goal: Goal) {
 	return {
 		seconds: Math.max(0, (goal.minimumDuration ?? 0) - workout.duration),
 		exercises: Math.max(0, (goal.minimumNrOfExercises ?? 0) - workout.exercises),
-		quality: goal.minimumQuality !== undefined && (workout.quality ?? -1) < goal.minimumQuality
+		quality:
+			goal.minimumQuality !== undefined &&
+			(workout.quality === undefined ||
+				!Number.isFinite(workout.quality) ||
+				workout.quality < goal.minimumQuality ||
+				workout.quality > 100)
 	};
 }
 
 export function meets(workout: Entry, goal: Goal) {
 	const misses = shortfalls(workout, goal);
-	return !misses.seconds && !misses.exercises && !misses.quality;
+	return (
+		(goal.minimumDuration === undefined ||
+			(Number.isFinite(workout.duration) && misses.seconds === 0)) &&
+		(goal.minimumNrOfExercises === undefined ||
+			(Number.isFinite(workout.exercises) && misses.exercises === 0)) &&
+		!misses.quality
+	);
 }
 
 export function validMoment(day: string, time: string, now: Date, end: string) {
@@ -78,12 +90,15 @@ export function validMoment(day: string, time: string, now: Date, end: string) {
 export function byDay(workouts: Entry[]) {
 	const days = new Map<string, Entry[]>();
 	const seen = new Set<number>();
+	const sessions = new Set<string>();
 	for (const workout of workouts) {
 		if (!(workout.start instanceof Date) || !Number.isFinite(+workout.start)) continue;
+		if (workout.sessionId && sessions.has(workout.sessionId)) continue;
 		if (workout.id !== undefined) {
 			if (seen.has(workout.id)) continue;
 			seen.add(workout.id);
 		}
+		if (workout.sessionId) sessions.add(workout.sessionId);
 		const day = localDay(workout.start);
 		if (!days.has(day)) days.set(day, []);
 		days.get(day)!.push(workout);

@@ -11,7 +11,8 @@ import {
 } from '../src/lib/today.ts';
 import { encodeWorkout, decodeWorkout } from '../src/lib/workout.ts';
 import { progress } from '../src/lib/goals.ts';
-import { members } from '../src/lib/exercise-categories.ts';
+import { members, metadata } from '../src/lib/exercise-categories.ts';
+import { exercises } from '../src/lib/motion.ts';
 
 const choices = {
 	standing: false,
@@ -59,7 +60,8 @@ test('standing and no jumping apply to generation, swaps and depleted selections
 		const settings = { ...filters, easy };
 		const allowed = replacementOptions(settings);
 		assert.ok(allowed.length);
-		assert.ok(allowed.every((id) => !members.floor.includes(id) && !members.cardio.includes(id)));
+		assert.ok(allowed.every((id) => members.standing.includes(id) && !metadata(id).jumping));
+		assert.ok(allowed.includes('march-in-place'));
 		assert.ok(sequence(settings).every((id) => allowed.includes(id)));
 		assert.ok(circuit(settings, 600).steps.every((s) => allowed.includes(s.exercise)));
 	}
@@ -105,10 +107,15 @@ test('saved exclusions constrain swaps, stale lists and random generation', (t) 
 });
 
 test('never relax exclusions when only one or no exercises remain', () => {
-	const single = { ...choices, easy: true, excludedGroups: ['core'] };
+	const single = {
+		...choices,
+		easy: true,
+		excludedGroups: ['core'],
+		excludedExercises: exercises.filter((id) => id !== 'squat')
+	};
 	assert.deepEqual(randomizedSequence(single, 300), ['squat']);
 	assert.ok(circuit(single, 300).steps.every((step) => step.exercise === 'squat'));
-	const empty = { ...single, excludedExercises: ['squat'] };
+	const empty = { ...single, excludedExercises: exercises };
 	assert.deepEqual(replacementOptions(empty), []);
 	assert.deepEqual(sequence(empty), []);
 	assert.deepEqual(randomizedSequence(empty, 30), []);
@@ -132,11 +139,14 @@ test('exercise targets include every interval and gaps use local dates', () => {
 	const count = { ...goal, minimumDuration: undefined, minimumNrOfExercises: 8 };
 	const data = {
 		goals: [{ ...goal, start: '2026-04-01' }, count],
-		workouts: [{ start: new Date('2026-03-16T23:59') }]
+		workouts: [{ start: new Date('2026-03-23T23:59'), duration: 30, exercises: 0 }]
 	};
 	const result = prepareToday(data, today, choices);
 	assert.equal(result.returning, true);
-	assert.equal(prepareToday(data, today, choices, 15).returning, false);
+	assert.equal(prepareToday(data, '2026-03-29', choices).returning, false);
+	assert.equal(prepareToday(data, '2026-03-31', choices).returning, true);
+	data.workouts.push({ start: new Date(`${today}T09:00`), duration: 11, exercises: 0 });
+	assert.equal(prepareToday(data, today, choices).returning, false);
 	assert.equal(result.next.start, '2026-04-01');
 	assert.equal(result.workout.steps.length, 8);
 	assert.equal(result.workout.repeat.duration, 310);

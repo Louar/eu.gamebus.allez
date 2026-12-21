@@ -22,7 +22,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
 	import { saving as enabled } from '#lib/preferences.js';
-	import { history, recording, setRecording, removePlan, type HistoryData } from '#lib/history.js';
+	import { history, recording, setRecording, type HistoryData } from '#lib/history.js';
 	import { localDay, validMoment, type Goal, type Entry } from '#lib/goals.js';
 	import SessionDetail from './SessionDetail.svelte';
 	import { progressIndex, type Slot } from '#lib/progress.js';
@@ -66,18 +66,16 @@
 	const row = $derived(active?.rows[0]);
 	const upcoming = $derived(data?.goals.filter((g) => g.start > today).reverse() ?? []);
 	const next = $derived(upcoming[0]);
+	const plans = $derived(data?.plans.filter((p) => p.status === 'planned') ?? []);
 	const plan = $derived(
-		data?.plan &&
-			data.plan.goal === active?.goal.start &&
-			data.plan.period === row?.start &&
-			validMoment(data.plan.day, data.plan.time, now, row.effectiveEnd)
-			? data.plan
-			: undefined
+		plans.find(
+			(p) =>
+				row && p.goal === active?.goal.start && validMoment(p.day, p.time, now, row.effectiveEnd)
+		)
 	);
 	const canPlan = $derived(
 		row && !row.met && validMoment(row.effectiveEnd, '23:59', now, row.effectiveEnd)
 	);
-	let expired = $state(false);
 	type View = 'editor' | 'compare' | 'schedule' | 'day' | 'review' | 'plan' | 'start';
 	let view = $state<View>('day'),
 		open = $state(false),
@@ -145,10 +143,6 @@
 		function refresh() {
 			now = new Date();
 			$enabled = recording();
-			if (data?.plan && !plan) {
-				expired = data.plan.period === row?.start && !row.met;
-				void removePlan(data.plan).catch(() => (failed = true));
-			} else if (plan || !canPlan) expired = false;
 		}
 		refresh();
 		const sub = liveQuery(history).subscribe({
@@ -236,11 +230,12 @@
 			{#if tab === 'history'}
 				<History {reports} {today} {data} {inspect} />
 			{:else if tab === 'progress' && index}
-				<ProgressView {index} {plan} {inspect} {review} bind:filter bind:pinnedStart />
+				<ProgressView {index} {plans} {inspect} {review} bind:filter bind:pinnedStart />
 			{:else}
 				{#if active && row}
 					<GoalHero
 						returning={index?.returning && $enabled}
+						moved={index?.days.get(today)?.workouts.reduce((sum, entry) => sum + entry.duration, 0)}
 						goal={active.goal}
 						{row}
 						{plan}
@@ -251,9 +246,6 @@
 							show('review');
 						}}
 					/>
-					{#if expired && canPlan}<Button variant="link" onclick={() => planLater()}>
-							{m.dash_expired()}
-						</Button>{/if}
 				{/if}
 				{#if !active}
 					<Card.Root class="rounded-[19px]">
@@ -270,7 +262,7 @@
 					{#if index}{#key today + row?.start}<Calendar
 								history={index}
 								{today}
-								{plan}
+								{plans}
 								{inspect}
 							/>{/key}{/if}
 					<Card.Root class="min-w-0 gap-4 rounded-[19px] px-4 py-5 sm:px-6">
@@ -363,7 +355,7 @@
 					{#if canPlan}<Planner
 							goal={active.goal}
 							{row}
-							{plan}
+							plan={plans.find((p) => p.day === selected && p.goal === active?.goal.start)}
 							selected={selected || undefined}
 							{now}
 							{close}
@@ -380,6 +372,7 @@
 								})}
 							</p>{/if}
 						{#if !$enabled}<p>{m.dash_warning()}</p>
+							<p>{m.goal_local_privacy()}</p>
 							<Dialog.Footer>
 								<Button variant="outline" onclick={() => preset?.launch()}>
 									{m.dash_keep()}

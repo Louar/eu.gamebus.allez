@@ -18,13 +18,13 @@
 		compact = false,
 		history,
 		today,
-		plan,
+		plans = [],
 		inspect
 	}: {
 		compact?: boolean;
 		history: ProgressIndex;
 		today: string;
-		plan?: Plan;
+		plans?: Plan[];
 		inspect: (day: string) => void;
 	} = $props();
 	const nl = getLocale() === 'nl';
@@ -85,14 +85,17 @@
 	<Card.Content class="px-0">
 		<div class="days" style:--columns={Math.min(entries.length, 7)}>
 			{#each entries as { day, hits, saved, missed, met } (day)}
-				{@const planned = plan?.day === day}
+				{@const planned = plans
+					.filter((p) => p.day === day && p.status === 'planned')
+					.map((p) => p.time)
+					.join(', ')}
 				{@const available =
 					current && day >= today && day <= current.row.effectiveEnd && !current.row.met}
 				{@const status = [
 					hits ? m.dash_counted({ n: hits }) : '',
 					missed ? `${missed} ${nl ? 'niet meegeteld' : 'not counted'}` : '',
 					planned
-						? m.dash_planned({ time: plan.time })
+						? m.dash_planned({ time: planned })
 						: !saved
 							? available
 								? m.dash_plan()

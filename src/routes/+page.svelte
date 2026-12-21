@@ -6,14 +6,22 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import Customize from '#lib/Customize.svelte';
 	import { getEmbed } from '#lib/embed.js';
-	import { localDay, validMoment } from '#lib/goals.js';
+	import { localDay } from '#lib/goals.js';
+	import {
+		clearAcknowledgements,
+		movedToday,
+		suggestions,
+		type Suggestion
+	} from '#lib/activity.js';
+	import TodayPlan from '#lib/TodayPlan.svelte';
+	import DurationPicker from './DurationPicker.svelte';
 	import { history, recording, type HistoryData } from '#lib/history.js';
 	import { updateLocked } from '#lib/offline.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import Plan from '#lib/Plan.svelte';
 	import PlannerPage from '#lib/PlannerPage.svelte';
-	import { applyOverrides, saving } from '#lib/preferences.js';
+	import { applyOverrides, preferences, saving } from '#lib/preferences.js';
 	import { progressIndex } from '#lib/progress.js';
 	import { startWorkout } from '#lib/start.js';
 	import {
@@ -21,11 +29,15 @@
 		feasibility,
 		prepareToday,
 		readChoices,
+		replay,
+		sequence,
+		setDraft,
+		shuffleSequence,
 		remember,
 		type Choices
 	} from '#lib/today.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
-	import { clock } from '#lib/words.js';
+	import { clock, name } from '#lib/words.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
@@ -48,7 +60,7 @@
 	let tab = $state('today');
 	let creatingGoal = $state(false);
 	const overview = resolve('goals/#overview');
-	let data = $state.raw<HistoryData>({ workouts: [], goals: [], coverage: [], plan: undefined });
+	let data = $state.raw<HistoryData>({ workouts: [], goals: [], coverage: [], plans: [] });
 	let today = $state(localDay(new Date()));
 	let choices = $state.raw(readChoices());
 	let duration = $state<number>();
@@ -57,9 +69,88 @@
 	const prepared = $derived(prepareToday(data, today, choices));
 	const goal = $derived(prepared.goal);
 	const noGoal = $derived(!goal && !prepared.next && !unavailable);
-	const seconds = $derived(duration ?? prepared.suggested);
+	let hasToday = $state(false);
+	const index = $derived(progressIndex(data, today));
+	const moved = $derived(movedToday(data.workouts, today));
+	const acknowledgement = nl ? 'Je hebt vandaag bewogen!' : 'You exercised today!';
+	const returning = $derived(!moved && index.returning && $saving && !unavailable);
+	const gentle = $derived({ ...choices, easy: true, quiet: true, standing: true });
+	const offerReturn = $derived(
+		returning && duration === undefined && !hasToday && sequence(gentle).length > 0
+	);
+	let accepted = $state<Suggestion>();
+	let dismissed = $state(false);
+	const hints = nl
+		? {
+				standing: 'Je hebt vaker grondoefeningen overgeslagen. Alleen staand proberen?',
+				quiet: 'Je hebt vaker sprongen overgeslagen. Zonder springen trainen?',
+				morePrep: 'Je hebt vaker gepauzeerd. Meer tijd tussen oefeningen nemen?',
+				shorter: 'Je hebt vaker een training ingekort. Korter beginnen?',
+				timer: 'Je koos vaker zonder camera. Alleen de timer gebruiken?',
+				repeat: 'Je vond meerdere trainingen precies goed. Herhaal je vertrouwde training.',
+				extend: 'Je traint vaak langer. Kort beginnen en na afloop beslissen?'
+			}
+		: {
+				standing: 'You’ve skipped several floor exercises. Try standing only?',
+				quiet: 'You’ve skipped several jumps. Try a quieter workout?',
+				morePrep: 'You’ve paused several workouts. Take more time between exercises?',
+				shorter: 'You’ve shortened several workouts. Start with less time?',
+				timer: 'You’ve declined the camera several times. Try the timer only?',
+				repeat: 'Several workouts felt just right. Try your familiar routine again.',
+				extend: 'You often continue after finishing. Start small and decide then?'
+			};
+	const suggestion = $derived(
+		!$saving || unavailable || hasToday || dismissed || returning || duration !== undefined
+			? undefined
+			: suggestions(data.workouts).find((key) => {
+					switch (key) {
+						case 'standing':
+						case 'quiet':
+							return !choices[key] && sequence({ ...choices, [key]: true }).length > 0;
+						case 'timer':
+							return $preferences.camera;
+						case 'shorter':
+							return prepared.suggested > 30;
+						case 'extend':
+							return prepared.suggested > 120;
+						case 'repeat':
+							return !!replay(choices);
+						case 'morePrep':
+							return !choices.morePrep;
+					}
+				})
+	);
+	const adjustment = $derived(accepted === suggestion ? accepted : undefined);
+	const adjusted = $derived(
+		adjustment === 'standing' || adjustment === 'quiet' || adjustment === 'morePrep'
+			? { ...choices, [adjustment]: true }
+			: choices
+	);
+	const shorter = $derived(
+		adjustment === 'shorter'
+			? Math.max(30, Math.floor(prepared.suggested / 60) * 30)
+			: adjustment === 'extend'
+				? 120
+				: undefined
+	);
+	const repeat = $derived(
+		!hasToday && !offerReturn && duration === undefined && !shorter ? replay(adjusted) : undefined
+	);
+	const active = $derived(offerReturn ? gentle : adjusted);
+	const seconds = $derived(
+		duration ??
+			shorter ??
+			(offerReturn
+				? Math.min(120, prepared.suggested, goal?.minimumDuration ?? Infinity)
+				: repeat
+					? plannedSeconds(repeat)
+					: prepared.suggested)
+	);
 	const workout = $derived(
-		seconds === prepared.suggested ? prepared.workout : circuit(choices, seconds)
+		repeat ??
+			(active === choices && seconds === prepared.suggested
+				? prepared.workout
+				: circuit(active, seconds))
 	);
 	const total = $derived(plannedSeconds(workout));
 	const lengthLabel = $derived(
@@ -70,23 +161,33 @@
 		}).format(total % 60 ? total : total / 60)
 	);
 	const preview = $derived.by(() => {
-		const { standing, quiet } = feasibility(workout);
-		const count = workout.steps.filter((step) => 'exercise' in step).length;
+		const { standing, quiet, wall, chair, floor } = feasibility(workout);
+		const ids = workout.steps.flatMap((step) => ('exercise' in step ? [step.exercise] : []));
+		const count = new Set(ids).size;
 		return [
-			exercises(count),
+			count === 1 && ids.length > 1
+				? `${name(ids[0])} · ${ids.length} ${nl ? 'intervallen' : 'intervals'}`
+				: exercises(count),
 			standing
 				? nl
 					? 'Alleen staand'
 					: 'Standing only'
-				: nl
-					? 'Ook grondoefeningen'
-					: 'Includes floor exercises',
+				: !floor
+					? ''
+					: nl
+						? 'Ook grondoefeningen'
+						: 'Includes floor exercises',
+			wall ? (nl ? 'Muur' : 'Wall') : '',
+			chair ? (nl ? 'Stevige stoel' : 'Stable chair') : '',
 			quiet ? (nl ? 'Zonder springen' : 'No jumping') : nl ? 'Met sprongen' : 'Includes jumps'
-		].join(' · ');
+		]
+			.filter(Boolean)
+			.join(' · ');
 	});
-	const index = $derived(progressIndex(data, today));
 	const row = $derived(index.days.get(today)?.slot?.row);
 	const startLabel = $derived.by(() => {
+		if (repeat) return nl ? 'Nog een keer' : 'Do it again';
+		if (offerReturn) return `${nl ? 'Rustig beginnen' : 'Start a gentle workout'} · ${lengthLabel}`;
 		if (!goal) return m.hero_start();
 		if (row?.met) return nl ? 'Nog een training doen' : 'Do another workout';
 		const count = goal?.minimumNrOfExercises;
@@ -100,32 +201,32 @@
 			: m.hero_start_minutes({ n: seconds / 60 });
 	});
 	let now = $state(Date.now());
-	const plan = $derived(
-		data.plan &&
-			row &&
-			data.plan.goal === goal?.start &&
-			data.plan.day >= row.effectiveStart &&
-			validMoment(data.plan.day, data.plan.time, new Date(now), row.effectiveEnd)
-			? data.plan
-			: undefined
-	);
+	const plans = $derived(data.plans.filter((p) => p.status === 'planned'));
 	let selected = $state('');
 	const day = $derived(index.days.get(selected));
 	const details = $derived(day?.workouts ?? []);
 	function inspect(value: string) {
 		selected = value;
 	}
-	function apply(value: Choices, n: number) {
+	function apply(value: Choices, n: number, persist = false) {
 		choices = { ...value, seconds: goal ? value.seconds : n };
-		remember(choices);
+		if (persist) remember(choices);
 		duration = n;
 	}
-	function startPrepared() {
+	function startPrepared(usual = false) {
 		selected = '';
-		startWorkout(workout);
+		setDraft(usual ? choices : active);
+		startWorkout(usual ? prepared.workout : workout, undefined, adjustment === 'timer');
+	}
+	function resetDraft() {
+		accepted = undefined;
+		dismissed = false;
+		choices = readChoices();
+		duration = undefined;
 	}
 	function refresh() {
 		now = Date.now();
+		if (today !== localDay(new Date(now))) resetDraft();
 		today = localDay(new Date(now));
 		history()
 			.then((result) => {
@@ -138,6 +239,7 @@
 	}
 	onMount(() => {
 		if (planner) return;
+		setDraft(undefined);
 		document.documentElement.lang = getLocale();
 		applyOverrides(page.url.searchParams);
 		refresh();
@@ -163,10 +265,28 @@
 	<Button
 		class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
 		disabled={$updateLocked}
-		onclick={startPrepared}
+		onclick={() => startPrepared()}
 	>
 		<Play fill="currentColor" data-icon="inline-start" />{label ?? startLabel}
 	</Button>
+	{#if !label && offerReturn}
+		<Button
+			variant="ghost"
+			class="min-h-11"
+			disabled={$updateLocked}
+			onclick={() => startPrepared(true)}
+		>
+			{nl ? 'Mijn gebruikelijke training' : 'My usual workout'} · {clock(prepared.suggested)}
+		</Button>
+	{:else if !label && repeat}
+		<Button
+			variant="ghost"
+			class="min-h-11"
+			onclick={() => apply({ ...choices, list: shuffleSequence(choices, seconds) }, seconds)}
+		>
+			{nl ? 'Iets anders proberen' : 'Try something different'}
+		</Button>
+	{/if}
 {/snippet}
 {#snippet goalCard()}
 	<div class="text-center">
@@ -176,23 +296,23 @@
 			</p>
 		{/if}
 		<Dialog.Root bind:open={creatingGoal}>
-			<Dialog.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						class={goal ? 'min-h-11 w-full' : 'mt-3 min-h-11 w-full whitespace-normal'}
-						variant="outline"
-					>
-						<Target data-icon="inline-start" />{goal
-							? nl
-								? 'Doel beheren'
-								: 'Manage goal'
-							: nl
-								? 'Persoonlijk doel stellen'
-								: 'Set a personal goal'}
-					</Button>
-				{/snippet}
-			</Dialog.Trigger>
+			{#if !goal || tab === 'progress'}<Dialog.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							class={goal ? 'min-h-11 w-full' : 'mt-3 min-h-11 w-full whitespace-normal'}
+							variant="outline"
+						>
+							<Target data-icon="inline-start" />{goal
+								? nl
+									? 'Doel beheren'
+									: 'Manage goal'
+								: nl
+									? 'Persoonlijk doel stellen'
+									: 'Set a personal goal'}
+						</Button>
+					{/snippet}
+				</Dialog.Trigger>{/if}
 			<Dialog.Content
 				showCloseButton={false}
 				class="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0"
@@ -221,7 +341,13 @@
 				<rect width="40" height="40" fill="#f3713c" />
 				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
 			</svg>
-			<TodaySettings onclear={refresh} />
+			<TodaySettings
+				onclear={() => {
+					clearAcknowledgements();
+					resetDraft();
+					refresh();
+				}}
+			/>
 		</header>
 		<Tabs.Root bind:value={tab}>
 			<Card.Root
@@ -268,30 +394,54 @@
 				<Tabs.Content value="today" class="flex flex-col gap-4">
 					{#if ready}
 						<Card.Content class="flex flex-col gap-4 max-sm:px-4">
+							<TodayPlan bind:hasToday />
+							{#if suggestion}
+								<section class="rounded-xl border p-3 text-center text-sm" aria-live="polite">
+									<p>{hints[suggestion]}</p>
+									{#if adjustment}
+										{nl ? 'Alleen voor deze training' : 'Just for this workout'}
+										<Button variant="link" class="min-h-11" onclick={() => (accepted = undefined)}>
+											{nl ? 'Ongedaan maken' : 'Undo'}
+										</Button>
+									{:else}
+										{#if suggestion !== 'repeat'}<Button
+												class="mt-1 min-h-11"
+												variant="outline"
+												onclick={() => (accepted = suggestion)}
+											>
+												{nl ? 'Proberen' : 'Try it'}
+											</Button>{/if}
+										<Button class="min-h-11" variant="ghost" onclick={() => (dismissed = true)}>
+											{nl ? 'Niet nu' : 'Not now'}
+										</Button>
+									{/if}
+								</section>
+							{/if}
 							{#if goal}
+								{#if tab === 'today'}{@render goalCard()}{/if}
 								{#if row}
 									<div class="goal-banner relative">
 										<GoalHero
 											{goal}
 											{row}
-											returning={index.returning && $saving}
+											{returning}
+											{moved}
 											summary={`${requirement(goal)} ${nl ? 'per training' : 'each'}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
 										/>
 										<button
 											type="button"
 											class="absolute inset-0 cursor-pointer rounded-2xl focus-visible:outline-offset-4 disabled:cursor-not-allowed"
-											aria-label={`${startLabel} · ${requirement(goal)}`}
-											disabled={$updateLocked}
-											onclick={startPrepared}
+											aria-label={`${nl ? 'Doel beheren' : 'Manage goal'} · ${requirement(goal)}`}
+											onclick={() => (creatingGoal = true)}
 										></button>
 									</div>
 								{/if}
 								<p class="text-center text-sm text-muted-foreground">{lengthLabel} · {preview}</p>
 								<div data-testid="planner-start" class="flex flex-col gap-2">
-									{@render startButton()}
+									{#if !hasToday}{@render startButton()}{/if}
 									<div class="mt-1.5 grid grid-cols-2 gap-2">
 										<Customize
-											{choices}
+											choices={active}
 											{seconds}
 											{apply}
 											minimum={seconds === prepared.suggested
@@ -319,24 +469,33 @@
 											compact
 											history={index}
 											{today}
-											{plan}
+											{plans}
 											{inspect}
 										/>{/key}
 								</div>
 							{:else}
 								<section class="flex flex-col gap-3 pt-3 text-center">
 									<h2 class="text-2xl font-semibold tracking-tight">
-										{nl ? 'Klaar om te bewegen?' : 'Ready to move?'}
+										{moved
+											? acknowledgement
+											: returning
+												? nl
+													? 'Welkom terug. Begin rustig.'
+													: 'Welcome back. Let’s start small.'
+												: nl
+													? 'Klaar om te bewegen?'
+													: 'Ready to move?'}
 									</h2>
+									{#if moved}<p>{clock(moved)} · {todayLabel}</p>{/if}
 									<div>
-										<p class="text-xl font-semibold">{lengthLabel}</p>
+										<DurationPicker {total} {lengthLabel} apply={(n: number) => apply(active, n)} />
 										<p class="text-sm text-muted-foreground">{preview}</p>
 									</div>
 									<div data-testid="planner-start" class="flex flex-col gap-2">
-										{@render startButton()}
-										<Customize {choices} {seconds} {apply} />
+										{#if !hasToday}{@render startButton()}{/if}
+										<Customize choices={active} {seconds} {apply} />
+										<Plan {workout} workouts={data.workouts} />
 										{#if prepared.next}
-											<Plan {workout} workouts={data.workouts} />
 											<Button variant="link" href={overview}>
 												{nl ? 'Doel beheren' : 'Manage goal'} · {date(prepared.next.start)}
 											</Button>
@@ -373,9 +532,9 @@
 						{#each details as entry (entry)}
 							<SessionDetail {entry} goal={day?.slot?.goal} {today} />
 						{:else}<p>{m.dash_none()}</p>{/each}
-						{#if plan?.day === selected}<p>
+						{#each plans.filter((p) => p.day === selected) as plan (plan.id)}<p>
 								{m.dash_planned({ time: plan.time })} · {plan.cue}
-							</p>{/if}
+							</p>{/each}
 					</div>
 					{@const activity = details.length > 0}
 					{#if activity || selected >= today}

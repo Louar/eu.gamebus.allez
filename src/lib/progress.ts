@@ -1,4 +1,12 @@
-import { byDay, dayOffset, progress, type Goal, type Entry, type Period } from './goals.ts';
+import {
+	byDay,
+	dayOffset,
+	localDay,
+	progress,
+	type Goal,
+	type Entry,
+	type Period
+} from './goals.ts';
 
 export type Slot = { goal: Goal; row: Period; index: number };
 export type Day = {
@@ -56,16 +64,31 @@ export function progressIndex(data: History, today: string) {
 		});
 	}
 	const lastActivity = activity.at(-1);
-	const cutoff = dayOffset(today, -14);
+	const cutoff = dayOffset(today, -7);
 	const returning =
 		!!lastActivity &&
 		lastActivity <= cutoff &&
 		[...days.values()].every(
 			({ day, coverage }) => day <= cutoff || day > today || coverage === 'known'
 		);
-	return { days, reports, periods, today, start, end, returning };
+	const since = dayOffset(today, -27);
+	const activeDays = activity.filter((day) => day >= since).length;
+	return { days, reports, periods, today, start, end, returning, activeDays };
 }
 export type ProgressIndex = ReturnType<typeof progressIndex>;
+
+// History is newest first. Only the rows below Recent belong to the archive.
+export function workoutArchive<T extends Entry>(workouts: T[]) {
+	const months = new Map<string, { entries: T[]; seconds: number }>();
+	for (const entry of workouts.slice(3)) {
+		const key = localDay(entry.start).slice(0, 7);
+		const group = months.get(key) ?? { entries: new Array<T>(), seconds: 0 };
+		group.entries.push(entry);
+		group.seconds += entry.duration;
+		months.set(key, group);
+	}
+	return { recent: workouts.slice(0, 3), months };
+}
 
 export function goalHeading(goal: Goal, count: number, returning: boolean, nl: boolean) {
 	const period = nl

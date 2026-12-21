@@ -3,7 +3,7 @@ import type { HistoryData } from './history';
 import type { Scenario } from './scenarios';
 
 export function simulateHistory(today: string, scenario: Scenario): HistoryData {
-	const data: HistoryData = { goals: [], workouts: [], coverage: [], plan: undefined };
+	const data: HistoryData = { goals: [], workouts: [], coverage: [], plans: [] };
 	if (scenario === 'first') return data;
 	const week = monday(today);
 	const first = scenario === 'sample' ? dayOffset(today, -730) : dayOffset(week, -56);
@@ -41,12 +41,13 @@ export function simulateHistory(today: string, scenario: Scenario): HistoryData 
 			quality
 		});
 	}
-	const stop = scenario === 'returning' ? dayOffset(week, -21) : week;
+	const stop = scenario === 'returning' ? dayOffset(today, -7) : week;
 	for (let day = first, i = 0; day < stop; day = dayOffset(day, 1), i++) {
 		if ([0, 2, 4].includes(i % 7) && i % 35 !== 4) {
 			add(day, i % 9 === 0 ? 2 : 10 + (i % 8), i % 3 ? '08' : '18');
 		}
 	}
+	if (scenario === 'returning') add(stop, 12, '08');
 	// Monday can have multiple sessions. Never populate a later calendar day.
 	const count = scenario === 'reached' ? 3 : scenario === 'sample' ? 1 : 0;
 	for (let i = 0; i < count; i++) {

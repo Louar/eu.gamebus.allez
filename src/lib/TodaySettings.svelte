@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -9,23 +10,36 @@
 	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 	import { page } from '$app/state';
 	import Monitor from '@lucide/svelte/icons/monitor';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Settings from '@lucide/svelte/icons/settings';
 	import Sun from '@lucide/svelte/icons/sun';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import { onMount } from 'svelte';
 	import Offline from './Offline.svelte';
+	import AudioModeButton from './AudioModeButton.svelte';
 	import { clearLocalData, recording, setRecording } from './history';
 	import type { Model } from './offline';
 	import { preferences, preferredModel, remember, saving } from './preferences';
-	import { scenario, scenarioLabel, scenarios, selectScenario, type Scenario } from './scenarios';
+	import {
+		scenario,
+		scenarioLabel,
+		scenarios,
+		selectScenario,
+		tabOnly,
+		type Scenario
+	} from './scenarios';
 
 	let {
 		open = $bindable(false),
+		sound,
+		campaign = false,
 		onchange,
 		onclear
 	}: {
 		open?: boolean;
+		sound?: boolean;
+		campaign?: boolean;
 		onchange?: (key: 'camera' | 'sound', value: boolean) => void;
 		onclear?: () => void;
 	} = $props();
@@ -38,15 +52,13 @@
 	let revealScenarios = false;
 	let scenarioError = $state('');
 	let recordingError = $state(false);
-	let temporary = $state<Partial<Record<keyof typeof labels, boolean>>>({});
+	let temporary = $state(false);
+	let advanced = $state(false);
+	function changeSound(value: boolean) {
+		onchange?.('sound', value);
+	}
 	let model = $state<Model>('mediapipe');
 	let busy = $state(false);
-	const choices = ['camera', 'sound', 'speech'] as const;
-	const labels = {
-		camera: nl ? 'Cameratracking' : 'Camera tracking',
-		sound: m.setup_sound(),
-		speech: nl ? 'Gesproken coaching' : 'Spoken coaching'
-	};
 	const revealKey = 'alez.chooseScenario';
 	async function switchScenario(next?: Scenario) {
 		if (busy) return;
@@ -96,6 +108,7 @@
 			if (scenario && sessionStorage.getItem(revealKey)) {
 				sessionStorage.removeItem(revealKey);
 				revealScenarios = true;
+				advanced = true;
 				open = true;
 			}
 		} catch {
@@ -118,20 +131,29 @@
 	}
 </script>
 
-<Dialog.Root bind:open onOpenChange={() => (notice = '')}>
-	<Dialog.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="secondary"
-				size="icon-lg"
-				class="size-11"
-				aria-label={m.setup_settings()}
-			>
-				<Settings />
-			</Button>
-		{/snippet}
-	</Dialog.Trigger>
+<Dialog.Root
+	bind:open
+	onOpenChange={(show: boolean) => {
+		notice = '';
+		if (show && !revealScenarios) advanced = false;
+	}}
+>
+	<div class="flex flex-wrap items-center justify-end gap-1">
+		<AudioModeButton {campaign} {sound} onmodechange={changeSound} />
+		<Dialog.Trigger>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant="secondary"
+					size="icon-lg"
+					class="size-11"
+					aria-label={m.setup_settings()}
+				>
+					<Settings />
+				</Button>
+			{/snippet}
+		</Dialog.Trigger>
+	</div>
 	<Dialog.Content
 		onOpenAutoFocus={(event: Event) => {
 			if (!revealScenarios) return;
@@ -158,42 +180,30 @@
 		<Field.Group class="min-h-0 gap-4 overflow-y-auto overscroll-contain px-5 py-4">
 			<Field.Group class="gap-2">
 				<h2 class="font-semibold">{nl ? 'Training' : 'Workout'}</h2>
-				{#each choices as key (key)}
-					<Field.Field orientation="horizontal">
-						<Field.Label class="min-h-11 flex-1" for={key}>{labels[key]}</Field.Label>
-						<Switch
-							id={key}
-							checked={$preferences[key]}
-							onCheckedChange={(value: boolean) => {
-								temporary[key] = !remember(key, value);
-								if (key !== 'speech') onchange?.(key, value);
-							}}
-						/>
-					</Field.Field>
-					{#if temporary[key]}
-						<Field.Error role="alert">
-							{nl
-								? 'Deze wijziging geldt alleen voor deze sessie.'
-								: 'This change applies only to this session.'}
-						</Field.Error>
-					{/if}
-					{#if key === 'camera'}
-						<Field.Description>
-							{scenario
-								? nl
-									? 'Geen video-opslag. Demoresultaten worden niet gedeeld.'
-									: 'No video is saved. Demo results are never shared.'
-								: nl
-									? 'Cameratracking start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
-									: 'Camera tracking requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
-						</Field.Description>
-					{/if}
-				{/each}
+				<Field.Field orientation="horizontal">
+					<Field.Label class="min-h-11 flex-1" for="camera">
+						{nl ? 'Cameratracking' : 'Camera tracking'}
+					</Field.Label>
+					<Switch
+						id="camera"
+						checked={$preferences.camera}
+						onCheckedChange={(value: boolean) => {
+							temporary = !remember('camera', value);
+							onchange?.('camera', value);
+						}}
+					/>
+				</Field.Field>
+				{#if temporary}<Field.Error role="alert">{m.settings_temporary()}</Field.Error>{/if}
 				<Field.Description>
-					{nl
-						? 'Coaching vereist geluid en een beschikbare stem.'
-						: 'Coaching requires sound cues and an available voice.'}
+					{scenario
+						? nl
+							? 'Geen video-opslag. Demoresultaten worden niet gedeeld.'
+							: 'No video is saved. Demo results are never shared.'
+						: nl
+							? 'Cameratracking start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
+							: 'Camera tracking requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
 				</Field.Description>
+				<AudioModeButton selector {campaign} {sound} onmodechange={changeSound} />
 			</Field.Group>
 			<Field.Group class="gap-2">
 				<h2 class="font-semibold">{nl ? 'Weergave' : 'Appearance'}</h2>
@@ -262,110 +272,131 @@
 					</Field.Error>
 				{/if}
 			</Field.Group>
-			<AlertDialog.Root bind:open={confirming}>
-				<AlertDialog.Trigger disabled={busy}>
+			<Collapsible.Root bind:open={advanced}>
+				<Collapsible.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} variant="destructive" class="min-h-11 whitespace-normal">
-							{nl ? 'Alle lokale gegevens verwijderen' : 'Delete all local data'}
+						<Button {...props} variant="outline" class="group min-h-11 w-full">
+							{nl ? 'Geavanceerd' : 'Advanced'}
+							<ChevronDown
+								data-icon="inline-end"
+								class="ml-auto group-data-[state=open]:rotate-180"
+							/>
 						</Button>
 					{/snippet}
-				</AlertDialog.Trigger>
-				<AlertDialog.Content
-					class="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto"
-					onOpenAutoFocus={(event: Event) => {
-						event.preventDefault();
-						cancelButton?.focus();
-					}}
-				>
-					<AlertDialog.Header>
-						<AlertDialog.Title>
-							{scenario
-								? nl
-									? 'Demogegevens verwijderen?'
-									: 'Delete demo data?'
-								: nl
-									? 'Alle lokale gegevens verwijderen?'
-									: 'Delete all local data?'}
-						</AlertDialog.Title>
-						<AlertDialog.Description>
-							{scenario
-								? nl
-									? 'Alleen de trainingen, doelen en plannen van deze demo worden verwijderd.'
-									: 'Only this demo’s workouts, goals and plans will be deleted.'
-								: nl
-									? 'Je verwijdert alle trainingen, ook onafgemaakte, doelen en plannen op dit apparaat. Dit kan niet ongedaan worden gemaakt. Je instellingen, offline downloads en GameBus-gegevens blijven behouden.'
-									: 'This permanently deletes all workouts, including unfinished sessions, goals and plans on this device. Your settings, offline downloads and GameBus data will be kept.'}
-						</AlertDialog.Description>
-					</AlertDialog.Header>
-					<AlertDialog.Footer>
-						<AlertDialog.Cancel bind:ref={cancelButton} class="min-h-11" disabled={busy}>
-							{nl ? 'Annuleren' : 'Cancel'}
-						</AlertDialog.Cancel>
-						<AlertDialog.Action
-							class="min-h-11"
-							variant="destructive"
-							disabled={busy}
-							onclick={removeData}
+				</Collapsible.Trigger>
+				<Collapsible.Content class="flex flex-col gap-4 pt-4">
+					<Offline {model} />
+					<AlertDialog.Root bind:open={confirming}>
+						<AlertDialog.Trigger disabled={busy}>
+							{#snippet child({ props })}
+								<Button {...props} variant="destructive" class="min-h-11 whitespace-normal">
+									{nl ? 'Alle lokale gegevens verwijderen' : 'Delete all local data'}
+								</Button>
+							{/snippet}
+						</AlertDialog.Trigger>
+						<AlertDialog.Content
+							class="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto"
+							onOpenAutoFocus={(event: Event) => {
+								event.preventDefault();
+								cancelButton?.focus();
+							}}
 						>
-							{nl ? 'Verwijderen' : 'Delete'}
-						</AlertDialog.Action>
-					</AlertDialog.Footer>
-				</AlertDialog.Content>
-			</AlertDialog.Root>
-			<p role="status" class="text-sm empty:hidden">{notice}</p>
-			<h2 class="font-semibold">{nl ? 'Geavanceerd' : 'Advanced'}</h2>
-			<Offline {model} />
-			<Field.Group class="gap-2">
-				<h3 class="font-semibold">{nl ? 'Prototypescenario’s' : 'Prototype scenarios'}</h3>
-				<Field.Field orientation="horizontal">
-					<Field.Label for="prototype" class="min-h-11 flex-1">
-						{nl ? 'Prototypemodus' : 'Prototyping'}
-					</Field.Label>
-					<Switch
-						id="prototype"
-						disabled={busy}
-						bind:checked={
-							() => !!scenario, (value: boolean) => switchScenario(value ? 'first' : undefined)
-						}
-					/>
-				</Field.Field>
-				<Field.Description>
-					{nl
-						? 'Wisselen herstart alleen de demo. Schakel uit om je eigen gegevens te herstellen.'
-						: 'Switching resets only the demo. Turn off to restore your own data.'}
-				</Field.Description>
-				{#if scenarioError}
-					<Field.Error role="alert">
-						{nl
-							? 'Open Alez rechtstreeks in je browser en sta websitegegevens toe.'
-							: 'Open Alez directly in your browser and allow site data.'} ({scenarioError})
-					</Field.Error>
-				{/if}
-				{#if scenario}
-					<ToggleGroup.Root
-						id="scenario-options"
-						aria-label={nl ? 'Prototypescenario’s' : 'Prototype scenarios'}
-						type="single"
-						disabled={busy}
-						orientation="vertical"
-						variant="outline"
-						class="w-full flex-col"
-						bind:value={
-							() => scenario ?? '',
-							(value: string) => {
-								const next = scenarios.find((item) => item === value);
-								if (next) void switchScenario(next);
-							}
-						}
-					>
-						{#each scenarios as item (item)}
-							<ToggleGroup.Item class="h-auto min-h-11 w-full whitespace-normal" value={item}>
-								{scenarioLabel(item, nl)}
-							</ToggleGroup.Item>
-						{/each}
-					</ToggleGroup.Root>
-				{/if}
-			</Field.Group>
+							<AlertDialog.Header>
+								<AlertDialog.Title>
+									{scenario
+										? nl
+											? 'Demogegevens verwijderen?'
+											: 'Delete demo data?'
+										: nl
+											? 'Alle lokale gegevens verwijderen?'
+											: 'Delete all local data?'}
+								</AlertDialog.Title>
+								<AlertDialog.Description>
+									{scenario
+										? nl
+											? 'Alleen de trainingen, doelen en plannen van deze demo worden verwijderd.'
+											: 'Only this demo’s workouts, goals and plans will be deleted.'
+										: nl
+											? 'Je verwijdert alle trainingen, ook onafgemaakte, doelen en plannen op dit apparaat. Dit kan niet ongedaan worden gemaakt. Je instellingen, offline downloads en GameBus-gegevens blijven behouden.'
+											: 'This permanently deletes all workouts, including unfinished sessions, goals and plans on this device. Your settings, offline downloads and GameBus data will be kept.'}
+								</AlertDialog.Description>
+							</AlertDialog.Header>
+							<AlertDialog.Footer>
+								<AlertDialog.Cancel bind:ref={cancelButton} class="min-h-11" disabled={busy}>
+									{nl ? 'Annuleren' : 'Cancel'}
+								</AlertDialog.Cancel>
+								<AlertDialog.Action
+									class="min-h-11"
+									variant="destructive"
+									disabled={busy}
+									onclick={removeData}
+								>
+									{nl ? 'Verwijderen' : 'Delete'}
+								</AlertDialog.Action>
+							</AlertDialog.Footer>
+						</AlertDialog.Content>
+					</AlertDialog.Root>
+					<p role="status" class="text-sm empty:hidden">{notice}</p>
+					<Field.Group class="gap-2">
+						<h3 class="font-semibold">{nl ? 'Prototypescenario’s' : 'Prototype scenarios'}</h3>
+						<Field.Field orientation="horizontal">
+							<Field.Label for="prototype" class="min-h-11 flex-1">
+								{nl ? 'Prototypemodus' : 'Prototyping'}
+							</Field.Label>
+							<Switch
+								id="prototype"
+								disabled={busy}
+								bind:checked={
+									() => !!scenario, (value: boolean) => switchScenario(value ? 'first' : undefined)
+								}
+							/>
+						</Field.Field>
+						<Field.Description>
+							{nl
+								? 'Wisselen herstart alleen de demo. Schakel uit om je eigen gegevens te herstellen.'
+								: 'Switching resets only the demo. Turn off to restore your own data.'}
+						</Field.Description>
+						{#if scenarioError}
+							<Field.Error role="alert">
+								{nl
+									? 'Open Alez rechtstreeks in je browser en sta websitegegevens toe.'
+									: 'Open Alez directly in your browser and allow site data.'} ({scenarioError})
+							</Field.Error>
+						{/if}
+						{#if scenario}
+							{#if tabOnly}
+								<Field.Description>
+									{nl
+										? 'Deze demo is alleen actief in dit tabblad.'
+										: 'This demo is active only in this tab.'}
+								</Field.Description>
+							{/if}
+							<ToggleGroup.Root
+								id="scenario-options"
+								aria-label={nl ? 'Prototypescenario’s' : 'Prototype scenarios'}
+								type="single"
+								disabled={busy}
+								orientation="vertical"
+								variant="outline"
+								class="w-full flex-col"
+								bind:value={
+									() => scenario ?? '',
+									(value: string) => {
+										const next = scenarios.find((item) => item === value);
+										if (next) void switchScenario(next);
+									}
+								}
+							>
+								{#each scenarios as item (item)}
+									<ToggleGroup.Item class="h-auto min-h-11 w-full whitespace-normal" value={item}>
+										{scenarioLabel(item, nl)}
+									</ToggleGroup.Item>
+								{/each}
+							</ToggleGroup.Root>
+						{/if}
+					</Field.Group>
+				</Collapsible.Content>
+			</Collapsible.Root>
 		</Field.Group>
 	</Dialog.Content>
 </Dialog.Root>

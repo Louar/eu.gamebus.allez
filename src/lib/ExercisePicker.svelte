@@ -4,7 +4,7 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { Popover } from 'bits-ui';
 	import * as m from '#lib/paraglide/messages.js';
-	import { groups as categories, members, type Group } from './exercise-categories';
+	import { groups as categories, members, metadata, type Group } from './exercise-categories';
 	import Shuffle from '@lucide/svelte/icons/shuffle';
 	import type { ExerciseId } from './motion';
 	import { name, groupName } from './words';
@@ -118,7 +118,9 @@
 									}}
 								>
 									{name(id)}<small class="ml-auto text-muted-foreground">
-										{groupName(members.floor.includes(id) ? 'floor' : 'standing')}
+										{metadata(id).equipment === 'chair'
+											? m.picker_chair()
+											: groupName(members.floor.includes(id) ? 'floor' : 'standing')}
 									</small>
 								</Command.Item>
 							{/each}

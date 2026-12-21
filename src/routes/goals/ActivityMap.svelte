@@ -13,7 +13,7 @@
 		today,
 		selected,
 		pinned,
-		plan,
+		plans,
 		preview,
 		pin,
 		inspect,
@@ -23,7 +23,7 @@
 		today: string;
 		selected?: Slot;
 		pinned?: Slot;
-		plan?: Plan;
+		plans: Plan[];
 		preview: (slot?: Slot) => void;
 		pin: (slot: Slot) => void;
 		inspect: (day: string) => void;
@@ -105,7 +105,7 @@
 			slot && hits && m.dash_counted({ n: hits }),
 			slot && below && m.dash_below({ n: below }),
 			day <= today && coverage !== 'disabled' && !workouts.length && m.dash_none(),
-			plan?.day === day && m.dash_planned({ time: plan.time })
+			...plans.filter((p) => p.day === day).map((p) => m.dash_planned({ time: p.time }))
 		]
 			.filter(Boolean)
 			.join(' · ');
@@ -251,7 +251,7 @@
 							}}
 						>
 							{Number(day.slice(-2))}
-							{#if plan?.day === day}<CalendarDays
+							{#if plans.some((p) => p.day === day)}<CalendarDays
 									size={11}
 									class="absolute right-0 bottom-0"
 								/>{/if}
@@ -268,7 +268,7 @@
 				<span><i class="hit mixed"></i>{m.map_mixed()}</span>
 			{/if}
 			<span><i></i>{m.map_none()}</span>
-			{#if plan}<span><CalendarDays size={14} />{m.map_plan()}</span>{/if}
+			{#if plans.length}<span><CalendarDays size={14} />{m.map_plan()}</span>{/if}
 			{#if cells.some((d) => d && !d.slot)}<span><i class="gap"></i>{m.map_gap()}</span>{/if}
 		</Card.Footer>
 	{/if}

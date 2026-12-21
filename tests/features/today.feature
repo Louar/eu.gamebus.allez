@@ -1,4 +1,8 @@
 Feature: Today and quick sessions
+  Scenario: Change the prepared duration without creating a goal
+    Given Today is open in "en" at 390 pixels
+    Then I can cancel and apply the Today duration picker
+
   Scenario: Simulation stays separate from personal history
     Given Today is open in "en" at 390 pixels
     Then I can simulate a workout without changing my history
@@ -51,7 +55,7 @@ Feature: Today and quick sessions
 
   Scenario: Extend a 30 second session and finish just once
     Given Today is open in "en" at 320 pixels
-    Then I can continue the same session for two more minutes
+    Then I can continue the same session for another thirty seconds
 
   Scenario: Reach a duration goal by continuing a customized session
     Given Today is open in "en" at 390 pixels

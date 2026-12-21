@@ -18,6 +18,23 @@ function read(key: keyof Choices) {
 const stored = { sound: read('sound'), camera: read('camera'), speech: read('speech') };
 export const preferences = writable({ ...stored });
 
+// Keep existing opt-outs and sound=0 links compatible with the three-mode control.
+export function audioMode(sound: boolean, speech: boolean) {
+	return !sound ? 'silent' : speech ? 'voice' : 'cues';
+}
+
+export function setAudioMode(mode: ReturnType<typeof audioMode>, campaign = false) {
+	const sound = mode !== 'silent';
+	const speech = mode === 'voice';
+	if (campaign) {
+		// Embedded launches must not overwrite the user's own device settings.
+		preferences.update((current) => ({ ...current, sound, speech }));
+		return true;
+	}
+	const saved = remember('speech', speech);
+	return remember('sound', sound) && saved;
+}
+
 // Links can override a choice for one launch without changing device preferences.
 export function applyOverrides(params: Pick<URLSearchParams, 'has' | 'get'>) {
 	preferences.set({

@@ -2,9 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { exercises } from '../src/lib/motion.ts';
 import { metadata, setupOrder } from '../src/lib/exercise-categories.ts';
+import { alternatives, gentler, progressions } from '../src/lib/variations.ts';
 import { decodeWorkout, encodeWorkout } from '../src/lib/workout.ts';
 import {
 	avoidExercise,
+	allowExercise,
+	clearChoices,
+	compatible,
+	continuation,
+	currentChoices,
+	extensionSeconds,
+	feedbackChange,
+	replay,
+	setDraft,
 	circuit,
 	customize,
 	feasibility,
@@ -26,10 +36,12 @@ function storage(t) {
 		configurable: true,
 		value: {
 			getItem: (key) => data.get(key) ?? null,
-			setItem: (key, value) => data.set(key, value)
+			setItem: (key, value) => data.set(key, value),
+			removeItem: (key) => data.delete(key)
 		}
 	});
 	t.after(() => {
+		setDraft();
 		if (old) Object.defineProperty(globalThis, 'localStorage', old);
 		else delete globalThis.localStorage;
 	});
@@ -43,8 +55,20 @@ test('intro is stable and quiet from preview through the workout link', (t) => {
 	assert.deepEqual(preview, circuit(readChoices(), 120));
 	assert.deepEqual(decodeWorkout(encodeWorkout(preview)), preview);
 	assert.equal(preview.steps.length, 3);
-	assert.deepEqual(feasibility(preview), { standing: true, quiet: true });
-	assert.equal(ids(preview)[0], 'squat');
+	assert.deepEqual(feasibility(preview), {
+		standing: true,
+		quiet: true,
+		floor: false,
+		wall: false,
+		chair: false,
+		seated: false
+	});
+	assert.deepEqual(ids(preview), ['march-in-place', 'standing-reaches', 'side-steps']);
+	assert.deepEqual(
+		preview.steps.map((step) => step.duration),
+		[30, 30, 40]
+	);
+	assert.equal(preview.rest, 10);
 	for (const id of ids(preview)) {
 		assert.equal(metadata(id).equipment, 'none');
 		assert.notEqual(metadata(id).coordination, 'high');
@@ -113,21 +137,34 @@ test('shuffle changes even a single interval, and setup ordering improves equiva
 });
 
 test('replacement ranking observes authored restrictions, recent moves and easier evidence', () => {
+	assert.equal(exercises.length, 31);
+	assert.deepEqual(Object.keys(alternatives).sort(), [...exercises].sort());
 	for (const id of exercises) {
-		for (const easier of metadata(id).easier)
-			assert.ok(metadata(easier).difficulty < metadata(id).difficulty);
+		for (const option of gentler(id)) {
+			assert.ok(exercises.includes(option));
+			assert.notEqual(option, id);
+			if (alternatives[id].substitutions.includes(option))
+				assert.ok(!progressions(option).includes(id));
+		}
 	}
 	const { suggestions, more, easier } = rankedReplacements('plank', 'squat', ['push-up']);
-	assert.ok(metadata('plank').easier.includes(easier));
+	assert.ok(gentler('plank').includes(easier));
 	assert.equal(suggestions.length, 3);
 	assert.ok(suggestions.every((s) => !['plank', 'squat', 'push-up'].includes(s.id)));
-	assert.equal(new Set([...suggestions.map((s) => s.id), ...more]).size, exercises.length - 1);
+	assert.equal(
+		new Set([...suggestions.map((s) => s.id), ...more]).size,
+		replacementOptions().length - 1
+	);
 	const only = rankedReplacements('plank', undefined, [], undefined, (id) => id === 'squat');
 	assert.deepEqual(only.suggestions, [{ id: 'squat', kind: 'standing' }]);
 	assert.equal(only.easier, undefined);
 	assert.deepEqual(
-		rankedReplacements('squat', undefined, [], { ...readChoices(), easy: true, standing: true })
-			.suggestions,
+		rankedReplacements('squat', undefined, [], {
+			...readChoices(),
+			easy: true,
+			standing: true,
+			excludedExercises: exercises.filter((id) => id !== 'squat')
+		}).suggestions,
 		[]
 	);
 });
@@ -155,19 +192,96 @@ test('feedback applies once, rebases edits, respects explicit constraints and re
 	const difficulty = (w) => ids(w).reduce((sum, id) => sum + metadata(id).difficulty, 0);
 	assert.equal(saveFeedback('hard', 's', workout), 'saved');
 	const gentle = next();
-	assert.ok(gentle.rest > workout.rest);
+	assert.equal(feedbackChange(), 'different');
+	assert.notDeepEqual(ids(gentle), ids(workout));
 	assert.notEqual(ids(gentle)[0], ids(gentle)[1]);
-	assert.ok(difficulty(gentle) < difficulty(workout));
+	assert.ok(difficulty(gentle) <= difficulty(workout));
 	saveFeedback('hard', 's', workout);
 	assert.deepEqual(next(), gentle);
 	saveFeedback('easy', 's', workout);
 	assert.equal(difficulty(next()), difficulty(workout) + 1);
-	assert.deepEqual(feasibility(next()), { standing: true, quiet: true });
+	assert.deepEqual(feasibility(next()), feasibility(workout));
 	assert.equal(next().rest, workout.rest);
 	saveFeedback('right', 's', workout);
 	assert.deepEqual(next(), workout);
-	remember({ ...choices, easy: true });
+	remember({ ...choices, easy: true, excludedExercises: exercises.filter((id) => id !== 'squat') });
 	assert.equal(saveFeedback('easy', 'other', next()), 'unavailable');
 	assert.ok(ids(next()).every((id) => id === 'squat'));
 	assert.equal(avoidExercise('squat'), 'unavailable');
+});
+
+test('equipment and posture constrain graph substitutions and extensions', () => {
+	const c = readChoices();
+	const easier = (id, prefs = {}) =>
+		rankedReplacements(id, undefined, [], { ...c, ...prefs }).easier;
+	assert.equal(easier('push-up'), 'standing-reaches');
+	assert.equal(easier('push-up', { wall: true }), 'wall-push-up');
+	assert.equal(easier('squat-jump', { chair: true }), 'squat');
+	assert.equal(easier('squat', { chair: true }), 'sit-to-stand');
+	assert.equal(easier('squat', { chair: true, standing: true }), 'side-steps');
+	assert.equal(easier('shoulder-rolls'), undefined);
+	for (const rest of [0, 5, 10, 20, 45])
+		for (const seconds of [1, 11, 30, 60, 90, 120, 300]) {
+			const preferences = { ...c, rest, standing: true, quiet: true, easy: true };
+			const extra = continuation(seconds, ['side-steps'], preferences);
+			assert.ok(compatible(extra, preferences));
+			const all = ['side-steps', ...ids(extra)];
+			assert.ok(all.every((id, i) => id !== all[i - 1]));
+			assert.equal(
+				extra.steps.reduce((sum, step) => sum + step.duration, 0) +
+					extra.rest * (extra.steps.length - 1),
+				seconds
+			);
+		}
+	assert.equal(continuation(30, [], { ...c, excludedExercises: exercises }), undefined);
+});
+
+test('continuation amount retains original commitment and exact positive remainder', () => {
+	assert.equal(extensionSeconds(30, 30), 30);
+	assert.equal(extensionSeconds(30, 90, 120), 30);
+	assert.equal(extensionSeconds(120, 120), 120);
+	assert.equal(extensionSeconds(540, 540, 600), 60);
+	assert.equal(extensionSeconds(540, 599, 600), 1);
+	assert.equal(extensionSeconds(540, 600, 600), 120);
+});
+
+test('one workout edits never become defaults through exclusion, feedback or replay', (t) => {
+	storage(t);
+	const c = readChoices();
+	setDraft({ ...c, standing: true, chair: true, morePrep: true });
+	assert.ok(currentChoices().standing);
+	assert.equal(avoidExercise('plank'), 'saved');
+	assert.ok(!replacementOptions().includes('plank'));
+	const actual = circuit({ ...c, list: ['heel-raises', 'arm-circles', 'side-steps'] }, 120);
+	saveFeedback('right', 'one', actual);
+	assert.deepEqual(replay(), actual);
+	setDraft();
+	assert.ok(!currentChoices().standing && !currentChoices().chair && !currentChoices().morePrep);
+	assert.deepEqual(replay(), actual);
+	avoidExercise('arm-circles');
+	assert.equal(replay(), undefined);
+	allowExercise('arm-circles');
+	assert.deepEqual(replay(), actual);
+	saveFeedback('easy', 'two', actual);
+	saveFeedback(undefined, 'two', actual);
+	assert.deepEqual(replay(), actual);
+	clearChoices();
+	assert.deepEqual(readChoices(), c);
+});
+
+test('at the end of the graph use recovery, or repeat with explicit rest', (t) => {
+	storage(t);
+	const c = {
+		...readChoices(),
+		excludedExercises: exercises.filter((id) => id !== 'shoulder-rolls')
+	};
+	const workout = circuit(c, 120);
+	remember(c);
+	assert.equal(saveFeedback('hard', 'one', workout), 'saved');
+	assert.equal(feedbackChange(), 'recovery');
+	assert.equal(readChoices().rest, 15);
+	remember({ ...c, fixedRest: true });
+	assert.equal(saveFeedback('hard', 'two', workout), 'saved');
+	assert.equal(feedbackChange(), 'repeat');
+	assert.deepEqual(replay(), workout);
 });

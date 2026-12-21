@@ -13,6 +13,7 @@
 		row,
 		summary,
 		returning = false,
+		moved = 0,
 		plan,
 		start,
 		planLater,
@@ -20,6 +21,7 @@
 	}: {
 		goal: Goal;
 		returning?: boolean;
+		moved?: number;
 		row: ReturnType<typeof progress>[number];
 		plan?: { day: string; time: string; cue: string };
 	} & (
@@ -44,6 +46,7 @@
 	const range = $derived(short.formatRange(new Date(row.start), new Date(row.end)));
 	const total = $derived(goal.minimumNrOfWorkouts);
 	const heading = $derived(goalHeading(goal, row.count, returning, getLocale() === 'nl'));
+	const activity = getLocale() === 'nl' ? 'Je hebt vandaag bewogen!' : 'You exercised today!';
 	const minutes = $derived((goal.minimumDuration ?? 0) / 60);
 	const exercises = $derived(
 		goal.minimumNrOfExercises === 1
@@ -187,9 +190,13 @@
 			<span class="overline">{periods[goal.period]()}</span>
 			<span class="dates">· <span class="overline">{range}</span></span>
 		</div>
-		<h2>{heading.title}</h2>
+		<h2>{moved && !row.met ? activity : heading.title}</h2>
+		{#if moved}<div class="terms">
+				{row.met ? activity : ''}
+				{duration(moved)} · {getLocale() === 'nl' ? 'vandaag' : 'today'}
+			</div>{/if}
 		{#if summary}
-			<div class="terms">{heading.detail ?? summary}</div>
+			<div class="terms">{summary} · {getLocale() === 'nl' ? 'Doel beheren' : 'Edit goal'}</div>
 			<div class="dial">{@render dial()}</div>
 		{:else}
 			<div class="terms">
@@ -628,7 +635,7 @@
 	.compact .dial {
 		display: grid;
 		place-items: center;
-		grid-area: 1/2/4/3;
+		grid-area: 1/2/5/3;
 		margin: -6px 0;
 	}
 </style>

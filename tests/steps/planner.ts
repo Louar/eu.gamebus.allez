@@ -54,7 +54,15 @@ Then(
 		const dialog = page.getByRole('dialog', { name: 'Exercise 1' });
 		const groups = dialog.getByRole('listbox').getByRole('group');
 		const expected = {
-			'Upper body': ['push-up', 'plank', 'burpee'],
+			'Upper body': [
+				'push-up',
+				'plank',
+				'burpee',
+				'standing-reaches',
+				'arm-circles',
+				'shoulder-rolls',
+				'wall-push-up'
+			],
 			'Lower body': [
 				'glute-bridge',
 				'squat',
@@ -62,18 +70,50 @@ Then(
 				'reverse-lunge',
 				'forward-lunge',
 				'pogo-jump',
-				'squat-jump'
+				'squat-jump',
+				'march-in-place',
+				'side-steps',
+				'heel-raises',
+				'alternating-knee-raises',
+				'step-touches',
+				'standing-heel-curls',
+				'standing-side-leg-raises',
+				'sit-to-stand',
+				'seated-marching',
+				'alternating-toe-taps'
 			],
-			Core: ['dead-bug', 'heel-tap', 'glute-bridge', 'plank', 'sit-up', 'bicycle-crunch'],
+			Core: [
+				'dead-bug',
+				'heel-tap',
+				'glute-bridge',
+				'plank',
+				'sit-up',
+				'bicycle-crunch',
+				'standing-side-bends'
+			],
 			'Full body': ['front-jack', 'jumping-jack', 'burpee'],
-			Cardio: ['front-jack', 'jumping-jack', 'pogo-jump', 'squat-jump', 'burpee'],
+			Cardio: [
+				'front-jack',
+				'jumping-jack',
+				'pogo-jump',
+				'squat-jump',
+				'burpee',
+				'march-in-place',
+				'seated-marching',
+				'side-steps',
+				'step-touches',
+				'alternating-knee-raises'
+			],
 			Stability: [
 				'glute-bridge',
 				'dead-bug',
 				'squat-hold',
 				'plank',
 				'reverse-lunge',
-				'forward-lunge'
+				'forward-lunge',
+				'heel-raises',
+				'standing-side-leg-raises',
+				'alternating-toe-taps'
 			],
 			Floor: members.floor,
 			Standing: members.standing
@@ -113,11 +153,11 @@ Then('I can search the Dutch exercise picker for opdrukken', async ({ page }) =>
 	await picker.click();
 	const search = page.getByRole('combobox', { name: 'Zoek oefeningen of categorieën' });
 	await search.fill('BOVENLICHAAM');
-	await expect(page.getByRole('option')).toHaveCount(4);
+	await expect(page.getByRole('option')).toHaveCount(members.upper.length + 1);
 	await search.fill('opdruk');
 	await page
 		.getByRole('group', { name: 'Bovenlichaam' })
-		.getByRole('option', { name: 'Opdrukken' })
+		.getByRole('option', { name: 'Opdrukken Op de grond', exact: true })
 		.click();
 	await expect(picker).toHaveText('Opdrukken');
 });

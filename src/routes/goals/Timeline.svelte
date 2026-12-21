@@ -227,7 +227,7 @@
 									{/if}
 								</span>
 							</span>
-							<span class="date">{axisLabel(slot)}</span>
+							<span class="date">{axisLabel(slot, today)}</span>
 							{#if row.met && row.effectiveEnd >= today}<span class="reached">
 									{m.timeline_reached()}
 								</span>{/if}

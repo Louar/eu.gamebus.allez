@@ -70,6 +70,7 @@ async function controlled(page: Page) {
 async function openModelSettings(page: Page) {
 	if (await page.getByTestId('offline-status').isVisible()) return;
 	await page.getByRole('button', { name: /^(Settings|Instellingen)$/ }).click();
+	await page.getByRole('button', { name: /^(Advanced|Geavanceerd)$/ }).click();
 }
 
 Given(

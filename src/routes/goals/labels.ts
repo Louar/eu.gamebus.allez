@@ -4,19 +4,10 @@ import { localDay, meets, type Goal, type Entry, type Period } from '#lib/goals.
 
 import type { Slot } from '#lib/progress.js';
 
-export function axisLabel({ goal, row }: Slot) {
-	if (goal.period === 'daily' || goal.period === 'monthly') {
-		return new Date(row.end).toLocaleDateString(getLocale() === 'en' ? 'en-GB' : 'nl-NL', {
-			day: goal.period === 'daily' ? 'numeric' : undefined,
-			month: 'short',
-			timeZone: 'UTC'
-		});
-	}
-	// The Thursday determines the ISO week-year, even across New Year.
-	const end = new Date(row.end);
-	const thursday = end.getTime() + (4 - (end.getUTCDay() || 7)) * 86400000;
-	const january = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 1);
-	return `W${1 + Math.floor((thursday - january) / 604800000)}`;
+export function axisLabel({ goal, row }: Slot, today: string) {
+	if (goal.period === 'weekly' && row.effectiveStart <= today && today <= row.effectiveEnd)
+		return getLocale() === 'nl' ? 'Deze week' : 'This week';
+	return date(row.effectiveStart);
 }
 
 export type Report = { goal: Goal; rows: Period[] };
@@ -61,13 +52,16 @@ export function form(goal: Goal) {
 		? m.dash_no_form()
 		: `${goal.minimumQuality}% ${getLocale() === 'nl' ? 'kwaliteit' : 'form'}`;
 }
-export function frequency(goal: Goal) {
-	const n = goal.minimumNrOfWorkouts;
+export function cadence(goal: Goal) {
 	const unit =
 		getLocale() === 'nl'
 			? { daily: 'per dag', weekly: 'per week', biweekly: 'per 2 weken', monthly: 'per maand' }
 			: { daily: 'per day', weekly: 'per week', biweekly: 'every 2 weeks', monthly: 'per month' };
-	return `${n} workout${n === 1 ? '' : 's'} ${unit[goal.period]}`;
+	return unit[goal.period];
+}
+export function frequency(goal: Goal) {
+	const n = goal.minimumNrOfWorkouts;
+	return `${n} workout${n === 1 ? '' : 's'} ${cadence(goal)}`;
 }
 export function closed({ goal, rows }: Report, today: string) {
 	const finished = rows.filter((r) => r.effectiveEnd < today);

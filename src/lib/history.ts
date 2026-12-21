@@ -1,4 +1,4 @@
-import Dexie, { type Table } from 'dexie';
+import Dexie, { liveQuery, type Table } from 'dexie';
 import {
 	activityEntry,
 	activeSeconds,
@@ -6,16 +6,8 @@ import {
 	verificationEligible,
 	type ActivitySnapshot
 } from './lifecycle.ts';
-import {
-	dayOffset,
-	localDay,
-	monday,
-	meets,
-	progress,
-	validMoment,
-	type Goal,
-	type Plan
-} from './goals.ts';
+import { dayOffset, localDay, type Goal } from './goals.ts';
+import { localPlan, type Scheduled } from './planning.ts';
 import { goalChange } from './goal-edit.ts';
 import { simulateHistory } from './goal-preview.ts';
 import { scenario, storageKey } from './scenarios.ts';
@@ -72,6 +64,10 @@ type Timing = {
 };
 export type Effort = 'too-easy' | 'just-right' | 'too-hard';
 type Workout = Timing & {
+	pauses?: number;
+	refusedCamera?: boolean;
+	extended?: boolean;
+	shortened?: boolean;
 	completedRounds?: number;
 	completedSteps?: Pick<Step, 'exercise' | 'duration' | 'round' | 'repetitions' | 'quality'>[];
 	exercises?: number;
@@ -101,7 +97,7 @@ const db = new Dexie(storageKey('alez')) as Dexie & {
 	workouts: Table<Workout, number>;
 	workoutSteps: Table<Step, number>;
 	goals: Table<Goal, string>;
-	plans: Table<Plan, string>;
+	scheduled: Table<Scheduled, string>;
 	coverage: Table<{ at: number; enabled: boolean }, number>;
 	drafts: Table<{ sessionId: string; state: unknown }, string>;
 };
@@ -118,6 +114,9 @@ db.version(3).stores({
 	workouts: '++id, workoutTemplateId, start, &sessionId',
 	drafts: 'sessionId'
 });
+// Additive migration: retain legacy goal reminders in `plans`. They have no
+// executable snapshot or known time zone, so never synthesize appointments.
+db.version(4).stores({ scheduled: 'id, scheduledAt, status, workoutId' });
 
 // Populate runs only when creating a fresh sandbox. Deleting its records does
 // not silently re-create them on the next visit.
@@ -131,10 +130,21 @@ if (seed)
 	});
 
 export async function clearLocalData() {
+	const { readChoices, remember, setDraft } = await import('./today.js');
+	const { clearAcknowledgements } = await import('./activity.js');
 	const tables = db.tables;
 	await db.transaction('rw', tables, async () => {
 		await Promise.all(tables.map((table) => table.clear()));
 	});
+	clearAcknowledgements();
+	setDraft();
+	const choices = readChoices();
+	if (choices.feedbackBase || choices.replay || choices.change) {
+		delete choices.feedbackBase;
+		delete choices.replay;
+		delete choices.change;
+		if (!remember(choices)) throw new Error('preferences-unavailable');
+	}
 }
 
 export async function saveDraft<T>(sessionId: string, state: T) {
@@ -158,28 +168,55 @@ export function discardDraft(sessionId: string) {
 	return db.drafts.delete(sessionId);
 }
 
-export async function savePlan(plan: Plan) {
-	await db.transaction('rw', db.goals, db.plans, async () => {
-		const goal = await db.goals.get(plan.goal);
-		const now = new Date();
-		const current = goal && progress(goal, [], localDay(now))[0];
-		if (
-			!current ||
-			current.start !== plan.period ||
-			!validMoment(plan.day, plan.time, now, current.effectiveEnd)
-		)
-			throw new Error('invalid-plan');
-		await db.plans.clear();
-		await db.plans.put(plan);
+export const openPlans = liveQuery(() => db.scheduled.where('status').equals('planned').toArray());
+export const getPlan = (id: string) => db.scheduled.get(id);
+
+export async function savePlan(plan: Scheduled) {
+	if (!(plan.scheduledAt > new Date()) || plan.status !== 'planned')
+		throw new Error('invalid-plan');
+	await db.scheduled.add(plan);
+}
+
+async function changePlan(plan: Scheduled, fields: Partial<Omit<Scheduled, 'routine' | 'id'>>) {
+	const count = await db.scheduled
+		.where('id')
+		.equals(plan.id)
+		.and((p) => p.status === 'planned' && p.scheduledAt.getTime() === plan.scheduledAt.getTime())
+		.modify({ ...fields, updatedAt: new Date() });
+	if (!count) throw new Error('stale-plan');
+}
+
+export async function reschedulePlan(plan: Scheduled, scheduledAt: Date, cue = plan.cue) {
+	if (!(scheduledAt > new Date())) throw new Error('invalid-plan');
+	await changePlan(plan, {
+		scheduledAt,
+		cue,
+		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
 	});
 }
 
-export function removePlan(plan: Plan) {
-	return db.plans
-		.where('goal')
-		.equals(plan.goal)
-		.and((p) => p.day === plan.day && p.time === plan.time && p.cue === plan.cue)
-		.delete();
+export function removePlan(plan: Scheduled) {
+	return changePlan(plan, { status: 'cancelled' });
+}
+
+export function markExported(plan: Scheduled, calendarUid: string) {
+	return changePlan(plan, { calendarUid, exportedAt: new Date() });
+}
+
+function completePlan(id: string, workoutId?: number) {
+	return db.scheduled
+		.where('id')
+		.equals(id)
+		.and((p) => p.status === 'planned')
+		.modify({
+			status: 'completed',
+			updatedAt: new Date(),
+			...(workoutId !== undefined && { workoutId })
+		});
+}
+
+export async function resolvePlan(planId: string | undefined, snapshot: ActivitySnapshot) {
+	if (planId && hasEffort(snapshot)) await completePlan(planId);
 }
 
 export function saveWorkout(...args: Parameters<typeof storeWorkout>) {
@@ -197,7 +234,8 @@ async function storeWorkout(
 	startClock: number,
 	endClock: number,
 	model: string,
-	effort?: Effort
+	effort?: Effort,
+	planId?: string
 ) {
 	const { workout: plan, results, sessionId, isCompleted } = snapshot;
 	if (!hasEffort(snapshot)) {
@@ -206,11 +244,11 @@ async function storeWorkout(
 	}
 	const date = (seconds: number) => new Date(origin + seconds * 1000);
 	const createdAt = date(startClock);
-	const { exercises, ...entry } = activityEntry(snapshot, createdAt);
+	const entry = activityEntry(snapshot, createdAt);
 	const { workoutTemplates, workoutStepTemplates, workouts, workoutSteps } = db;
 	return db.transaction(
 		'rw',
-		[workoutTemplates, workoutStepTemplates, workouts, workoutSteps, db.plans, db.goals, db.drafts],
+		[workoutTemplates, workoutStepTemplates, workouts, workoutSteps, db.scheduled, db.drafts],
 		async () => {
 			if (sessionId && (await workouts.get({ sessionId }))) return false;
 			if (sessionId) await db.drafts.delete(sessionId);
@@ -241,6 +279,10 @@ async function storeWorkout(
 				...entry,
 				...(effort && { effort }),
 				sessionId,
+				pauses: snapshot.pauses,
+				refusedCamera: snapshot.refusedCamera,
+				extended: snapshot.extended,
+				shortened: snapshot.shortened,
 				verificationEligible: verificationEligible(snapshot),
 				end: date(endClock),
 				activeExerciseTime: activeSeconds(snapshot)
@@ -255,7 +297,7 @@ async function storeWorkout(
 					model: r.source && r.source !== 'camera' ? undefined : (r.model ?? model),
 					round: r.round,
 					order: r.stepIndex + 1,
-					status: r.partial ? 'aborted' : 'completed',
+					status: r.skipped ? 'skipped' : r.partial ? 'aborted' : 'completed',
 					repetitions:
 						(r.source && r.source !== 'camera') || ['plank', 'squat-hold'].includes(r.exercise)
 							? undefined
@@ -267,11 +309,7 @@ async function storeWorkout(
 					quality: r.source && r.source !== 'camera' ? undefined : (r.quality ?? undefined)
 				}))
 			);
-			const pending = await db.plans.toCollection().first();
-			if ((isCompleted || sessionId) && pending && localDay(createdAt) >= pending.period) {
-				const goal = await db.goals.get(pending.goal);
-				if (goal && meets({ ...workout, exercises }, goal)) await db.plans.delete(pending.goal);
-			}
+			if (planId) await completePlan(planId, workoutId);
 			return true;
 		}
 	);
@@ -313,18 +351,14 @@ export async function saveGoal(
 		const change = goalChange(await db.goals.toArray(), draft, editing);
 		if (!change || ((change.review || reviewed !== undefined) && reviewed !== change.token))
 			return false;
-		const { goal, shorten, replace } = change;
+		const { goal, shorten } = change;
 		const updatedAt = new Date();
 		if (editing) {
 			await db.goals.delete(editing.start);
-			await db.plans.delete(editing.start);
 		}
-		if (replace) await db.plans.delete(goal.start);
 		if (shorten) {
 			const end = dayOffset(goal.start, -1);
 			await db.goals.update(shorten.start, { end, updatedAt });
-			const plan = await db.plans.get(shorten.start);
-			if (plan && plan.day > end) await db.plans.delete(shorten.start);
 		}
 		await db.goals.put(editing ? { ...goal, createdAt: editing.createdAt, updatedAt } : goal);
 		if (consent?.include && !(await storeWorkout(...consent.include)))
@@ -337,12 +371,13 @@ export function deleteWorkout(id: number) {
 	const { workouts, workoutSteps, workoutTemplates, workoutStepTemplates } = db;
 	return db.transaction(
 		'rw',
-		[workouts, workoutSteps, workoutTemplates, workoutStepTemplates],
+		[workouts, workoutSteps, workoutTemplates, workoutStepTemplates, db.scheduled],
 		async () => {
 			const workout = await workouts.get(id);
 			if (!workout) return;
 			await workoutSteps.where('workoutId').equals(id).delete();
 			await workouts.delete(id);
+			await db.scheduled.where('workoutId').equals(id).modify({ workoutId: undefined });
 			const template = workout.workoutTemplateId;
 			if (
 				template &&
@@ -359,17 +394,17 @@ export function deleteWorkout(id: number) {
 export function history() {
 	return db.transaction(
 		'r',
-		[db.goals, db.plans, db.coverage, db.workouts, db.workoutSteps],
+		[db.goals, db.scheduled, db.coverage, db.workouts, db.workoutSteps],
 		async () => {
-			const plan = await db.plans.toCollection().first();
+			const plans = (await db.scheduled.orderBy('scheduledAt').toArray()).map(localPlan);
 			const coverage = await db.coverage.toArray();
 			const goals = await db.goals.reverse().toArray();
-			if (plan && goals.find((g) => g.start === plan.goal)?.period === 'weekly') {
-				plan.period = monday(plan.day);
-			}
+			const skipped = new Map<number, string[]>();
 			const results = new Map<number, NonNullable<Workout['completedSteps']>>();
 			await db.workoutSteps.each(
 				({ status, workoutId, exercise, duration, round, repetitions, quality }) => {
+					if (status === 'skipped')
+						skipped.set(workoutId, [...(skipped.get(workoutId) ?? []), exercise]);
 					if (status !== 'completed') return;
 					const steps = results.get(workoutId) ?? [];
 					steps.push({ exercise, duration, round, repetitions, quality });
@@ -384,12 +419,13 @@ export function history() {
 			return {
 				goals,
 				coverage,
-				plan,
+				plans,
 				workouts: workouts.map((w) => {
 					const completedSteps = results.get(w.id!) ?? w.completedSteps;
 					const rounds = new Set(completedSteps?.map((s) => s.round).filter(Number.isInteger));
 					return {
 						...w,
+						...(skipped.has(w.id!) && { skipped: skipped.get(w.id!) }),
 						completedSteps,
 						completedRounds: w.completedRounds ?? (rounds.size || undefined),
 						exercises: completedSteps?.length ?? w.exercises ?? 0

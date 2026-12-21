@@ -9,7 +9,11 @@
 	import { clock } from '#lib/words.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { localDay, validMoment, type Goal, type Plan, type Period } from '#lib/goals.js';
-	import { removePlan, savePlan } from '#lib/history.js';
+	import { removePlan, savePlan, reschedulePlan } from '#lib/history.js';
+	import { currentChoices, prepareToday } from '#lib/today.js';
+	import { preferences } from '#lib/preferences.js';
+	import { futureStart } from '#lib/calendar.js';
+	import { schedule } from '#lib/planning.js';
 	import { full, date, requirement } from './labels';
 	let {
 		goal,
@@ -37,17 +41,29 @@
 	);
 	let cue = $state(untrack(() => plan?.cue ?? ''));
 	let failed = $state(false);
+	let busy = $state(false);
 	const time = $derived(clock(Math.max(earliest, minutes)));
 	const valid = $derived(day && validMoment(day, time, now, row.end));
 	async function commit(remove = false) {
+		if (busy) return;
+		busy = true;
 		try {
 			if (remove && plan) await removePlan(plan);
-			else if (valid)
-				await savePlan({ goal: goal.start, period: row.start, day, time, cue: cue.trim() });
-			else return;
+			else {
+				const start = valid && futureStart(`${day}T${time}`, new Date());
+				if (!start) throw new Error('invalid-plan');
+				if (plan) await reschedulePlan(plan, start, cue.trim());
+				else {
+					const choices = currentChoices();
+					const { workout } = prepareToday({ goals: [goal], workouts: [] }, day, choices);
+					await savePlan(schedule(start, workout, $preferences, choices, goal.start, cue.trim()));
+				}
+			}
 			close();
 		} catch {
 			failed = true;
+		} finally {
+			busy = false;
 		}
 	}
 </script>
@@ -104,10 +120,15 @@
 			})
 		: m.dash_invalid()}
 </p>
-<Dialog.Description>{m.dash_note()}</Dialog.Description>
+<Dialog.Description>
+	{m.dash_note()}
+	{plan?.exportedAt ? m.schedule_external() : ''}
+</Dialog.Description>
 {#if failed}<p role="alert">{m.goal_storage_error()}</p>{/if}
 <Dialog.Footer>
 	{#if plan}<Button variant="outline" onclick={() => commit(true)}>
 			{m.dash_remove()}
-		</Button>{/if}<Button disabled={!valid} onclick={() => commit()}>{m.dash_save()}</Button>
+		</Button>{/if}<Button disabled={busy || !valid} onclick={() => commit()}>
+		{m.dash_save()}
+	</Button>
 </Dialog.Footer>

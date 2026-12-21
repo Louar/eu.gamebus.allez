@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import * as m from '#lib/paraglide/messages.js';
+	import { exportPlan } from './export-plan';
+	import { currentChoices } from './today';
 	import { parseDate, type DateValue } from '@internationalized/date';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -12,30 +14,33 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { history } from './history';
+	import { history, savePlan, reschedulePlan } from './history';
 	import { localDay, nextPeriodBounds, type Goal } from './goals';
-	import { shortcuts, within, type Activity, type Bounds, type Shortcut } from './planning';
+	import {
+		schedule,
+		shortcuts,
+		within,
+		type Scheduled,
+		type Activity,
+		type Bounds,
+		type Shortcut
+	} from './planning';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { preferences } from '#lib/preferences.js';
-	import { clock, name } from './words';
+	import { clock } from './words';
 	import type { Workout } from './workout';
-	import {
-		calendarEvent,
-		futureStart,
-		localMinute,
-		plannedSeconds,
-		workoutLink,
-		workoutTitle
-	} from './calendar';
+	import { futureStart, localMinute, plannedSeconds, workoutTitle } from './calendar';
 
 	let {
 		workout,
+		editing,
 		triggerLabel,
 		workouts,
 		nextPeriod,
 		day
 	}: {
 		workout: Workout;
+		editing?: Scheduled;
 		triggerLabel?: string;
 		workouts?: readonly Activity[];
 		nextPeriod?: Goal;
@@ -69,20 +74,19 @@
 	const time = $derived(clock(minutes));
 	let invalid = $state(false);
 	let failed = $state(false);
-	let downloaded = $state(false);
+	let candidate = $state.raw<Scheduled>();
+	let saved = $state(false);
+	let busy = $state(false);
+	let open = $state(false);
 	const seconds = $derived(plannedSeconds(workout));
-	const moves = $derived(
-		[
-			...new Set(workout.steps.flatMap((step) => ('exercise' in step ? [name(step.exercise)] : [])))
-		].join(', ')
-	);
 	const estimated = $derived(workout.steps.some((step) => 'reps' in step));
 	const title = $derived(
 		(estimated ? (nl ? 'Schatting: ' : 'Estimated: ') : '') + workoutTitle(seconds, nl)
 	);
 
 	function resetStatus() {
-		invalid = failed = downloaded = false;
+		invalid = failed = saved = false;
+		candidate = undefined;
 	}
 
 	function choose(value: string) {
@@ -105,6 +109,11 @@
 		options = shortcuts(now, workouts ?? [], requested);
 		if (!options.length) options = shortcuts(now, workouts ?? [], range);
 		choose(localMinute(options[0].start));
+		if (editing && editing.scheduledAt > now) {
+			choose('custom');
+			date = localDay(editing.scheduledAt);
+			minutes = editing.scheduledAt.getHours() * 60 + editing.scheduledAt.getMinutes();
+		}
 		if (!workouts && !day) {
 			// Recap may not have loaded history. Never replace a choice already made.
 			const initial = options;
@@ -137,9 +146,9 @@
 		return `${when} ${nl ? 'om' : 'at'} ${localMinute(start).slice(11)}${usual}`;
 	}
 
-	function download(event: SubmitEvent) {
-		event.preventDefault();
-		resetStatus();
+	async function commit(download: boolean) {
+		if (busy) return;
+		invalid = failed = false;
 		const now = new Date();
 		const start =
 			selected === 'custom'
@@ -149,23 +158,33 @@
 			invalid = true;
 			return;
 		}
+		busy = true;
 		try {
-			const root = new URL(resolve('/'), location.origin);
-			const link = workoutLink(root, workout, $preferences);
-			const ics = calendarEvent(start, seconds, `Alez · ${title}`, `${title} · ${moves}`, link);
-			const a = document.createElement('a');
-			a.download = 'Alez.ics';
-			a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
-			a.click();
-			setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-			downloaded = true;
+			if (editing) {
+				await reschedulePlan(editing, start);
+				open = false;
+				return;
+			}
+			candidate ??= schedule(start, workout, $preferences, currentChoices(), nextPeriod?.start);
+			if (download) {
+				const plan = candidate;
+				const info = await exportPlan(plan, saved);
+				if (candidate === plan) candidate = { ...plan, ...info };
+			} else {
+				const plan = candidate;
+				await savePlan(plan);
+				if (candidate === plan) saved = true;
+			}
 		} catch {
 			failed = true;
+		} finally {
+			busy = false;
 		}
 	}
 </script>
 
 <Dialog.Root
+	bind:open
 	onOpenChange={(open) => {
 		if (open) initialize();
 	}}
@@ -192,7 +211,10 @@
 		<form
 			id="{id}-plan"
 			class="overflow-y-auto overscroll-contain px-5 py-4"
-			onsubmit={download}
+			onsubmit={(event) => {
+				event.preventDefault();
+				void commit(false);
+			}}
 			oninput={resetStatus}
 			novalidate
 		>
@@ -289,33 +311,38 @@
 					</p>
 				{:else if failed}
 					<p role="alert" class="text-destructive">
-						{nl ? 'Kan dit agendabestand niet maken.' : 'Could not create this calendar file.'}
+						{m.goal_storage_error()}
 					</p>
 				{/if}
-				<!-- <p role="status" class="text-muted-foreground">
-					{downloaded
-						? nl
-							? 'Open Alez.ics om de training in je agenda op te slaan.'
-							: 'Open Alez.ics to save the workout in your calendar.'
-						: nl
-							? 'Open het bestand om de training in je agenda toe te voegen of aan te passen. Geen toegang tot je agenda nodig.'
-							: 'Open the file to add or edit the workout in your calendar. No calendar access required.'}
-				</p> -->
+				<p role="status" class="text-sm text-muted-foreground">
+					{saved ? m.schedule_saved() : m.dash_note()}
+					{#if !editing || editing.exportedAt}{m.schedule_external()}{/if}
+				</p>
 			</Field.Group>
 		</form>
 		<Dialog.Footer class="flex-row flex-wrap justify-end border-t px-5 py-4">
-			<!-- <Dialog.Close>
-				{#snippet child({ props })}
-					<Button {...props} type="button" variant="ghost" class="min-h-11">
-						{downloaded ? (nl ? 'Klaar' : 'Done') : nl ? 'Annuleren' : 'Cancel'}
-					</Button>
-				{/snippet}
-			</Dialog.Close> -->
-			<Button type="submit" form="{id}-plan" class="min-h-12 w-full whitespace-normal">
-				<Download data-icon="inline-start" />{nl
-					? 'Download agendabestand'
-					: 'Download calendar event'}
-			</Button>
+			{#if saved}
+				<Button class="min-h-11 w-full" onclick={() => (open = false)}>
+					{nl ? 'Klaar' : 'Done'}
+				</Button>
+			{:else}
+				<Button disabled={busy} type="submit" form="{id}-plan" class="min-h-11 w-full">
+					{m.dash_save()}
+				</Button>
+			{/if}
+			{#if !editing}
+				<Button
+					disabled={busy}
+					variant="outline"
+					type="button"
+					onclick={() => commit(true)}
+					class="min-h-11 w-full whitespace-normal"
+				>
+					<Download data-icon="inline-start" />{nl
+						? 'Download agendabestand'
+						: 'Download calendar event'}
+				</Button>
+			{/if}
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

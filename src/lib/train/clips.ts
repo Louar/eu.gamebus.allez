@@ -1,4 +1,4 @@
-import { exercises, type ExerciseId } from '../motion';
+import { exercises, type ExerciseId } from '../motion.ts';
 
 export const models = { mediapipe: 'MediaPipe', movenet: 'MoveNet' };
 export type Model = keyof typeof models;
@@ -25,7 +25,7 @@ export type Annotation = Omit<Interval, 'males' | 'females'> & {
 	form?: number;
 };
 
-export { staticExercise as isHold } from '../words';
+export { staticExercise as isHold } from '../motion.ts';
 
 export function sourceName(file: string) {
 	const name = file.replace(/\.[^.]+$/, '');

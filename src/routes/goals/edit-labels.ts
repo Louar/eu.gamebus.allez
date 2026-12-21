@@ -1,7 +1,15 @@
 import * as m from '#lib/paraglide/messages.js';
 import type { Goal } from '#lib/goals.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
-import { date as format, duration, frequency } from './labels.js';
+import { cadence, date as format, duration, exercises, frequency } from './labels.js';
+
+export function commitment(goal: Goal, perWorkout = false) {
+	const n = goal.minimumNrOfWorkouts;
+	const amount = goal.minimumDuration ?? goal.minimumNrOfExercises!;
+	const split = perWorkout || !Number.isSafeInteger(n * amount);
+	const value = split ? amount : n * amount;
+	return `${split ? `${n} × ` : ''}${goal.minimumDuration ? timeLabel(value) : exercises(value)} ${cadence(goal)}`;
+}
 
 export function timeLabel(seconds: number) {
 	const nl = getLocale() === 'nl';

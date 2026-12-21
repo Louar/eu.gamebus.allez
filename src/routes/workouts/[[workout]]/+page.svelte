@@ -6,6 +6,7 @@
 	import { quickChoices } from '#lib/goal-launch.js';
 	import { getEmbed, launchSettings } from '#lib/embed.js';
 	import { onDestroy } from 'svelte';
+	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { randomWorkout } from '#lib/minimal-workout.js';
 	import { updateLocked } from '#lib/offline.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -15,6 +16,8 @@
 	import TodaySettings from '#lib/TodaySettings.svelte';
 	import { applyOverrides, preferredModel, remember } from '#lib/preferences.js';
 	import { recommendation } from '#lib/today.js';
+	import { getPlan } from '#lib/history.js';
+	import { matchesPlan, reviewPlan } from '#lib/plan-launch.js';
 	import { primeAudio } from '#lib/start.js';
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -24,6 +27,9 @@
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 
 	let workout = $state.raw<Workout | null>(null);
+	let planId = $state<string>();
+	let substitution = $state('');
+	let blocked = $state(false);
 	let entered = $state(false),
 		invalid = $state(false);
 	let model = $state<'mediapipe' | 'movenet'>('mediapipe');
@@ -83,7 +89,16 @@
 		unsubscribe?.();
 		document.documentElement.lang = getLocale();
 		const params = page.url.searchParams;
-		const choices = applyOverrides(params);
+		const requested = !embedded && page.params.workout ? params.get('plan') : null;
+		// Old calendar links must not turn a disabled camera or audio back on.
+		const overrides = new SvelteURLSearchParams(params.toString());
+		if (requested) {
+			for (const key of ['camera', 'sound']) if (overrides.get(key) !== '0') overrides.delete(key);
+		}
+		const choices = applyOverrides(overrides);
+		planId = undefined;
+		substitution = '';
+		blocked = false;
 		const encoded = page.params.workout;
 		invalid = false;
 		entered = false;
@@ -100,13 +115,23 @@
 			const launch = launchSettings(params, fallback, { sound: choices.sound, ...host });
 			invalid = launch.error;
 			workout = invalid ? null : launch.workout;
+			if (workout && requested) {
+				const review = reviewPlan(workout);
+				if (!review) blocked = true;
+				else {
+					workout = review.workout;
+					substitution = review.changes
+						.map(({ from, to }) => `${name(from)} → ${name(to)}`)
+						.join(', ');
+				}
+			}
 			({ model, sound } = launch.planner);
 			cameraEnabled =
 				host.camera == null
 					? choices.camera
 					: ![false, 0, '0'].includes(host.camera as boolean | string | number);
 			const ready = () => {
-				if (auto && !$updateLocked && !invalid) entered = true;
+				if (auto && !$updateLocked && !invalid && !blocked && !substitution) entered = true;
 			};
 			if (!embedded && !params.has('model')) {
 				void preferredModel().then((choice) => {
@@ -117,7 +142,23 @@
 			} else ready();
 		};
 		// Planner navigation already carries its compiled (and possibly edited) circuit.
-		if (!embedded && !fallback && !params.has('workout')) {
+		if (requested && encoded) {
+			quick = true;
+			void getPlan(requested)
+				.then((plan) => {
+					if (current !== generation) return;
+					if (!plan) return configure({}); // Calendar opened on another device.
+					if (!matchesPlan(plan, encoded)) {
+						invalid = true;
+						return;
+					}
+					planId = plan.id;
+					configure({ workout: plan.routine.workout }, fromPlanner);
+				})
+				.catch(() => {
+					if (current === generation) invalid = true;
+				});
+		} else if (!embedded && !fallback && !params.has('workout')) {
 			void recommendation()
 				.then((result) => {
 					if (current !== generation) return;
@@ -147,6 +188,7 @@
 	{#if workout && entered}
 		{#key workout}
 			<Live
+				{planId}
 				{workout}
 				{model}
 				onactivity={embed.onactivity}
@@ -170,8 +212,8 @@
 			<Card.Root class="mx-auto w-full max-w-xl rounded-3xl">
 				<Card.Header>
 					{#if workout}
-						<Card.Action>
-							<TodaySettings onchange={changePreference} />
+						<Card.Action class="flex flex-wrap justify-end gap-2">
+							<TodaySettings onchange={changePreference} {sound} campaign={embedded} />
 						</Card.Action>
 					{/if}
 					<Card.Title>
@@ -181,6 +223,14 @@
 					</Card.Title>
 				</Card.Header>
 				<Card.Content>
+					{#if blocked || substitution}
+						<Alert.Root>
+							<Alert.Description>
+								{blocked ? m.schedule_blocked() : m.schedule_swap()}
+								{substitution}
+							</Alert.Description>
+						</Alert.Root>
+					{/if}
 					{#if workout}
 						<p class="text-xs text-muted-foreground">
 							{workout.repeat && 'duration' in workout.repeat
@@ -231,17 +281,19 @@
 							<Button
 								size="lg"
 								class="ml-auto min-h-12 w-full [--primary-foreground:var(--studio-ink)] [--primary:#FC9252] md:w-fit"
-								disabled={$updateLocked}
+								disabled={$updateLocked || blocked}
 								onclick={() => {
 									if (sound) primeAudio();
 									entered = true;
 								}}
 							>
-								<Play data-icon="inline-start" />{embedded && cameraEnabled
-									? m.camera_enable()
-									: nl
-										? 'Workout starten'
-										: 'Start workout'}
+								<Play data-icon="inline-start" />{substitution
+									? m.schedule_confirm()
+									: embedded && cameraEnabled
+										? m.camera_enable()
+										: nl
+											? 'Workout starten'
+											: 'Start workout'}
 							</Button>
 						{/if}
 					</div>
