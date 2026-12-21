@@ -438,6 +438,47 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	await expect(chart).not.toHaveText(latest, { useInnerText: true });
 	await newer.click();
 	await expect(chart).toHaveText(latest, { useInnerText: true });
+	const recent = page.getByRole('button', { name: /10 minutes · 10 exercises · 2 rounds/ }).first();
+	await recent.press('Enter');
+	await expect(recent).toHaveAttribute('aria-expanded', 'true');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible();
+	await expect(page.getByRole('listitem').filter({ hasText: '50 seconds' })).toHaveCount(10);
+	await fits(page);
+	await recent.press('Space');
+	await expect(recent).toHaveAttribute('aria-expanded', 'false');
+	await page.getByRole('button', { name: 'Manage goal' }).click();
+	const editor = page.getByRole('dialog', { name: 'Manage goal' });
+	await expect(editor.getByRole('slider', { name: 'Duration' })).toHaveAttribute(
+		'aria-valuenow',
+		'600'
+	);
+	await editor.getByRole('radio', { name: '5 min', exact: true }).click();
+	page.once('dialog', (dialog) => dialog.accept());
+	await editor.locator('button[type="submit"]').click();
+	await expect(editor).toBeHidden();
+	await expect(page.getByRole('tab', { name: 'Progress' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	const versions = await page.evaluate(async () => {
+		const id = localStorage.getItem('alez.prototype')!.split(':')[1];
+		const request = indexedDB.open(`alez.prototype.${id}.alez`);
+		return new Promise<{ start: string; end?: string; minimumDuration: number }[]>(
+			(resolve, reject) => {
+				request.onerror = () => reject(new Error(request.error?.message));
+				request.onsuccess = () => {
+					const db = request.result;
+					const all = db.transaction('goals').objectStore('goals').getAll();
+					all.onsuccess = () => resolve(all.result);
+					all.onerror = () => reject(new Error(all.error?.message));
+					db.close();
+				};
+			}
+		);
+	});
+	expect(versions.map((g) => g.minimumDuration)).toEqual([600, 300]);
+	expect(Date.parse(versions[1].start) - Date.parse(versions[0].end!)).toBe(86400000);
 	await fits(page);
 	await page.getByRole('tab', { name: 'Today' }).click();
 	await settings.click();

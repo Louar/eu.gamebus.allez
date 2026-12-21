@@ -72,6 +72,8 @@ type Timing = {
 };
 export type Effort = 'too-easy' | 'just-right' | 'too-hard';
 type Workout = Timing & {
+	completedRounds?: number;
+	completedSteps?: Pick<Step, 'exercise' | 'duration' | 'round' | 'repetitions' | 'quality'>[];
 	exercises?: number;
 	effort?: Effort;
 	id?: number;
@@ -234,6 +236,7 @@ async function storeWorkout(
 			);
 			const workout: Workout = {
 				workoutTemplateId,
+				completedRounds: snapshot.completedRounds,
 				status: isCompleted ? 'completed' : 'aborted',
 				...entry,
 				...(effort && { effort }),
@@ -341,11 +344,15 @@ export function history() {
 			if (plan && goals.find((g) => g.start === plan.goal)?.period === 'weekly') {
 				plan.period = monday(plan.day);
 			}
-			const counts = new Map<number, number>();
-			await db.workoutSteps.each((step) => {
-				if (step.status === 'completed')
-					counts.set(step.workoutId, (counts.get(step.workoutId) ?? 0) + 1);
-			});
+			const results = new Map<number, NonNullable<Workout['completedSteps']>>();
+			await db.workoutSteps.each(
+				({ status, workoutId, exercise, duration, round, repetitions, quality }) => {
+					if (status !== 'completed') return;
+					const steps = results.get(workoutId) ?? [];
+					steps.push({ exercise, duration, round, repetitions, quality });
+					results.set(workoutId, steps);
+				}
+			);
 			const workouts = await db.workouts
 				.orderBy('start')
 				.reverse()
@@ -355,7 +362,16 @@ export function history() {
 				goals,
 				coverage,
 				plan,
-				workouts: workouts.map((w) => ({ ...w, exercises: counts.get(w.id!) ?? w.exercises ?? 0 }))
+				workouts: workouts.map((w) => {
+					const completedSteps = results.get(w.id!) ?? w.completedSteps;
+					const rounds = new Set(completedSteps?.map((s) => s.round).filter(Number.isInteger));
+					return {
+						...w,
+						completedSteps,
+						completedRounds: w.completedRounds ?? (rounds.size || undefined),
+						exercises: completedSteps?.length ?? w.exercises ?? 0
+					};
+				})
 			};
 		}
 	);

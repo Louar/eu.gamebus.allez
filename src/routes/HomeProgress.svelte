@@ -1,24 +1,26 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight } from '@lucide/svelte';
+	import { Check, ChevronDown, ChevronLeft, ChevronRight } from '@lucide/svelte';
+	import * as Item from '#lib/components/ui/item/index.js';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import type { HistoryData } from '#lib/history.js';
-	import type { Entry } from '#lib/goals.js';
+	import { localDay, meets } from '#lib/goals.js';
+	import { exercises } from '#lib/motion.js';
+	import { name } from '#lib/words.js';
 	import type { ProgressIndex } from '#lib/progress.js';
 	import { saving } from '#lib/preferences.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import Sessions from './goals/Sessions.svelte';
-	import { axisLabel } from './goals/labels';
+	import SessionDetail from './goals/SessionDetail.svelte';
+	import { axisLabel, date, recap, elapsed } from './goals/labels';
 
 	let {
 		index,
-		data,
-		inspect
+		data
 	}: {
 		index: ProgressIndex;
 		data: HistoryData;
-		inspect: (day: string, entry?: Entry) => void;
 	} = $props();
 	const nl = getLocale() === 'nl';
 	const medium = new Intl.DateTimeFormat(nl ? 'nl-NL' : 'en-GB', {
@@ -170,13 +172,85 @@
 {/if}
 {#if data.workouts.length}
 	{#if !visible.length}<Separator />{/if}
-	<section class="flex flex-col">
+	<section class="flex flex-col gap-3">
 		<h2 class="font-semibold">{nl ? 'Recente trainingen' : 'Recent workouts'}</h2>
-		<Sessions
-			workouts={expanded ? data.workouts : data.workouts.slice(0, 3)}
-			goals={data.goals}
-			{inspect}
-		/>
+		<Item.Group class="gap-2">
+			{#each expanded ? data.workouts : data.workouts.slice(0, 3) as entry (entry.id)}
+				{@const day = localDay(entry.start)}
+				{@const goal = index.days.get(day)?.slot?.goal}
+				{@const rounds = entry.completedRounds}
+				<Item.Root variant="outline" class="overflow-hidden p-0">
+					<Collapsible.Root class="w-full min-w-0">
+						<Collapsible.Trigger
+							class="group flex w-full items-center gap-2 p-3 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+						>
+							<span class="flex-1">
+								<strong>{date(day, { weekday: 'long', month: 'long', day: 'numeric' })}</strong>
+								<span class="block text-muted-foreground">
+									{recap(entry)}{#if rounds !== undefined}
+										{` · ${rounds}`}
+										{nl
+											? rounds === 1
+												? 'ronde'
+												: 'rondes'
+											: rounds === 1
+												? 'round'
+												: 'rounds'}{/if}
+								</span>
+							</span>
+							{#if goal && meets(entry, goal)}<Check aria-hidden="true" class="size-5" /><span
+									class="sr-only"
+								>
+									{m.goal_hit()}
+								</span>{/if}
+							<ChevronDown
+								class="size-4 group-aria-expanded:rotate-180 motion-safe:transition-transform"
+							/>
+						</Collapsible.Trigger>
+						<Collapsible.Content>
+							<div class="flex flex-col gap-3 border-t p-3 text-sm">
+								<SessionDetail {entry} {goal} today={index.today} compact />
+								{#if entry.completedSteps?.length}
+									<ol class="divide-y">
+										{#each entry.completedSteps as step, i (i)}
+											{@const exercise = exercises.find((id) => id === step.exercise)}
+											<li class="py-2">
+												{#if step.round && step.round !== entry.completedSteps[i - 1]?.round}<h4
+														class="mb-1 font-semibold"
+													>
+														{nl ? 'Ronde' : 'Round'}
+														{step.round}
+													</h4>{/if}
+												<span>{exercise ? name(exercise) : step.exercise}</span>
+												<p class="text-muted-foreground">
+													{elapsed(step.duration)}{#if step.repetitions !== undefined}
+														{` · ${step.repetitions}`}
+														{nl
+															? step.repetitions === 1
+																? 'herhaling'
+																: 'herhalingen'
+															: step.repetitions === 1
+																? 'rep'
+																: 'reps'}{/if}{#if step.quality !== undefined && step.quality >= 0 && step.quality <= 100}
+														{nl ? ' · Techniek' : ' · Technique'}
+														{step.quality.toLocaleString(getLocale())}%{/if}
+												</p>
+											</li>
+										{/each}
+									</ol>
+								{:else if entry.exercises}
+									<p class="text-muted-foreground">
+										{nl
+											? 'Geen oefeningsdetails opgeslagen.'
+											: 'Individual exercises were not recorded.'}
+									</p>
+								{/if}
+							</div>
+						</Collapsible.Content>
+					</Collapsible.Root>
+				</Item.Root>
+			{/each}
+		</Item.Group>
 		{#if data.workouts.length > 3}
 			<Button variant="outline" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
 				{expanded

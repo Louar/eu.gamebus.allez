@@ -247,7 +247,7 @@
 			type="single"
 			variant="outline"
 			spacing={1}
-			class="workout-modes w-full"
+			class="workout-modes mt-2 w-full"
 			aria-label={nl ? 'Snelle keuzes' : 'Quick choices'}
 			bind:value={
 				() => String(value),
@@ -257,7 +257,7 @@
 			}
 		>
 			{#each [30, 120, 300, 600] as time (time)}
-				<ToggleGroup.Item class="h-11 min-w-0 flex-1 px-0" value={String(time)}>
+				<ToggleGroup.Item class="h-11 min-w-0 flex-1 bg-card px-0" value={String(time)}>
 					{time === 30 ? '30 sec' : `${time / 60} min`}
 				</ToggleGroup.Item>
 			{/each}

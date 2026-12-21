@@ -19,6 +19,9 @@ export function simulateHistory(today: string, scenario: Scenario): HistoryData 
 	function add(day: string, minutes: number, hour: string) {
 		const start = new Date(`${day}T${hour}:00`);
 		const id = data.workouts.length + 1;
+		const moves = ['squat', 'reverse-lunge', 'squat-hold', 'plank', 'glute-bridge'];
+		const completedRounds = minutes % 5 === 0 ? minutes / 5 : 1;
+		const quality = id % 4 ? 65 + (id % 31) : undefined;
 		data.workouts.push({
 			id,
 			workoutTemplateId: 0,
@@ -27,8 +30,15 @@ export function simulateHistory(today: string, scenario: Scenario): HistoryData 
 			end: new Date(+start + minutes * 60000),
 			duration: minutes * 60,
 			exercises: minutes,
+			completedRounds,
+			completedSteps: Array.from({ length: minutes }, (_, i) => ({
+				exercise: moves[(id + i) % moves.length],
+				duration: 50,
+				round: Math.floor((i * completedRounds) / minutes) + 1,
+				quality
+			})),
 			activeExerciseTime: minutes * 50,
-			quality: id % 4 ? 65 + (id % 31) : undefined
+			quality
 		});
 	}
 	const stop = scenario === 'returning' ? dayOffset(week, -21) : week;

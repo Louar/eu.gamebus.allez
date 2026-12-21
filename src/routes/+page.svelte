@@ -20,7 +20,7 @@
 	import { getEmbed } from '#lib/embed.js';
 	import { updateLocked } from '#lib/offline.js';
 	import { history, recording, type HistoryData } from '#lib/history.js';
-	import { localDay, validMoment, type Entry } from '#lib/goals.js';
+	import { localDay, validMoment } from '#lib/goals.js';
 	import { progressIndex } from '#lib/progress.js';
 	import { saving, applyOverrides } from '#lib/preferences.js';
 	import { startWorkout } from '#lib/start.js';
@@ -111,10 +111,8 @@
 	);
 	let selected = $state('');
 	const day = $derived(index.days.get(selected));
-	let session = $state.raw<Entry>();
-	const details = $derived(session ? [session] : (day?.workouts ?? []));
-	function inspect(value: string, entry?: Entry) {
-		session = entry;
+	const details = $derived(day?.workouts ?? []);
+	function inspect(value: string) {
 		selected = value;
 	}
 	function apply(value: Choices, n: number) {
@@ -172,16 +170,26 @@
 {/snippet}
 {#snippet goalCard()}
 	<div class="text-center">
-		<p class="text-sm text-muted-foreground">
-			{nl ? 'Wil je vaker bewegen?' : 'Want to exercise more regularly?'}
-		</p>
+		{#if !goal}
+			<p class="text-sm text-muted-foreground">
+				{nl ? 'Wil je vaker bewegen?' : 'Want to exercise more regularly?'}
+			</p>
+		{/if}
 		<Dialog.Root bind:open={creatingGoal}>
 			<Dialog.Trigger>
 				{#snippet child({ props })}
-					<Button {...props} class="mt-3 min-h-11 w-full whitespace-normal" variant="outline">
-						<Target data-icon="inline-start" />{nl
-							? 'Persoonlijk doel stellen'
-							: 'Set a personal goal'}
+					<Button
+						{...props}
+						class={goal ? 'min-h-11 w-full' : 'mt-3 min-h-11 w-full whitespace-normal'}
+						variant="outline"
+					>
+						<Target data-icon="inline-start" />{goal
+							? nl
+								? 'Doel beheren'
+								: 'Manage goal'
+							: nl
+								? 'Persoonlijk doel stellen'
+								: 'Set a personal goal'}
 					</Button>
 				{/snippet}
 			</Dialog.Trigger>
@@ -192,6 +200,7 @@
 				<GoalEditor
 					{data}
 					{today}
+					current={goal}
 					showSimulation={false}
 					close={() => (creatingGoal = false)}
 					onsaved={() => {
@@ -247,13 +256,13 @@
 				</Card.Header>
 				<Tabs.Content value="progress">
 					{#if ready && !unavailable}<Card.Content class="flex flex-col gap-4 max-sm:px-4">
-							{#if noGoal && tab === 'progress'}{@render goalCard()}{:else if !noGoal}<Button
+							{#if tab === 'progress' && (noGoal || goal)}{@render goalCard()}{:else if !goal && prepared.next}<Button
 									variant="outline"
 									href={overview}
 								>
 									{nl ? 'Doel beheren' : 'Manage goal'}
 								</Button>{/if}
-							<HomeProgress {index} {data} {inspect} />
+							<HomeProgress {index} {data} />
 						</Card.Content>{/if}
 				</Tabs.Content>
 				<Tabs.Content value="today" class="flex flex-col gap-4">

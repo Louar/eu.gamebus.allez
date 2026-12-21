@@ -24,6 +24,7 @@
 		data,
 		today,
 		editing,
+		current,
 		recapSeconds,
 		pending,
 		showSimulation = true,
@@ -33,6 +34,7 @@
 		data: HistoryData;
 		today: string;
 		editing?: Goal;
+		current?: Goal;
 		recapSeconds?: number;
 		pending?: Parameters<typeof saveWorkout>;
 		showSimulation?: boolean;
@@ -42,10 +44,13 @@
 	const nl = getLocale() === 'nl';
 	const id = $props.id();
 	const enable = !recording();
-	const initial = untrack(() => editing);
+	// Seed a successor from the current goal without editing its historical dates.
+	const initial = untrack(() => editing ?? current);
 	const createdAt = new Date();
-	let start = $state(untrack(() => editing?.start ?? suggestedStart(data.goals, today)));
-	let end = $state(untrack(() => editing?.end ?? ''));
+	let start = $state(
+		untrack(() => (current ? today : (editing?.start ?? suggestedStart(data.goals, today))))
+	);
+	let end = $state(initial?.end ?? '');
 	let period = $state<Goal['period']>(initial?.period ?? 'weekly');
 	let frequency = $state(initial?.minimumNrOfWorkouts ?? 3);
 	let byTime = $state(!initial?.minimumNrOfExercises);
@@ -81,7 +86,7 @@
 	let include = $state(false);
 	let saving = $state(false);
 	let error = $state('');
-	const invalidStart = $derived(!validDate(start));
+	const invalidStart = $derived(!validDate(start) || (!!current && start < today));
 	const invalidEnd = $derived(!!end && (!validDate(end) || end < start));
 	const draft = $derived<Goal>({
 		start,
@@ -89,10 +94,10 @@
 		period,
 		createdAt,
 		minimumNrOfWorkouts: frequency,
-		minimumQuality: editing?.minimumQuality,
+		minimumQuality: initial?.minimumQuality,
 		...(byTime ? { minimumDuration: seconds } : { minimumNrOfExercises: exercises })
 	});
-	const change = $derived(goalChange(data.goals, draft, editing));
+	const change = $derived(invalidStart ? undefined : goalChange(data.goals, draft, editing));
 	const preview = $derived(
 		change
 			? [
@@ -131,7 +136,15 @@
 
 <Dialog.Header class="relative shrink-0 border-b py-4 pr-13 pl-5 text-left">
 	<Dialog.Title>
-		{editing ? m.edit_title() : nl ? 'Persoonlijk doel instellen' : 'Set a personal goal'}
+		{current
+			? nl
+				? 'Doel beheren'
+				: 'Manage goal'
+			: editing
+				? m.edit_title()
+				: nl
+					? 'Persoonlijk doel instellen'
+					: 'Set a personal goal'}
 	</Dialog.Title>
 	<Dialog.Description>
 		{nl ? 'Je kunt je doel later altijd aanpassen.' : 'You can always change your goal later.'}
@@ -191,8 +204,8 @@
 				{/if}
 			</div>
 		</Field.Set>
-		{#if editing?.minimumQuality !== undefined}<p>
-				{m.edit_threshold({ n: editing.minimumQuality })}
+		{#if initial?.minimumQuality !== undefined}<p>
+				{m.edit_threshold({ n: initial.minimumQuality })}
 			</p>{/if}
 		{#if change?.review}<p class="text-sm" aria-live="polite">{preview}</p>{/if}
 		{#if !change && !invalidStart && !invalidEnd}<Field.Error>{m.edit_changed()}</Field.Error>{/if}
@@ -257,7 +270,12 @@
 				</Field.Field>
 				{#if showSimulation && change}<Simulation {data} {today} goal={change.goal} />{/if}
 				<Field.Group class="grid gap-3 sm:grid-cols-2">
-					<GoalDate label={m.goal_start()} bind:value={start} invalid={invalidStart} />
+					<GoalDate
+						label={m.goal_start()}
+						bind:value={start}
+						invalid={invalidStart}
+						min={current ? today : undefined}
+					/>
 					<GoalDate label={m.goal_end()} bind:value={end} invalid={invalidEnd} min={start} />
 				</Field.Group>
 			</Collapsible.Content>
@@ -276,7 +294,7 @@
 					: 'Enable tracking and set goal'
 				: change?.review
 					? m.edit_review()
-					: editing
+					: initial
 						? m.goal_save()
 						: nl
 							? 'Mijn doel instellen'
