@@ -210,7 +210,7 @@
 					class:lit={tick.index < row.count}
 					class:near={tick.index === hovered}
 					stroke={tick.index < row.count ? tick.color : '#474d51'}
-					style:animation-delay="{tick.i * 3}ms"
+					style:--tick={tick.i}
 				/>
 			</g>
 		{/each}
@@ -416,6 +416,12 @@
 			opacity: 0.16;
 		}
 	}
+	@keyframes ripple {
+		35% {
+			transform: translateY(-7px) scaleY(1.25);
+			stroke: #ffe0aa;
+		}
+	}
 	@media (prefers-reduced-motion: no-preference) {
 		line {
 			transition:
@@ -424,13 +430,17 @@
 			transform-origin: 120px 120px;
 		}
 		.lit {
-			animation: light 0.23s backwards;
+			transform-origin: 120px 24px;
+			animation: light 0.23s calc(var(--tick) * 3ms) backwards;
 		}
+		:global(.goal-banner:is(:hover, :has(> button:focus-visible))) .lit,
 		.dial:is(:hover, :focus-visible) .lit {
-			transform: scale(1.035);
+			animation:
+				light 0.23s calc(var(--tick) * 3ms) backwards,
+				ripple 380ms ease-in-out calc(var(--tick) * 7ms);
 		}
-		.dial:hover line.near {
-			transform: scale(1.08);
+		.dial:hover line.near.lit {
+			transform: translateY(-3px);
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {

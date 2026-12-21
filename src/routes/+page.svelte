@@ -1,42 +1,42 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
-	import { CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
 	import { plannedSeconds } from '#lib/calendar.js';
-	import { Tabs } from 'bits-ui';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as m from '#lib/paraglide/messages.js';
-	import Calendar from './goals/Calendar.svelte';
-	import { date, requirement, form, exercises } from './goals/labels';
-	import SessionDetail from './goals/SessionDetail.svelte';
-	import GoalHero from './goals/GoalHero.svelte';
-	import GoalEditor from './goals/GoalEditor.svelte';
-	import HomeProgress from './HomeProgress.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
+	import Customize from '#lib/Customize.svelte';
 	import { getEmbed } from '#lib/embed.js';
-	import { updateLocked } from '#lib/offline.js';
-	import { history, recording, type HistoryData } from '#lib/history.js';
 	import { localDay, validMoment } from '#lib/goals.js';
+	import { history, recording, type HistoryData } from '#lib/history.js';
+	import { updateLocked } from '#lib/offline.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import Plan from '#lib/Plan.svelte';
+	import PlannerPage from '#lib/PlannerPage.svelte';
+	import { applyOverrides, saving } from '#lib/preferences.js';
 	import { progressIndex } from '#lib/progress.js';
-	import { saving, applyOverrides } from '#lib/preferences.js';
 	import { startWorkout } from '#lib/start.js';
-	import { clock } from '#lib/words.js';
 	import {
 		circuit,
+		feasibility,
 		prepareToday,
 		readChoices,
 		remember,
-		feasibility,
 		type Choices
 	} from '#lib/today.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
-	import Plan from '#lib/Plan.svelte';
-	import Customize from '#lib/Customize.svelte';
-	import PlannerPage from '#lib/PlannerPage.svelte';
+	import { clock } from '#lib/words.js';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
+	import { Tabs } from 'bits-ui';
+	import { onMount } from 'svelte';
+	import Calendar from './goals/Calendar.svelte';
+	import GoalEditor from './goals/GoalEditor.svelte';
+	import GoalHero from './goals/GoalHero.svelte';
+	import { date, exercises, form, requirement } from './goals/labels';
+	import SessionDetail from './goals/SessionDetail.svelte';
+	import HomeProgress from './HomeProgress.svelte';
 
 	const { onactivity } = getEmbed();
 	const planner = $derived(
@@ -270,7 +270,7 @@
 						<Card.Content class="flex flex-col gap-4 max-sm:px-4">
 							{#if goal}
 								{#if row}
-									<div class="relative">
+									<div class="goal-banner relative">
 										<GoalHero
 											{goal}
 											{row}
@@ -289,7 +289,7 @@
 								<p class="text-center text-sm text-muted-foreground">{lengthLabel} · {preview}</p>
 								<div data-testid="planner-start" class="flex flex-col gap-2">
 									{@render startButton()}
-									<div class="grid grid-cols-2 gap-2">
+									<div class="mt-1.5 grid grid-cols-2 gap-2">
 										<Customize
 											{choices}
 											{seconds}
