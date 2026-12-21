@@ -81,6 +81,7 @@
 	});
 
 	let pointerAngle = $state<number>();
+	let strength = $state(0);
 	function trackTicks(svg: SVGSVGElement) {
 		const surface = svg.closest<HTMLElement>('.goal-banner, button.dial')!;
 		function clear() {
@@ -91,8 +92,11 @@
 			const { left, top, width } = svg.getBoundingClientRect();
 			const x = event.clientX - left - width / 2;
 			const y = event.clientY - top - width / 2;
-			const radius = Math.hypot(x, y) / width;
-			if (radius < 0.33 || radius > 0.49) return clear();
+			const distance = Math.hypot(x, y);
+			const outside = distance - width * 0.45;
+			if (outside >= 24) return clear();
+			strength = 1 - Math.max(0, outside) / 24;
+			if (distance < 1 && pointerAngle !== undefined) return;
 			pointerAngle = (((Math.atan2(x, -y) + turn) % turn) * 360) / turn;
 		}
 		surface.addEventListener('pointermove', move);
@@ -106,8 +110,8 @@
 	function tickScale(angle: number) {
 		if (pointerAngle === undefined) return 1;
 		const distance = Math.abs(angle - pointerAngle);
-		const proximity = Math.max(0, 1 - Math.min(distance, 360 - distance) / 18);
-		return 1 + 0.65 * proximity ** 2;
+		const proximity = Math.max(0, 1 - Math.min(distance, 360 - distance) / 19);
+		return 1 + 0.9 * strength * proximity ** 2 * (3 - 2 * proximity);
 	}
 
 	function inspect(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
@@ -255,7 +259,7 @@
 	<span class="readout" class:inspect={hovered >= 0}>
 		{#if hovered < 0}
 			<strong style:font-size="{Math.min(24, 76 / `${row.count}${total}`.length)}cqi">
-				{row.count}<em>/</em>{total}
+				<span>{row.count}</span><em>/</em><span>{total}</span>
 			</strong>
 			{#if !summary}{total === 1 ? m.hero_workout() : m.hero_workouts()}{/if}
 		{:else if hit}
@@ -297,6 +301,7 @@
 	}
 	canvas,
 	.dial :global(svg) {
+		overflow: visible;
 		position: absolute;
 		inset: 0;
 		width: 100%;
@@ -435,6 +440,11 @@
 		letter-spacing: -0.06em;
 		line-height: 1.08;
 	}
+	.readout strong > span {
+		font: inherit;
+		font-variant-numeric: tabular-nums;
+		letter-spacing: 0;
+	}
 	em {
 		font-size: 0.62em;
 		font-style: normal;
@@ -465,7 +475,8 @@
 				transform 140ms ease-out;
 		}
 		.lit {
-			transform-origin: 120px 24px;
+			/* Anchor the inner edge, including the rounded half-stroke. */
+			transform-origin: 120px 35.95px;
 			transform: scaleY(var(--scale));
 			animation: light 0.23s calc(var(--tick) * 3ms) backwards;
 		}
