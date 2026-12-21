@@ -1253,6 +1253,13 @@
 								target: live.step.hold
 							})}{/if}
 					</strong>
+					{#if stage === 'countdown' && !panel && !error && !connecting}
+						<div class="countdown-action">
+							<Button variant="outline" onclick={() => skip()}>
+								{nl ? 'Aftellen overslaan' : 'Skip countdown'}
+							</Button>
+						</div>
+					{/if}
 					{#if stage === 'exercise' && timer && 'reps' in live.step}<p>
 							{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
 						</p>{/if}
@@ -1417,26 +1424,17 @@
 						</Dialog.Content>
 					</Dialog.Root>
 				{:else if stage !== 'loading'}
-					<div class="actions">
-						{#if prep || (stage === 'rest' && !campaign)}<Button
-								variant="outline"
-								onclick={() => skip()}
-							>
-								{prep
-									? nl
-										? 'Aftellen overslaan'
-										: 'Skip countdown'
-									: nl
-										? 'Rust overslaan'
-										: 'Skip rest'}
-							</Button>{/if}
-						{#if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}<Button
-								variant="outline"
-								onclick={() => skip(true)}
-							>
-								{nl ? 'Oefening voltooid' : 'Mark complete'}
-							</Button>{/if}
-					</div>
+					{#if stage === 'rest' && !campaign}
+						<Button variant="outline" onclick={() => skip()}>
+							{nl ? 'Rust overslaan' : 'Skip rest'}
+						</Button>
+					{/if}
+					{#if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}<Button
+							variant="outline"
+							onclick={() => skip(true)}
+						>
+							{nl ? 'Oefening voltooid' : 'Mark complete'}
+						</Button>{/if}
 					{#if skipped}{@render avoidAction(skipped)}{/if}
 					{#if exclusion}<p role="status">{exclusion}</p>{/if}
 				{/if}
@@ -1451,7 +1449,9 @@
 								? 'Zet cameratracking bovenaan uit om de timer te gebruiken.'
 								: 'Turn off Camera tracking in the top bar to use the timer.'}
 						</p>{/if}
-				{:else}<p>{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}</p>{/if}
+				{:else if stage === 'ready'}<p>
+						{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}
+					</p>{/if}
 			{/snippet}
 		{/if}
 		{#if storageFailed}<p role="alert">{m.goal_storage_error()}</p>{/if}
@@ -1693,7 +1693,7 @@
 	.exercise-actions :global(button) {
 		padding-inline: 0.375rem;
 	}
-	.options:has(> .actions:only-child:empty) {
+	.options:not(:has(> *)) {
 		display: none;
 	}
 	.identity h1 {
@@ -1717,7 +1717,7 @@
 	.telemetry:has(.quality) .digits {
 		font-size: min(15cqi, 5rem);
 	}
-	.telemetry > :not(.quality) {
+	.telemetry > :not(.quality, .countdown-action) {
 		grid-column: 1;
 	}
 	.quality {

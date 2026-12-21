@@ -96,7 +96,12 @@ async function completePrivateWorkout(page: Page, seconds: number) {
 	await start(page).click();
 	await page.getByRole('button', { name: 'Camera tracking' }).click();
 	await page.getByRole('button', { name: 'Start now' }).click();
-	await page.getByRole('button', { name: 'Skip countdown' }).click();
+	await expect(page.locator('.pane.options')).toBeHidden();
+	await page
+		.getByTestId('exercise-progress')
+		.getByRole('button', { name: 'Skip countdown' })
+		.click();
+	await expect(page.locator('.pane.options')).toBeHidden();
 	await advance(page, seconds);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
 }
