@@ -1,6 +1,14 @@
 export const scenarios = ['first', 'sample', 'returning', 'reached'] as const;
 export type Scenario = (typeof scenarios)[number];
 
+// randomUUID is secure-context only; getRandomValues also works on LAN HTTP.
+export function randomId() {
+	if (crypto.randomUUID) return crypto.randomUUID();
+	return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+		byte.toString(16).padStart(2, '0')
+	).join('');
+}
+
 export function scenarioLabel(scenario: Scenario, nl: boolean) {
 	return {
 		first: nl ? 'Eerste bezoek' : 'First visit',
@@ -45,7 +53,7 @@ export function selectScenario(next?: Scenario) {
 
 function reset(next?: Scenario) {
 	if (scopeChanged()) return;
-	if (next) localStorage.setItem(marker, `${next}:${crypto.randomUUID()}`);
+	if (next) localStorage.setItem(marker, `${next}:${randomId()}`);
 	else localStorage.removeItem(marker);
 	if (scope) {
 		const prefix = storageKey('');

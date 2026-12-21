@@ -14,37 +14,34 @@
 		inline = false,
 		value = $bindable(),
 		clock = false,
+		valueText,
 		earliest = 0,
 		max = 420
 	}: {
 		label: string;
 		inline?: boolean;
 		value: number;
-		clock?: boolean | 'rest' | 'time' | 'minutes';
+		clock?: boolean | 'rest' | 'time' | 'goal';
+		valueText?: string;
 		earliest?: number;
 		max?: number;
 	} = $props();
 	const nl = getLocale() === 'nl';
 	const id = $props.id();
-	const min = $derived(
-		clock === 'time' ? earliest : clock === 'rest' ? 0 : clock === true ? 30 : 1
+	const min = $derived(clock === 'time' ? earliest : clock === 'rest' ? 0 : clock ? 30 : 1);
+	const step = $derived(clock === 'goal' ? 30 : clock === true ? 5 : 1);
+	const minuteRuler = $derived(clock === 'goal' || clock === 'time');
+	const scale = $derived(minuteRuler ? 16 / step : clock ? 10 / step : 14);
+	const labelInterval = $derived(
+		clock === 'goal' ? 120 : clock === 'time' ? 5 : clock === 'rest' ? 10 : 60
 	);
-	const step = $derived(clock === true ? 5 : 1);
-	const minuteRuler = $derived(clock === 'minutes' || clock === 'time');
-	const scale = $derived(minuteRuler ? 16 : clock ? 10 / step : 14);
-	const labelInterval = $derived(minuteRuler ? 5 : clock === 'rest' ? 10 : 60);
-	const display = $derived(
-		clock === 'minutes'
-			? formatTime(value * 60)
-			: clock
-				? formatTime(value)
-				: String(value).padStart(inline ? 1 : 2, '0')
-	);
+	const display = $derived(clock ? formatTime(value) : String(value).padStart(inline ? 1 : 2, '0'));
 	const ticks = $derived.by(() => {
 		if (!clock) return [];
 		// Render only nearby minute marks for open-ended goal durations.
-		const first = minuteRuler ? Math.max(min, value - 24) : min;
-		const last = minuteRuler ? Math.min(max, value + 24) : max;
+		const center = Math.round(value / step) * step;
+		const first = minuteRuler ? Math.max(min, center - 24 * step) : min;
+		const last = minuteRuler ? Math.min(max, center + 24 * step) : max;
 		return Array.from({ length: (last - first) / step + 1 }, (_, i) => first + i * step);
 	});
 	let direction = $state(1);
@@ -125,8 +122,8 @@
 			ArrowRight: value + step,
 			ArrowDown: value - step,
 			ArrowLeft: value - step,
-			PageUp: value + (clock === 'minutes' ? 5 : 60),
-			PageDown: value - (clock === 'minutes' ? 5 : 60)
+			PageUp: value + 60,
+			PageDown: value - 60
 		};
 		if (!Object.hasOwn(targets, e.key)) return;
 		e.preventDefault();
@@ -181,7 +178,8 @@
 	class={cn(
 		'min-w-0 items-center justify-center gap-2 rounded-[20px] bg-studio-paper px-2 py-5',
 		clock && 'col-span-2 gap-0 px-4 py-4',
-		inline && 'w-auto flex-none gap-0 bg-transparent p-0'
+		inline && 'flex-none gap-0 bg-transparent p-0',
+		inline && !clock && 'w-auto'
 	)}
 >
 	<Field.Title {id} class={inline ? 'sr-only' : 'justify-center'}>
@@ -189,7 +187,7 @@
 	</Field.Title>
 	<div class="control" class:clock class:inline>
 		{#if clock}
-			{@render digits()}
+			{#if !inline}{@render digits()}{/if}
 			<div
 				role="slider"
 				tabindex="0"
@@ -197,11 +195,8 @@
 				aria-valuenow={value}
 				aria-valuemin={min}
 				aria-valuemax={max}
-				aria-valuetext={clock === 'minutes'
-					? `${value} min`
-					: clock === 'time'
-						? display
-						: `${Math.floor(value / 60)} min ${value % 60} s`}
+				aria-valuetext={valueText ??
+					(clock === 'time' ? display : `${Math.floor(value / 60)} min ${value % 60} s`)}
 				class="ruler"
 				class:dragging={position !== null}
 				onpointerdown={begin}
@@ -219,14 +214,10 @@
 						<span
 							style:left={`${tick * scale}px`}
 							class:major={tick % labelInterval === 0 || tick === min}
-							class:quarter={tick % (clock === 'rest' ? 5 : 15) === 0}
+							class:quarter={tick % (clock === 'rest' ? 5 : clock === 'goal' ? 60 : 15) === 0}
 						>
 							{#if tick % labelInterval === 0 || (tick === min && clock !== 'time')}<small>
-									{clock === 'minutes'
-										? tick
-										: clock === 'time'
-											? formatTime(tick)
-											: formatTime(tick).replace(/^0/, '')}
+									{clock === 'time' ? formatTime(tick) : formatTime(tick).replace(/^0/, '')}
 								</small>{/if}
 						</span>
 					{/each}

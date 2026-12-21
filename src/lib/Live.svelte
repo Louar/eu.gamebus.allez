@@ -4,12 +4,16 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import * as Item from '#lib/components/ui/item/index.js';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import GoalEditor from '../routes/goals/GoalEditor.svelte';
 	import { timeLabel } from '../routes/goals/edit-labels';
 	import { exercises } from '../routes/goals/labels';
 	import { preferences, saving } from './preferences';
-	import { isPrototype } from './scenarios';
+	import { isPrototype, randomId } from './scenarios';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
@@ -135,7 +139,7 @@
 			audio.complete(score);
 		});
 	let session = $state.raw(create(untrack(() => workout)));
-	let sessionId: string = crypto.randomUUID(),
+	let sessionId: string = randomId(),
 		origin = 0,
 		startClock = 0,
 		endClock = 0;
@@ -160,6 +164,7 @@
 	let stored = $state.raw<HistoryData>(),
 		goalOpen = $state(false),
 		trackingOpen = $state(false);
+	let failedTracking = $state<'include' | 'future'>();
 	let saved = $state(false),
 		early = $state(false),
 		adaptation = $state('');
@@ -629,6 +634,7 @@
 		extension = Math.floor(summary.elapsed + 1e-8) + offer.seconds;
 		summary = undefined;
 		trackingOpen = false;
+		failedTracking = undefined;
 		begin();
 	}
 	function payload(result: ActivitySnapshot): Parameters<typeof saveWorkout> {
@@ -649,7 +655,8 @@
 		try {
 			if (include) {
 				if (!(await enableAndSave(...payload(summary)))) throw new Error('workout-not-saved');
-			} else await setRecording(true);
+			} else if (!(await setRecording(true))) throw new Error('tracking-not-enabled');
+			failedTracking = undefined;
 			$saving = recording();
 			storageFailed = false;
 			canSave = saved = include;
@@ -657,7 +664,7 @@
 			trackingOpen = false;
 			void goalInfo(summary);
 		} catch {
-			storageFailed = true;
+			failedTracking = include ? 'include' : 'future';
 		}
 		stage = 'summary';
 	}
@@ -888,7 +895,44 @@
 						<Button disabled={busy} variant="outline" onclick={() => void enableTracking(false)}>
 							{nl ? 'Alleen toekomstige trainingen bijhouden' : 'Track future workouts only'}
 						</Button>
-						<Button disabled={busy} variant="ghost" onclick={() => (trackingOpen = false)}>
+						{#if failedTracking}
+							<Alert.Root
+								variant="destructive"
+								class="text-left"
+								{@attach focusTitle}
+								tabindex={-1}
+							>
+								<Alert.Title>
+									{nl
+										? 'Bijhouden inschakelen is niet gelukt.'
+										: 'Could not enable progress tracking.'}
+								</Alert.Title>
+								<Alert.Description>
+									{failedTracking === 'include'
+										? nl
+											? 'Probeer opnieuw om deze training op te slaan.'
+											: 'Try again to include this workout.'
+										: nl
+											? 'Probeer opnieuw om toekomstige trainingen bij te houden.'
+											: 'Try again to track future workouts only.'}
+									<Button
+										disabled={busy}
+										variant="outline"
+										onclick={() => void enableTracking(failedTracking === 'include')}
+									>
+										{m.retry()}
+									</Button>
+								</Alert.Description>
+							</Alert.Root>
+						{/if}
+						<Button
+							disabled={busy}
+							variant="ghost"
+							onclick={() => {
+								trackingOpen = false;
+								failedTracking = undefined;
+							}}
+						>
 							{nl ? 'Annuleren' : 'Cancel'}
 						</Button>
 					{:else}
@@ -911,7 +955,8 @@
 							{/snippet}
 						</Dialog.Trigger>
 						<Dialog.Content
-							class="flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-0"
+							showCloseButton={false}
+							class="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0"
 						>
 							<GoalEditor
 								data={stored}
@@ -928,38 +973,60 @@
 				{#if exclusion}<p role="status">{exclusion}</p>{/if}
 				<Plan workout={session.workout} />
 			{/if}
-			<details>
-				<summary>{nl ? 'Trainingsdetails' : 'Workout details'}</summary>
-				<p>
-					{nl ? 'Inclusief rust, zonder pauzes.' : 'Includes rest, excludes pauses.'}
-					{m.completed_rounds()}: {summary.completedRounds}
-				</p>
-				{#each summary.results as result, i (i)}
-					<article data-testid="result">
-						<strong>{name(result.exercise)} · {clock(Math.floor(result.elapsed))}</strong>
-						<p>
-							{result.partial ? m.partial() : m.complete()} · {result.source === 'manual'
-								? nl
-									? 'Handmatig'
-									: 'Manual'
-								: result.source === 'timer'
-									? 'Timer'
-									: staticExercise(result.exercise)
-										? m.held_s({ n: result.held.toFixed(1) })
-										: reps(result.reps)}
-						</p>
-						<p data-testid="quality-score">
-							{m.form_quality()}: {result.quality === null
-								? m.not_scored()
-								: `${result.quality}/100`}
-						</p>
-						{#if result.source === 'camera'}<p>
-								{m.time_lost({ n: result.lost.toFixed(1) })}{#if staticExercise(result.exercise)}
-									· {m.longest({ n: result.longest.toFixed(1) })}{/if}
-							</p>{/if}
-					</article>
-				{/each}
-			</details>
+			<Collapsible.Root>
+				<Collapsible.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} variant="ghost" class="group w-full justify-between">
+							{nl ? 'Trainingsdetails' : 'Workout details'}
+							<ChevronDown
+								data-icon="inline-end"
+								class="transition-transform group-aria-expanded:rotate-180"
+							/>
+						</Button>
+					{/snippet}
+				</Collapsible.Trigger>
+				<Collapsible.Content forceMount class="text-left data-[state=closed]:hidden">
+					<p>
+						{nl ? 'Inclusief rust, zonder pauzes.' : 'Includes rest, excludes pauses.'}
+						{m.completed_rounds()}: {summary.completedRounds}
+					</p>
+					<Item.Group class="pt-3">
+						{#each summary.results as result, i (i)}
+							<Item.Root variant="outline" size="sm" data-testid="result">
+								<Item.Content class="min-w-0">
+									<Item.Header>
+										<Item.Title class="line-clamp-none">{name(result.exercise)}</Item.Title><strong>
+											{clock(Math.floor(result.elapsed))}
+										</strong>
+									</Item.Header>
+									<Item.Description class="line-clamp-none">
+										{result.partial ? m.partial() : m.complete()} · {result.source === 'manual'
+											? nl
+												? 'Handmatig'
+												: 'Manual'
+											: result.source === 'timer'
+												? 'Timer'
+												: staticExercise(result.exercise)
+													? m.held_s({ n: result.held.toFixed(1) })
+													: reps(result.reps)}
+									</Item.Description>
+									<Item.Description class="line-clamp-none" data-testid="quality-score">
+										{m.form_quality()}: {result.quality === null
+											? m.not_scored()
+											: `${result.quality}/100`}
+									</Item.Description>
+									{#if result.source === 'camera'}<Item.Description class="line-clamp-none">
+											{m.time_lost({
+												n: result.lost.toFixed(1)
+											})}{#if staticExercise(result.exercise)}
+												· {m.longest({ n: result.longest.toFixed(1) })}{/if}
+										</Item.Description>{/if}
+								</Item.Content>
+							</Item.Root>
+						{/each}
+					</Item.Group>
+				</Collapsible.Content>
+			</Collapsible.Root>
 			<strong>{nl ? 'Hoe voelde het?' : 'How did that feel?'}</strong>
 			<div class="actions">
 				{#each nl ? ['Te makkelijk', 'Precies goed', 'Te zwaar'] : ['Too easy', 'Just right', 'Too hard'] as label, i (label)}
@@ -1355,11 +1422,6 @@
 	}
 	summary {
 		padding-block: 0.65rem;
-	}
-	article {
-		padding: 0.75rem;
-		border-top: 1px solid var(--border);
-		text-align: left;
 	}
 	.digits {
 		font-size: clamp(2rem, 12vw, 5rem);

@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { mode, setMode } from 'mode-watcher';
+	import { userPrefersMode, resetMode, setMode } from 'mode-watcher';
+	import Sun from '@lucide/svelte/icons/sun';
+	import Moon from '@lucide/svelte/icons/moon';
+	import Monitor from '@lucide/svelte/icons/monitor';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Settings from '@lucide/svelte/icons/settings';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -13,7 +17,7 @@
 	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 	import Offline from './Offline.svelte';
 	import { clearLocalData, recording, setRecording } from './history';
-	import { preferences, preferredModel, remember, saving, storageError } from './preferences';
+	import { preferences, preferredModel, remember, saving } from './preferences';
 	import type { Model } from './offline';
 	import { scenario, scenarios, selectScenario, scenarioLabel, type Scenario } from './scenarios';
 
@@ -27,6 +31,15 @@
 		onclear?: () => void;
 	} = $props();
 	const nl = getLocale() === 'nl';
+	const themes = [
+		{ value: 'light', label: nl ? 'Licht' : 'Light', Icon: Sun },
+		{ value: 'dark', label: nl ? 'Donker' : 'Dark', Icon: Moon },
+		{ value: 'system', label: nl ? 'Systeem' : 'System', Icon: Monitor }
+	];
+	let revealScenarios = false;
+	let scenarioError = $state(false);
+	let recordingError = $state(false);
+	let temporary = $state<Partial<Record<keyof typeof labels, boolean>>>({});
 	let model = $state<Model>('mediapipe');
 	let busy = $state(false);
 	const choices = ['camera', 'sound', 'speech'] as const;
@@ -35,20 +48,28 @@
 		sound: m.setup_sound(),
 		speech: nl ? 'Gesproken coaching' : 'Spoken coaching'
 	};
+	function updatePageState(state: App.PageState) {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- already on this URL, including its base and launch parameters
+		return goto(page.url.href, { shallow: true, replace: true, persistState: true, state });
+	}
 	async function switchScenario(next?: Scenario) {
 		if (busy) return;
 		busy = true;
+		scenarioError = false;
 		notice = nl
 			? 'Wisselen zodra actieve trainingen zijn afgelopen.'
 			: 'Switching when active workouts finish.';
 		try {
 			await selectScenario(next);
-			if (!scenario && next) sessionStorage.setItem('alez.chooseScenario', '1');
+			if (!scenario && next) {
+				// Reload into the isolated namespace without requiring session storage.
+				await updatePageState({ ...page.state, chooseScenario: true });
+			}
 			location.reload();
 		} catch {
 			busy = false;
 			notice = '';
-			$storageError = true;
+			scenarioError = true;
 		}
 	}
 	let notice = $state('');
@@ -71,8 +92,10 @@
 		}
 	}
 	onMount(() => {
-		if (scenario && sessionStorage.getItem('alez.chooseScenario')) {
-			sessionStorage.removeItem('alez.chooseScenario');
+		if (scenario && 'chooseScenario' in page.state) {
+			const { chooseScenario, ...rest } = page.state;
+			void updatePageState(rest);
+			revealScenarios = !!chooseScenario;
 			open = true;
 		}
 		if (page.url.searchParams.get('model') === 'movenet') model = 'movenet';
@@ -80,10 +103,11 @@
 	});
 	async function record(value: boolean) {
 		busy = true;
+		recordingError = false;
 		try {
 			await setRecording(value);
 		} catch {
-			$storageError = true;
+			recordingError = true;
 		} finally {
 			$saving = recording();
 			busy = false;
@@ -96,7 +120,7 @@
 		{#snippet child({ props })}
 			<Button
 				{...props}
-				variant="ghost"
+				variant="secondary"
 				size="icon-lg"
 				class="size-11"
 				aria-label={m.setup_settings()}
@@ -106,6 +130,16 @@
 		{/snippet}
 	</Dialog.Trigger>
 	<Dialog.Content
+		onOpenAutoFocus={(event: Event) => {
+			if (!revealScenarios) return;
+			revealScenarios = false;
+			const group = document.getElementById('scenario-options');
+			const selected = group?.querySelector<HTMLElement>('[aria-checked="true"]');
+			if (!selected) return;
+			event.preventDefault();
+			selected.focus();
+			group?.scrollIntoView({ block: 'center' });
+		}}
 		class="max-h-[min(92vh,92dvh)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-md"
 	>
 		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
@@ -128,11 +162,29 @@
 							id={key}
 							checked={$preferences[key]}
 							onCheckedChange={(value: boolean) => {
-								remember(key, value);
+								temporary[key] = !remember(key, value);
 								if (key !== 'speech') onchange?.(key, value);
 							}}
 						/>
 					</Field.Field>
+					{#if temporary[key]}
+						<Field.Error role="alert">
+							{nl
+								? 'Deze wijziging geldt alleen voor deze sessie.'
+								: 'This change applies only to this session.'}
+						</Field.Error>
+					{/if}
+					{#if key === 'camera'}
+						<Field.Description>
+							{scenario
+								? nl
+									? 'Geen video-opslag. Demoresultaten worden niet gedeeld.'
+									: 'No video is saved. Demo results are never shared.'
+								: nl
+									? 'Camerahulp start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
+									: 'Camera assistance requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
+						</Field.Description>
+					{/if}
 				{/each}
 				<Field.Description>
 					{nl
@@ -161,15 +213,33 @@
 						</ToggleGroup.Item>
 					</ToggleGroup.Root>
 				</Field.Field>
-				<Field.Field orientation="horizontal">
-					<Field.Label class="min-h-11 flex-1" for="dark-mode">
-						{nl ? 'Donkere modus' : 'Dark mode'}
-					</Field.Label>
-					<Switch
-						id="dark-mode"
-						checked={mode.current === 'dark'}
-						onCheckedChange={(dark: boolean) => setMode(dark ? 'dark' : 'light')}
-					/>
+				<Field.Field>
+					<Field.Title id="theme-label">{nl ? 'Thema' : 'Theme'}</Field.Title>
+					<ToggleGroup.Root
+						type="single"
+						variant="outline"
+						aria-labelledby="theme-label"
+						class="w-full"
+						bind:value={
+							() => userPrefersMode.current,
+							(value: string) => {
+								if (value === 'system') resetMode();
+								else if (value === 'light' || value === 'dark') setMode(value);
+							}
+						}
+					>
+						{#each themes as { value, label, Icon } (value)}
+							<ToggleGroup.Item
+								{value}
+								class="group h-14 min-w-0 flex-1 flex-col gap-1 px-1 sm:h-11 sm:flex-row"
+							>
+								<Icon
+									class="motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-aria-checked:scale-110 motion-safe:group-aria-checked:-rotate-12"
+								/>
+								{label}
+							</ToggleGroup.Item>
+						{/each}
+					</ToggleGroup.Root>
 				</Field.Field>
 			</Field.Group>
 			<Field.Group class="gap-2">
@@ -178,28 +248,21 @@
 					<Field.Label class="min-h-11 flex-1" for="saving">
 						{nl ? 'Workouts lokaal opslaan' : 'Save workouts locally'}
 					</Field.Label>
-					<Switch id="saving" disabled={busy} checked={$saving} onCheckedChange={record} />
+					<Switch id="saving" disabled={busy} bind:checked={() => $saving, record} />
 				</Field.Field>
 				<Field.Description>
 					{nl
 						? 'Zonder opslaan blijven eerdere resultaten bewaard, maar tellen nieuwe workouts niet mee voor je doel.'
 						: 'Turning saving off keeps earlier results. New workouts won’t update your goal.'}
 				</Field.Description>
-				{#if $storageError}<Field.Error role="alert">
-						{nl ? 'Opslag is niet beschikbaar.' : 'Storage is unavailable.'}
-					</Field.Error>{/if}
-				<Field.Description>
-					{scenario
-						? nl
-							? 'Geen video-opslag. Demoresultaten worden niet gedeeld.'
-							: 'No video is saved. Demo results are never shared.'
-						: nl
-							? 'Camerahulp start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
-							: 'Camera assistance requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
-				</Field.Description>
+				{#if recordingError}
+					<Field.Error role="alert">
+						{nl
+							? 'Lokaal opslaan wijzigen is mislukt. Controleer je browseropslag en probeer opnieuw.'
+							: 'Could not update local saving. Check browser storage and try again.'}
+					</Field.Error>
+				{/if}
 			</Field.Group>
-			<h2 class="font-semibold">{nl ? 'Geavanceerd' : 'Advanced'}</h2>
-			<Offline {model} />
 			<AlertDialog.Root bind:open={confirming}>
 				<AlertDialog.Trigger disabled={busy}>
 					{#snippet child({ props })}
@@ -251,6 +314,8 @@
 				</AlertDialog.Content>
 			</AlertDialog.Root>
 			<p role="status" class="text-sm empty:hidden">{notice}</p>
+			<h2 class="font-semibold">{nl ? 'Geavanceerd' : 'Advanced'}</h2>
+			<Offline {model} />
 			<Field.Group class="gap-2">
 				<h3 class="font-semibold">{nl ? 'Prototypescenario’s' : 'Prototype scenarios'}</h3>
 				<Field.Field orientation="horizontal">
@@ -259,9 +324,10 @@
 					</Field.Label>
 					<Switch
 						id="prototype"
-						checked={!!scenario}
 						disabled={busy}
-						onCheckedChange={(value: boolean) => switchScenario(value ? 'first' : undefined)}
+						bind:checked={
+							() => !!scenario, (value: boolean) => switchScenario(value ? 'first' : undefined)
+						}
 					/>
 				</Field.Field>
 				<Field.Description>
@@ -269,21 +335,32 @@
 						? 'Wisselen herstart alleen de demo. Schakel uit om je eigen gegevens te herstellen.'
 						: 'Switching resets only the demo. Turn off to restore your own data.'}
 				</Field.Description>
+				{#if scenarioError}
+					<Field.Error role="alert">
+						{nl
+							? 'Wisselen van demo is mislukt. Controleer je browseropslag en probeer opnieuw.'
+							: 'Could not switch demos. Check browser storage and try again.'}
+					</Field.Error>
+				{/if}
 				{#if scenario}
 					<ToggleGroup.Root
+						id="scenario-options"
+						aria-label={nl ? 'Prototypescenario’s' : 'Prototype scenarios'}
 						type="single"
 						disabled={busy}
 						orientation="vertical"
 						variant="outline"
-						value={scenario}
 						class="w-full flex-col"
-						onValueChange={(value: string) => {
-							const next = scenarios.find((item) => item === value);
-							if (next) void switchScenario(next);
-						}}
+						bind:value={
+							() => scenario ?? '',
+							(value: string) => {
+								const next = scenarios.find((item) => item === value);
+								if (next) void switchScenario(next);
+							}
+						}
 					>
 						{#each scenarios as item (item)}
-							<ToggleGroup.Item class="min-h-11 w-full" value={item}>
+							<ToggleGroup.Item class="h-auto min-h-11 w-full whitespace-normal" value={item}>
 								{scenarioLabel(item, nl)}
 							</ToggleGroup.Item>
 						{/each}

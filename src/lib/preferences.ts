@@ -5,14 +5,13 @@ import { storageKey } from './scenarios.ts';
 
 type Choices = { sound: boolean; camera: boolean; speech: boolean };
 export const saving = writable(false, (set) => set(recording()));
-export const storageError = writable(false);
 
 function read(key: keyof Choices) {
 	try {
 		const value = localStorage.getItem(storageKey(`alez.${key}`));
-		return key === 'speech' ? value === '1' : value !== '0';
+		return value !== '0';
 	} catch {
-		return key !== 'speech';
+		return true;
 	}
 }
 
@@ -34,8 +33,9 @@ export function remember(key: keyof Choices, enabled: boolean) {
 	preferences.update((current) => ({ ...current, [key]: enabled }));
 	try {
 		localStorage.setItem(storageKey(`alez.${key}`), enabled ? '1' : '0');
+		return true;
 	} catch {
-		storageError.set(true);
+		return false;
 	}
 }
 

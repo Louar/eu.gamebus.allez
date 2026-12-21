@@ -73,6 +73,11 @@ test(
 			viewport: { width: 320, height: 640 }
 		});
 		const page = await context.newPage();
+		await page.addInitScript(() =>
+			Object.defineProperty(crypto, 'randomUUID', { value: undefined })
+		);
+		const speech = page.getByRole('switch', { name: 'Spoken coaching' });
+		const theme = (name) => page.getByRole('radio', { name, exact: true });
 		await page.goto('/', { waitUntil: 'networkidle' });
 		await page.evaluate(async () => {
 			const history = await import('/src/lib/history.ts');
@@ -85,18 +90,26 @@ test(
 		await live.goto('/', { waitUntil: 'networkidle' });
 		await live.evaluate(async () => (await import('/src/lib/offline.ts')).workoutBusy.set(true));
 		await open();
+		await expect(speech).toBeChecked();
+		await expect(theme('System')).toBeChecked();
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await expect(page.locator('html')).toHaveClass(/dark/);
+		await theme('Light').click();
+		await expect(page.locator('html')).not.toHaveClass(/dark/);
 		await toggle.click();
 		await expect(page.getByText('Switching when active workouts finish.')).toBeVisible();
 		assert.equal(await live.evaluate(() => localStorage.getItem('alez.prototype')), null);
 		await live.evaluate(async () => (await import('/src/lib/offline.ts')).workoutBusy.set(false));
 		await live.close();
 		await expect(page.getByRole('radio', { name: 'First visit' })).toBeChecked();
-		await page.getByRole('switch', { name: 'Dark mode' }).click();
-		await page.getByRole('switch', { name: 'Spoken coaching' }).click();
+		await expect(page.getByRole('radio', { name: 'First visit' })).toBeFocused();
+		await expect(page.getByRole('radio', { name: 'Goal reached' })).toBeInViewport();
+		await theme('Dark').click();
+		await speech.click();
 		await page.goto('/workouts/', { waitUntil: 'networkidle' });
 		await open();
-		await expect(page.getByRole('switch', { name: 'Spoken coaching' })).toBeChecked();
-		await expect(page.getByRole('switch', { name: 'Dark mode' })).toBeChecked();
+		await expect(speech).not.toBeChecked();
+		await expect(theme('Dark')).toBeChecked();
 		for (const name of ['Sample history (2 years)', 'Returning after a break', 'Goal reached']) {
 			await page.getByRole('radio', { name }).click();
 			await expect(page.getByText(`Prototyping · ${name}`, { exact: true })).toBeVisible();
@@ -117,10 +130,26 @@ test(
 		await open();
 		await expect(toggle).not.toBeChecked();
 		await expect(page.getByRole('switch', { name: 'Save workouts locally' })).toBeChecked();
-		await expect(page.getByRole('switch', { name: 'Dark mode' })).not.toBeChecked();
+		await expect(theme('Light')).toBeChecked();
+		await expect(speech).toBeChecked();
+		const saving = page.getByRole('switch', { name: 'Save workouts locally' });
+		await page.evaluate(() => {
+			const original = Storage.prototype.setItem;
+			Storage.prototype.setItem = function (key, value) {
+				if (key !== 'alez.saveWorkouts') return original.call(this, key, value);
+				Storage.prototype.setItem = original;
+				throw new DOMException('Storage blocked', 'SecurityError');
+			};
+		});
+		await saving.click();
+		await expect(page.getByText(/Could not update local saving/)).toBeVisible();
+		await expect(saving).toBeChecked();
 		assert.deepEqual(
 			await page.evaluate(async () => (await import('/src/lib/history.ts')).loadDraft()),
 			{ sessionId: 'real', state: { private: true } }
 		);
+		await saving.click();
+		await expect(saving).not.toBeChecked();
+		await expect(page.getByText(/Could not update local saving/)).toHaveCount(0);
 	}
 );

@@ -54,7 +54,6 @@
 	let duration = $state<number>();
 	let ready = $state(false);
 	let unavailable = $state(false);
-	let temporary = $state(false);
 	const prepared = $derived(prepareToday(data, today, choices));
 	const goal = $derived(prepared.goal);
 	const noGoal = $derived(!goal && !prepared.next && !unavailable);
@@ -120,7 +119,7 @@
 	}
 	function apply(value: Choices, n: number) {
 		choices = { ...value, seconds: goal ? value.seconds : n };
-		temporary = !remember(choices);
+		remember(choices);
 		duration = n;
 	}
 	function startPrepared() {
@@ -179,7 +178,7 @@
 		<Dialog.Root bind:open={creatingGoal}>
 			<Dialog.Trigger>
 				{#snippet child({ props })}
-					<Button {...props} class="min-h-11 w-full whitespace-normal" variant="ghost">
+					<Button {...props} class="mt-3 min-h-11 w-full whitespace-normal" variant="outline">
 						<Target data-icon="inline-start" />{nl
 							? 'Persoonlijk doel stellen'
 							: 'Set a personal goal'}
@@ -187,7 +186,8 @@
 				{/snippet}
 			</Dialog.Trigger>
 			<Dialog.Content
-				class="home-goal flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-0"
+				showCloseButton={false}
+				class="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0"
 			>
 				<GoalEditor
 					{data}
@@ -334,11 +334,6 @@
 									</div>
 								</section>
 							{/if}
-							{#if temporary}<p role="status">
-									{nl
-										? 'Voorkeuren gelden alleen in dit tabblad.'
-										: 'Preferences apply only in this tab.'}
-								</p>{/if}
 							{#if noGoal && tab === 'today'}
 								<Separator />
 								{@render goalCard()}
@@ -397,30 +392,9 @@
 {/if}
 
 <style>
-	:global(.home-goal > *) {
-		flex-shrink: 0;
-	}
-	:global(.home-goal [data-slot='dialog-header']),
-	:global(.home-goal [data-slot='dialog-footer']) {
-		position: sticky;
-		z-index: 1;
-		margin-inline: -1.25rem;
-		padding: 1rem 1.25rem;
-		background: color-mix(in srgb, var(--background) 86%, transparent);
-		backdrop-filter: blur(10px);
-	}
-	:global(.home-goal [data-slot='dialog-header']) {
-		top: 0;
-		padding-right: 3.25rem;
-		border-bottom: 1px solid var(--border);
-		text-align: left;
-	}
-	:global(.home-goal [data-slot='dialog-footer']) {
-		bottom: 0;
-		border-top: 1px solid var(--border);
-	}
 	:global(button.start-workout) {
 		background: linear-gradient(#ff935a, #ff793b);
+		transition-property: filter, box-shadow;
 		border-color: #ff8e52;
 		color: #20180f;
 		font-size: 0.96rem;
@@ -429,9 +403,11 @@
 			inset 0 1px 1px #ffffff42,
 			0 3px 8px #0002;
 	}
-	:global(button.start-workout:hover) {
-		background: #ff985e;
-		box-shadow: 0 4px 14px #ff8d492e;
+	@media (hover: hover) {
+		:global(button.start-workout:hover) {
+			filter: brightness(1.06);
+			box-shadow: 0 4px 14px #ff8d492e;
+		}
 	}
 	.week {
 		--flame: #ff763b;

@@ -79,10 +79,13 @@
 	});
 </script>
 
+<!-- ModeWatcher migrates and removes its default keys when given custom keys.
+     Keep real preferences off those defaults so a demo cannot consume them. -->
 <ModeWatcher
-	defaultMode="light"
-	modeStorageKey={storageKey('mode-watcher-mode')}
-	themeStorageKey={storageKey('mode-watcher-theme')}
+	defaultMode="system"
+	disableTransitions={false}
+	modeStorageKey={storageKey('alez.mode')}
+	themeStorageKey={storageKey('alez.theme')}
 />
 <svelte:head>
 	<link rel="icon" href={favicon} />

@@ -109,9 +109,12 @@
 					<Field.Set class="gap-0">
 						<Field.Legend class="sr-only">{nl ? 'Voorkeuren' : 'Preferences'}</Field.Legend>
 						{#each filters as [key, label] (key)}
-							<Field.Label class="min-h-11 cursor-pointer justify-between">
-								{label}<Switch bind:checked={edit[key]} />
-							</Field.Label>
+							<Field.Field orientation="horizontal">
+								<Field.Label for="filter-{key}" class="min-h-11 flex-1 cursor-pointer">
+									{label}
+								</Field.Label>
+								<Switch id="filter-{key}" bind:checked={edit[key]} />
+							</Field.Field>
 						{/each}
 					</Field.Set>
 					<Collapsible.Root>
@@ -119,12 +122,12 @@
 							{#snippet child({ props })}
 								<Button
 									{...props}
-									variant="outline"
+									variant="ghost"
 									class="group h-auto min-h-11 w-full justify-between whitespace-normal"
 								>
-									{nl ? 'Rust en uitsluitingen' : 'Rest and exclusions'}<ChevronDown
+									{nl ? 'Meer opties' : 'More options'}<ChevronDown
 										data-icon="inline-end"
-										class="group-aria-expanded:rotate-180"
+										class="transition-transform group-aria-expanded:rotate-180"
 									/>
 								</Button>
 							{/snippet}
@@ -142,25 +145,33 @@
 										{nl ? 'Spiergroepen uitsluiten' : 'Exclude muscle groups'}
 									</Field.Legend>
 									{#each muscleGroups as group (group)}
-										<Field.Label class="min-h-11 cursor-pointer justify-between">
-											{groupName(group)}<Switch
+										<Field.Field orientation="horizontal">
+											<Field.Label for="group-{group}" class="min-h-11 flex-1 cursor-pointer">
+												{groupName(group)}
+											</Field.Label>
+											<Switch
+												id="group-{group}"
 												checked={edit.excludedGroups?.includes(group) ?? false}
 												onCheckedChange={(checked: boolean) =>
 													(edit.excludedGroups = toggle(edit.excludedGroups, group, checked))}
 											/>
-										</Field.Label>
+										</Field.Field>
 									{/each}
 								</Field.Set>
 								<Field.Set class="gap-0">
 									<Field.Legend>{nl ? 'Oefeningen uitsluiten' : 'Exclude exercises'}</Field.Legend>
 									{#each exercises as id (id)}
-										<Field.Label class="min-h-11 cursor-pointer justify-between">
-											{name(id)}<Switch
+										<Field.Field orientation="horizontal">
+											<Field.Label for="exclude-{id}" class="min-h-11 flex-1 cursor-pointer">
+												{name(id)}
+											</Field.Label>
+											<Switch
+												id="exclude-{id}"
 												checked={edit.excludedExercises?.includes(id) ?? false}
 												onCheckedChange={(checked: boolean) =>
 													(edit.excludedExercises = toggle(edit.excludedExercises, id, checked))}
 											/>
-										</Field.Label>
+										</Field.Field>
 									{/each}
 								</Field.Set>
 							</Field.Group>

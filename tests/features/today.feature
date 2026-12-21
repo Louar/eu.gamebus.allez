@@ -56,3 +56,7 @@ Feature: Today and quick sessions
   Scenario: Reach a duration goal by continuing a customized session
     Given Today is open in "en" at 390 pixels
     Then I can extend twelve minutes to meet a fifteen minute goal
+
+  Scenario: Recover from a failed tracking preference write
+    Given Today is open in "en" at 320 pixels
+    Then I can inspect my exercises and retry tracking without losing the workout

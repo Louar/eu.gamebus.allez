@@ -47,8 +47,10 @@
 		{ key: 'progress', label: m.progress_tab, icon: ChartNoAxesColumn },
 		{ key: 'history', label: m.progress_history, icon: HistoryIcon }
 	] as const;
+	// Browsers can restore a fragment without a SvelteKit navigation.
+	let fragment = $derived(page.url.hash);
 	const tab = $derived(
-		data ? (tabs.find((t) => page.url.hash === `#${t.key}`)?.key ?? 'overview') : 'overview'
+		data ? (tabs.find((t) => fragment === `#${t.key}`)?.key ?? 'overview') : 'overview'
 	);
 	const index = $derived(data ? progressIndex(data, today) : undefined);
 	const reports = $derived(index?.reports ?? []);
@@ -167,6 +169,8 @@
 		};
 	});
 </script>
+
+<svelte:window onhashchange={() => (fragment = location.hash)} />
 
 <svelte:head><title>{m.goals()} · {m.brand()}</title></svelte:head>
 <div class="dashboard">
@@ -328,7 +332,12 @@
 		}}
 	>
 		<div
-			class="goal-dialog flex max-h-[min(92dvh,92vh)] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain px-5"
+			class={cn(
+				'flex max-h-[min(92dvh,92vh)] min-w-0 flex-col',
+				view === 'editor'
+					? 'overflow-hidden'
+					: 'goal-dialog gap-4 overflow-y-auto overscroll-contain px-5'
+			)}
 		>
 			{#if data}
 				{#if view === 'editor'}
@@ -442,12 +451,12 @@
 				{#if failed}<p role="alert">{m.goal_storage_error()}</p>{/if}
 			{/if}
 		</div>
-		<Dialog.Close
-			aria-label={m.dash_close()}
-			class="absolute top-2 right-2 grid size-10 cursor-pointer place-items-center rounded-lg hover:bg-muted"
-		>
-			<X size={18} />
-		</Dialog.Close>
+		{#if view !== 'editor'}<Dialog.Close
+				aria-label={m.dash_close()}
+				class="absolute top-2 right-2 grid size-10 cursor-pointer place-items-center rounded-lg hover:bg-muted"
+			>
+				<X size={18} />
+			</Dialog.Close>{/if}
 	</Dialog.Content>
 </Dialog.Root>
 
