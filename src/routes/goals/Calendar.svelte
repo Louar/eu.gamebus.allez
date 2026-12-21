@@ -119,7 +119,9 @@
 									<CircleFadingCheck size={14} strokeWidth={2.5} />
 								{/if}
 							</i>{/if}
-						{#if missed && !(compact && hits && met)}<i class="stripe"></i>{/if}
+						{#if missed && !(compact && hits && met)}
+							<i class="stripe" class:today={compact && day === today}></i>
+						{/if}
 						{#if planned}<CalendarDays
 								size={16}
 							/>{:else if !saved && available}{#if day === today}<Plus size={17} />{:else}<i
@@ -201,8 +203,12 @@
 		color: var(--charcoal);
 	}
 	.stripe {
-		background: repeating-linear-gradient(-45deg, white, white 2px, #959c9e 2px, #959c9e 3.5px);
-		border: 1px solid #959c9e;
+		color: #959c9e;
+		background: repeating-linear-gradient(-45deg, white 0 2px, currentColor 2px 3.5px);
+		border: 1px solid currentColor;
+	}
+	.stripe.today {
+		color: var(--ember);
 	}
 	.available {
 		border: 1.5px dashed var(--ring);
