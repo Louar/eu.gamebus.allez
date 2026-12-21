@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { cn } from '#lib/utils.js';
 	import { clock as formatTime } from '#lib/words.js';
@@ -12,6 +13,7 @@
 	let {
 		label,
 		inline = false,
+		presets = false,
 		value = $bindable(),
 		clock = false,
 		valueText,
@@ -20,6 +22,7 @@
 	}: {
 		label: string;
 		inline?: boolean;
+		presets?: boolean;
 		value: number;
 		clock?: boolean | 'rest' | 'time' | 'goal';
 		valueText?: string;
@@ -239,6 +242,27 @@
 			{@render button(1)}
 		{/if}
 	</div>
+	{#if presets}
+		<ToggleGroup.Root
+			type="single"
+			variant="outline"
+			spacing={1}
+			class="workout-modes w-full"
+			aria-label={nl ? 'Snelle keuzes' : 'Quick choices'}
+			bind:value={
+				() => String(value),
+				(v: string) => {
+					if (v) value = Number(v);
+				}
+			}
+		>
+			{#each [30, 120, 300, 600] as time (time)}
+				<ToggleGroup.Item class="h-11 min-w-0 flex-1 px-0" value={String(time)}>
+					{time === 30 ? '30 sec' : `${time / 60} min`}
+				</ToggleGroup.Item>
+			{/each}
+		</ToggleGroup.Root>
+	{/if}
 </Field.Field>
 
 <style>

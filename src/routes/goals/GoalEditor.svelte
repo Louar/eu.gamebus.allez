@@ -172,6 +172,7 @@
 					<QuickCounter
 						inline
 						clock="goal"
+						presets
 						label={m.edit_duration()}
 						valueText={timeLabel(seconds)}
 						bind:value={seconds}

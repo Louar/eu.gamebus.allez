@@ -325,6 +325,16 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await setGoal.click();
 	await expect(modal).toHaveAccessibleName('Set a personal goal');
 	await expect(modal).toHaveAccessibleDescription('You can always change your goal later.');
+	const duration = modal.getByRole('slider', { name: 'Duration' });
+	for (const seconds of [30, 120, 300, 600]) {
+		const name = seconds === 30 ? '30 sec' : `${seconds / 60} min`;
+		const preset = modal.getByRole('radio', { name, exact: true });
+		await preset.click();
+		await expect(preset).toBeChecked();
+		await expect(duration).toHaveAttribute('aria-valuenow', String(seconds));
+	}
+	await duration.press('ArrowLeft');
+	await expect(modal.getByRole('radio', { name: '10 min' })).not.toBeChecked();
 	await expect(modal.getByText('Try it on recent workouts')).toHaveCount(0);
 	await modal.getByRole('button', { name: 'More options' }).click();
 	await expect(modal.getByText('Start date', { exact: true })).toBeVisible();
@@ -334,6 +344,7 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await exercises.click();
 	await exercises.click();
 	await expect(exercises).toBeChecked();
+	await expect(modal.getByRole('radio', { name: '30 sec' })).toHaveCount(0);
 	await expect(modal.getByRole('slider', { name: 'Duration' })).toHaveCount(0);
 	await modal.getByRole('radio', { name: 'Duration' }).click();
 	await modal.getByRole('radio', { name: 'Duration' }).press('Space');

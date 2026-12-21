@@ -6,7 +6,6 @@
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { exercises } from './motion.ts';
 	import { members } from './exercise-categories.ts';
 	import { quickLimits } from './minimal-workout.ts';
@@ -89,27 +88,11 @@
 				<Field.Group class="gap-3 px-5 py-4">
 					<QuickCounter
 						clock
+						presets
 						label={nl ? 'Trainingsduur' : 'Workout duration'}
 						bind:value={duration}
 						max={maxSeconds}
 					/>
-					<ToggleGroup.Root
-						type="single"
-						variant="outline"
-						spacing={1}
-						class="workout-modes w-full"
-						aria-label={nl ? 'Snelle keuzes' : 'Quick choices'}
-						value={String(duration)}
-						onValueChange={(v: string) => {
-							if (v) duration = Number(v);
-						}}
-					>
-						{#each [30, 120, 300, 600] as time (time)}
-							<ToggleGroup.Item class="h-11 min-w-0 flex-1 px-0" value={String(time)}>
-								{time === 30 ? '30 sec' : `${time / 60} min`}
-							</ToggleGroup.Item>
-						{/each}
-					</ToggleGroup.Root>
 					<Field.Set class="gap-0">
 						<Field.Legend class="sr-only">{nl ? 'Voorkeuren' : 'Preferences'}</Field.Legend>
 						{#each filters as [key, label] (key)}
