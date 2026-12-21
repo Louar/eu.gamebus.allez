@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { ChevronLeft, ChevronRight, CalendarDays, Check, Plus } from '@lucide/svelte';
+	import {
+		ChevronLeft,
+		ChevronRight,
+		CalendarDays,
+		CircleFadingCheck,
+		Check,
+		Plus
+	} from '@lucide/svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -41,7 +48,7 @@
 			const entry = history.days.get(day);
 			const hits = entry?.hits ?? 0;
 			const saved = entry?.workouts.length ?? 0;
-			return { day, hits, saved, missed: saved - hits };
+			return { day, hits, saved, missed: saved - hits, met: entry?.slot?.row.met };
 		})
 	);
 </script>
@@ -75,7 +82,7 @@
 	</Card.Header>
 	<Card.Content class="px-0">
 		<div class="days" style:--columns={Math.min(entries.length, 7)}>
-			{#each entries as { day, hits, saved, missed } (day)}
+			{#each entries as { day, hits, saved, missed, met } (day)}
 				{@const planned = plan?.day === day}
 				{@const available =
 					current && day >= today && day <= current.row.effectiveEnd && !current.row.met}
@@ -104,7 +111,11 @@
 					</b>
 					<span class="marks" aria-hidden="true">
 						{#if hits}<i class="check">
-								{#if hits === 1}<Check size={14} strokeWidth={3} />{:else}{hits}{/if}
+								{#if met}
+									<Check size={14} strokeWidth={3} />
+								{:else}
+									<CircleFadingCheck size={14} strokeWidth={2.5} />
+								{/if}
 							</i>{/if}
 						{#if missed}<i class="stripe"></i>{/if}
 						{#if planned}<CalendarDays
