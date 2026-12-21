@@ -393,7 +393,7 @@ Then('I can inspect my recent workout without leaving Today', async ({ page }) =
 	expect(await savedWorkouts(page, 'workoutSteps')).toHaveLength(3);
 	await remove.click();
 	await alert.getByRole('button', { name: 'Delete workout' }).click();
-	await expect(page.getByText('Your first saved workout will appear here.')).toBeVisible();
+	await expect(page.getByText('Saved workouts will appear here.')).toBeVisible();
 	expect(await savedWorkouts(page)).toHaveLength(0);
 	expect(await savedWorkouts(page, 'workoutSteps')).toHaveLength(0);
 	await fits(page);

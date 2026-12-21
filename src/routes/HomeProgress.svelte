@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from '@lucide/svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
@@ -10,7 +11,6 @@
 	import { exercises } from '#lib/motion.js';
 	import { name } from '#lib/words.js';
 	import { workoutArchive, type ProgressIndex } from '#lib/progress.js';
-	import { saving } from '#lib/preferences.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SessionDetail from './goals/SessionDetail.svelte';
@@ -19,10 +19,12 @@
 	let {
 		index,
 		data,
+		goalPrompt,
 		refresh
 	}: {
 		index: ProgressIndex;
 		data: HistoryData;
+		goalPrompt?: Snippet;
 		refresh: () => void;
 	} = $props();
 	let deleting = $state(false);
@@ -72,18 +74,6 @@
 	);
 </script>
 
-{#if !$saving}<p class="text-center text-sm text-muted-foreground">
-		{nl
-			? 'Opslaan staat uit. Zet het aan in Instellingen.'
-			: 'Saving is off. Turn it on in Settings.'}
-	</p>{/if}
-{#if !data.workouts.length && $saving}
-	<p class="text-center text-sm text-muted-foreground">
-		{nl
-			? 'Je eerste opgeslagen training verschijnt hier.'
-			: 'Your first saved workout will appear here.'}
-	</p>
-{/if}
 {#if data.workouts.length}
 	<div class="rounded-2xl bg-studio-paper p-4">
 		<strong class="text-3xl tracking-tight tabular-nums">
@@ -100,6 +90,12 @@
 			{nl ? 'In de afgelopen 28 dagen, inclusief vandaag' : 'In the last 28 days, including today'}
 		</p>
 	</div>
+{/if}
+{@render goalPrompt?.()}
+{#if !data.workouts.length}
+	<p class="text-center text-sm text-muted-foreground">
+		{nl ? 'Opgeslagen trainingen verschijnen hier.' : 'Saved workouts will appear here.'}
+	</p>
 {/if}
 {#if visible.length}
 	<section class="timeline flex min-w-0 flex-col gap-4" aria-label={m.timeline_title()}>

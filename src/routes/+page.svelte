@@ -383,13 +383,18 @@
 				</Card.Header>
 				<Tabs.Content value="progress">
 					{#if ready && !unavailable}<Card.Content class="flex flex-col gap-4 max-sm:px-4">
-							{#if tab === 'progress' && (noGoal || goal)}{@render goalCard()}{:else if !goal && prepared.next}<Button
+							{#if tab === 'progress' && goal}{@render goalCard()}{:else if !goal && prepared.next}<Button
 									variant="outline"
 									href={overview}
 								>
 									{nl ? 'Doel beheren' : 'Manage goal'}
 								</Button>{/if}
-							<HomeProgress {index} {data} {refresh} />
+							<HomeProgress
+								{index}
+								{data}
+								{refresh}
+								goalPrompt={tab === 'progress' && noGoal ? goalCard : undefined}
+							/>
 						</Card.Content>{/if}
 				</Tabs.Content>
 				<Tabs.Content value="today" class="flex flex-col gap-4">
