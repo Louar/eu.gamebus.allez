@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { plannedSeconds } from '#lib/calendar.js';
+	import { plannedSeconds, workoutTitle } from '#lib/calendar.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -13,9 +13,10 @@
 		suggestions,
 		type Suggestion
 	} from '#lib/activity.js';
-	import TodayPlan from '#lib/TodayPlan.svelte';
+	import ScheduledPlans from '#lib/ScheduledPlans.svelte';
+	import { pendingPlans, type Scheduled } from '#lib/planning.js';
 	import DurationPicker from './DurationPicker.svelte';
-	import { history, recording, type HistoryData } from '#lib/history.js';
+	import { history, openPlans, recording, type HistoryData } from '#lib/history.js';
 	import { updateLocked } from '#lib/offline.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -40,7 +41,7 @@
 	import { clock, name } from '#lib/words.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
+	import { CalendarClock, CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
 	import { Tabs } from 'bits-ui';
 	import { onMount } from 'svelte';
 	import Calendar from './goals/Calendar.svelte';
@@ -58,9 +59,14 @@
 	const progress = nl ? 'Voortgang' : 'Progress';
 	const todayLabel = nl ? 'Vandaag' : 'Today';
 	let tab = $state('today');
+	const scheduledLabel = nl ? 'Gepland' : 'Scheduled';
+	const tabLabel = $derived(
+		tab === 'scheduled' ? scheduledLabel : tab === 'today' ? todayLabel : progress
+	);
 	let creatingGoal = $state(false);
 	const overview = resolve('goals/#overview');
 	let data = $state.raw<HistoryData>({ workouts: [], goals: [], coverage: [], plans: [] });
+	let now = $state(Date.now());
 	let today = $state(localDay(new Date()));
 	let choices = $state.raw(readChoices());
 	let duration = $state<number>();
@@ -69,7 +75,16 @@
 	const prepared = $derived(prepareToday(data, today, choices));
 	const goal = $derived(prepared.goal);
 	const noGoal = $derived(!goal && !prepared.next && !unavailable);
-	let hasToday = $state(false);
+	let appointments = $state.raw<Scheduled[]>([]);
+	let plansFailed = $state(false);
+	const plans = $derived(pendingPlans(appointments, new Date(now)));
+	const todaysPlans = $derived(plans.filter((plan) => plan.day === today));
+	const hasToday = $derived(todaysPlans.length > 0);
+	const tabs = $derived([
+		{ value: 'today', label: todayLabel, Icon: CalendarDays },
+		...(plans.length ? [{ value: 'scheduled', label: scheduledLabel, Icon: CalendarClock }] : []),
+		{ value: 'progress', label: progress, Icon: ChartNoAxesColumn }
+	]);
 	const index = $derived(progressIndex(data, today));
 	const moved = $derived(movedToday(data.workouts, today));
 	const returning = $derived(!moved && index.returning && $saving && !unavailable);
@@ -200,8 +215,6 @@
 			? `${m.hero_start()} · ${clock(seconds)}`
 			: m.hero_start_minutes({ n: seconds / 60 });
 	});
-	let now = $state(Date.now());
-	const plans = $derived(data.plans.filter((p) => p.status === 'planned'));
 	let selected = $state('');
 	const day = $derived(index.days.get(selected));
 	const details = $derived(day?.workouts ?? []);
@@ -242,6 +255,13 @@
 		setDraft(undefined);
 		document.documentElement.lang = getLocale();
 		applyOverrides(page.url.searchParams);
+		const subscription = openPlans.subscribe({
+			next: (value) => {
+				appointments = value;
+				if (!value.length && tab === 'scheduled') tab = 'today';
+			},
+			error: () => (plansFailed = true)
+		});
 		refresh();
 		const timer = setInterval(() => {
 			now = Date.now();
@@ -249,6 +269,7 @@
 		}, 60000);
 		window.addEventListener('focus', refresh);
 		return () => {
+			subscription.unsubscribe();
 			clearInterval(timer);
 			window.removeEventListener('focus', refresh);
 		};
@@ -256,10 +277,7 @@
 </script>
 
 <svelte:head>
-	{#if !planner}<title>Alez · {tab === 'today' ? todayLabel : progress}</title><meta
-			name="theme-color"
-			content="#f8f8f4"
-		/>{/if}
+	{#if !planner}<title>Alez · {tabLabel}</title><meta name="theme-color" content="#f8f8f4" />{/if}
 </svelte:head>
 {#snippet startButton(label?: string)}
 	<Button
@@ -357,14 +375,16 @@
 				data-stage="setup"
 			>
 				<Card.Header class="grid-cols-[minmax(0,1fr)] gap-4 max-sm:px-4">
-					<Tabs.List class="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
-						{#each [{ value: 'today', label: todayLabel, Icon: CalendarDays }, { value: 'progress', label: progress, Icon: ChartNoAxesColumn }] as { value, label, Icon } (value)}
+					<Tabs.List class="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-muted p-1">
+						{#each tabs as { value, label, Icon } (value)}
 							<Tabs.Trigger {value}>
 								{#snippet child({ props })}
 									<Button
 										{...props}
 										variant={tab === value ? 'default' : 'ghost'}
-										class="h-11 rounded-lg"
+										class={plans.length
+											? 'h-11 min-w-0 rounded-lg max-sm:h-14 max-sm:flex-col max-sm:gap-1 max-sm:px-0 max-sm:text-xs'
+											: 'h-11 rounded-lg'}
 									>
 										<Icon data-icon="inline-start" />{label}
 									</Button>
@@ -372,7 +392,8 @@
 							</Tabs.Trigger>
 						{/each}
 					</Tabs.List>
-					<h1 class="sr-only">{tab === 'today' ? todayLabel : progress}</h1>
+					<h1 class="sr-only">{tabLabel}</h1>
+					{#if plansFailed && !unavailable}<p role="alert">{m.goal_storage_error()}</p>{/if}
 					{#if unavailable}
 						<Card.Description role="alert">
 							{nl
@@ -381,6 +402,13 @@
 						</Card.Description>
 					{/if}
 				</Card.Header>
+				{#if plans.length}
+					<Tabs.Content value="scheduled">
+						<Card.Content class="flex flex-col gap-3 max-sm:px-4">
+							{#if tab === 'scheduled'}<ScheduledPlans {plans} {today} now={new Date(now)} />{/if}
+						</Card.Content>
+					</Tabs.Content>
+				{/if}
 				<Tabs.Content value="progress">
 					{#if ready && !unavailable}<Card.Content class="flex flex-col gap-4 max-sm:px-4">
 							{#if tab === 'progress' && goal}{@render goalCard()}{:else if !goal && prepared.next}<Button
@@ -400,7 +428,39 @@
 				<Tabs.Content value="today" class="flex flex-col gap-4">
 					{#if ready}
 						<Card.Content class="flex flex-col gap-4 max-sm:px-4">
-							<TodayPlan bind:hasToday />
+							{#if hasToday}
+								{@const plan =
+									todaysPlans.find((item) => item.scheduledAt.getTime() >= now) ??
+									todaysPlans[todaysPlans.length - 1]}
+								<div
+									class="flex items-center gap-2 rounded-2xl bg-studio-paper p-2"
+									data-testid="today-schedule"
+								>
+									<Button
+										variant="ghost"
+										class="h-auto min-h-11 min-w-0 flex-1 justify-start px-2 text-left whitespace-normal"
+										onclick={() => (tab = 'scheduled')}
+									>
+										<CalendarClock data-icon="inline-start" />
+										<span>
+											<strong class="block tabular-nums">
+												{scheduledLabel} · {plan.time}{#if todaysPlans.length > 1}
+													(+{todaysPlans.length - 1}){/if}
+											</strong>
+											<span class="text-xs text-muted-foreground">
+												{workoutTitle(plannedSeconds(plan.routine.workout), nl)}
+											</span>
+										</span>
+									</Button>
+									<Button
+										class="start-workout min-h-11"
+										disabled={$updateLocked}
+										onclick={() => startWorkout(plan.routine.workout, plan.id)}
+									>
+										<Play fill="currentColor" data-icon="inline-start" />{m.schedule_start()}
+									</Button>
+								</div>
+							{/if}
 							{#if suggestion}
 								<section class="rounded-xl border p-3 text-center text-sm" aria-live="polite">
 									<p>{hints[suggestion]}</p>

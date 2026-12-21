@@ -432,6 +432,9 @@ Then('I can inspect my recent workout without leaving Today', async ({ page }) =
 });
 
 Then('I can customize a workout or set a goal on either tab', async ({ page }) => {
+	await page.clock.setFixedTime(await page.evaluate(() => new Date().setHours(10, 0, 0, 0)));
+	const scheduled = page.getByRole('tab', { name: 'Scheduled' });
+	await expect(scheduled).toHaveCount(0);
 	await page.getByRole('button', { name: 'Customize' }).click();
 	const modal = page.getByRole('dialog');
 	await expect(modal.getByRole('switch', { name: 'Remember these preferences' })).not.toBeChecked();
@@ -581,6 +584,13 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await expect(plan).toBeFocused();
 	await page.keyboard.press('Escape');
 	const card = page.getByTestId('scheduled-workout');
+	await expect(scheduled).toBeVisible();
+	await expect(card).toHaveCount(0);
+	const widget = page.getByTestId('today-schedule');
+	await expect(widget.getByRole('button', { name: 'Start now' })).toBeVisible();
+	await fits(page);
+	await widget.getByRole('button', { name: /Scheduled/ }).click();
+	await expect(scheduled).toHaveAttribute('aria-selected', 'true');
 	await card.getByRole('button', { name: 'Plan details' }).click();
 	await fits(page);
 	const repeatDownload = page.waitForEvent('download');
@@ -595,6 +605,9 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await remove.click();
 	await confirmation.getByRole('button', { name: 'Remove plan' }).click();
 	await expect(card).toHaveCount(0);
+	await expect(scheduled).toHaveCount(0);
+	await expect(page.getByRole('tab', { name: 'Today' })).toHaveAttribute('aria-selected', 'true');
+	await expect(widget).toHaveCount(0);
 	await page.locator('.week button[aria-current="date"]').click();
 	await launch.click();
 	await expect(page.getByTestId('session-controls')).toBeVisible();
@@ -614,6 +627,23 @@ Then('I can open the planner from Today', async ({ page }) => {
 	await fits(page);
 	await page.keyboard.press('Escape');
 	await expect(start(page)).toBeVisible();
+});
+
+Then("I can schedule tomorrow without changing today's workout", async ({ page }) => {
+	await page.getByRole('button', { name: 'Set a personal goal' }).click();
+	await confirmTracking(page);
+	await page.getByRole('button', { name: 'Plan for later' }).click();
+	const modal = page.getByRole('dialog', { name: 'When will you exercise?' });
+	await modal.getByRole('radio', { name: /Tomorrow/ }).click();
+	await modal.getByRole('button', { name: 'Download calendar event' }).click();
+	await modal.getByRole('button', { name: 'Done' }).click();
+	const scheduled = page.getByRole('tab', { name: 'Scheduled' });
+	await expect(scheduled).toBeVisible();
+	await expect(page.getByTestId('today-schedule')).toHaveCount(0);
+	await expect(page.getByTestId('scheduled-workout')).toHaveCount(0);
+	await expect(start(page)).toBeVisible();
+	await scheduled.click();
+	await expect(page.getByTestId('scheduled-workout').first()).toBeVisible();
 });
 
 Then('I can simulate a workout without changing my history', async ({ page }) => {

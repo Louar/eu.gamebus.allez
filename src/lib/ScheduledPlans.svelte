@@ -1,14 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { ChevronDown, Download, Play, Trash2 } from '@lucide/svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { openPlans, removePlan } from './history';
-	import { pendingPlans, type Scheduled, type Plan } from './planning';
-	import { localDay } from './goals';
+	import { removePlan } from './history';
+	import type { Plan } from './planning';
 	import { plannedSeconds, workoutTitle } from './calendar';
 	import { exportPlan } from './export-plan';
 	import { startWorkout } from './start';
@@ -16,33 +14,12 @@
 	import { name, reps } from './words';
 	import Editor from './Plan.svelte';
 
-	let { hasToday = $bindable(false) }: { hasToday?: boolean } = $props();
+	let { plans, today, now }: { plans: Plan[]; today: string; now: Date } = $props();
 	const nl = getLocale() === 'nl';
 	const month = new Intl.DateTimeFormat(getLocale(), { month: 'short' });
 	const weekday = new Intl.DateTimeFormat(getLocale(), { weekday: 'long' });
 	const removeLabel = nl ? 'Planning verwijderen' : 'Remove plan';
-	let appointments = $state.raw<Scheduled[]>([]);
-	let now = $state.raw(new Date());
 	let failed = $state(false);
-	const plans = $derived(pendingPlans(appointments, now));
-	const today = $derived(localDay(now));
-	$effect(() => {
-		hasToday = plans[0]?.day === today;
-	});
-	onMount(() => {
-		const subscription = openPlans.subscribe({
-			next: (value) => (appointments = value),
-			error: () => (failed = true)
-		});
-		const refresh = () => (now = new Date());
-		const timer = setInterval(refresh, 30000);
-		window.addEventListener('focus', refresh);
-		return () => {
-			subscription.unsubscribe();
-			clearInterval(timer);
-			window.removeEventListener('focus', refresh);
-		};
-	});
 	async function act(action: () => unknown) {
 		failed = false;
 		try {
@@ -53,7 +30,8 @@
 	}
 </script>
 
-{#snippet appointment(plan: Plan)}
+{#if failed}<p role="alert">{m.goal_storage_error()}</p>{/if}
+{#each plans as plan (plan.id)}
 	{@const workout = plan.routine.workout}
 	{@const title = workoutTitle(plannedSeconds(workout), nl)}
 	{@const date = plan.scheduledAt.toLocaleDateString(getLocale(), { dateStyle: 'medium' })}
@@ -186,27 +164,4 @@
 			</Collapsible.Content>
 		</Collapsible.Root>
 	</article>
-{/snippet}
-
-{#if failed}<p role="alert">{m.goal_storage_error()}</p>{/if}
-{#if plans.length}
-	{#key plans[0].id}{@render appointment(plans[0])}{/key}
-	{#if plans.length > 1}
-		<Collapsible.Root>
-			<Collapsible.Trigger>
-				{#snippet child({ props })}
-					<Button {...props} variant="secondary" class="group min-h-11 w-full justify-between">
-						{m.schedule_others({ count: plans.length - 1 })}
-						<ChevronDown
-							data-icon="inline-end"
-							class="transition-transform group-aria-expanded:rotate-180"
-						/>
-					</Button>
-				{/snippet}
-			</Collapsible.Trigger>
-			<Collapsible.Content class="flex flex-col gap-3 pt-3">
-				{#each plans.slice(1) as plan (plan.id)}{@render appointment(plan)}{/each}
-			</Collapsible.Content>
-		</Collapsible.Root>
-	{/if}
-{/if}
+{/each}

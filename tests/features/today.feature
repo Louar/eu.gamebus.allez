@@ -40,6 +40,10 @@ Feature: Today and quick sessions
     Given Today is open in "en" at 320 pixels
     Then I can customize a workout or set a goal on either tab
 
+  Scenario: A future workout belongs in Scheduled only
+    Given Today is open in "en" at 320 pixels
+    Then I can schedule tomorrow without changing today's workout
+
   Scenario: Schedule an existing goal workout
     Given the December goal history is stored on this device
     Then I can open the planner from Today
