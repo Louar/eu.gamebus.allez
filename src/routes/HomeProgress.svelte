@@ -344,7 +344,7 @@
 			</Item.Group>
 		{/snippet}
 		{@render rows(archive.recent)}
-		{#if archive.months.size}<h3 class="font-semibold">
+		{#if archive.months.size}<h3 class="mt-3 font-semibold">
 				{nl ? 'Eerdere trainingen' : 'Earlier workouts'}
 			</h3>{/if}
 		{#each archive.months as [month, group] (month)}

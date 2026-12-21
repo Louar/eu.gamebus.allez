@@ -74,8 +74,7 @@
 	const time = $derived(clock(minutes));
 	let invalid = $state(false);
 	let failed = $state(false);
-	let candidate = $state.raw<Scheduled>();
-	let saved = $state(false);
+	let saved = $state.raw<Scheduled>();
 	let busy = $state(false);
 	let open = $state(false);
 	const seconds = $derived(plannedSeconds(workout));
@@ -85,8 +84,8 @@
 	);
 
 	function resetStatus() {
-		invalid = failed = saved = false;
-		candidate = undefined;
+		invalid = failed = false;
+		saved = undefined;
 	}
 
 	function choose(value: string) {
@@ -146,7 +145,7 @@
 		return `${when} ${nl ? 'om' : 'at'} ${localMinute(start).slice(11)}${usual}`;
 	}
 
-	async function commit(download: boolean) {
+	async function commit() {
 		if (busy) return;
 		invalid = failed = false;
 		const now = new Date();
@@ -165,16 +164,12 @@
 				open = false;
 				return;
 			}
-			candidate ??= schedule(start, workout, $preferences, currentChoices(), nextPeriod?.start);
-			if (download) {
-				const plan = candidate;
-				const info = await exportPlan(plan, saved);
-				if (candidate === plan) candidate = { ...plan, ...info };
-			} else {
-				const plan = candidate;
+			if (!saved) {
+				const plan = schedule(start, workout, $preferences, currentChoices(), nextPeriod?.start);
 				await savePlan(plan);
-				if (candidate === plan) saved = true;
+				saved = plan;
 			}
+			await exportPlan(saved);
 		} catch {
 			failed = true;
 		} finally {
@@ -210,10 +205,11 @@
 		</Dialog.Header>
 		<form
 			id="{id}-plan"
+			inert={busy}
 			class="overflow-y-auto overscroll-contain px-5 py-4"
 			onsubmit={(event) => {
 				event.preventDefault();
-				void commit(false);
+				void commit();
 			}}
 			oninput={resetStatus}
 			novalidate
@@ -311,11 +307,21 @@
 					</p>
 				{:else if failed}
 					<p role="alert" class="text-destructive">
-						{m.goal_storage_error()}
+						{saved
+							? nl
+								? 'Het exporteren is mislukt. Probeer het opnieuw.'
+								: 'Calendar export failed. Try again.'
+							: m.goal_storage_error()}
 					</p>
 				{/if}
 				<p role="status" class="text-sm text-muted-foreground">
-					{saved ? m.schedule_saved() : m.dash_note()}
+					{saved
+						? m.schedule_saved()
+						: editing
+							? m.dash_note()
+							: nl
+								? 'Bij het downloaden wordt je plan op dit apparaat opgeslagen.'
+								: 'Downloading saves your plan on this device.'}
 					{#if !editing || editing.exportedAt}{m.schedule_external()}{/if}
 				</p>
 			</Field.Group>
@@ -325,17 +331,17 @@
 				<Button class="min-h-11 w-full" onclick={() => (open = false)}>
 					{nl ? 'Klaar' : 'Done'}
 				</Button>
-			{:else}
+			{:else if editing}
 				<Button disabled={busy} type="submit" form="{id}-plan" class="min-h-11 w-full">
-					{m.dash_save()}
+					{m.schedule_change()}
 				</Button>
 			{/if}
 			{#if !editing}
 				<Button
 					disabled={busy}
-					variant="outline"
-					type="button"
-					onclick={() => commit(true)}
+					variant={saved ? 'outline' : 'default'}
+					type="submit"
+					form="{id}-plan"
 					class="min-h-11 w-full whitespace-normal"
 				>
 					<Download data-icon="inline-start" />{nl

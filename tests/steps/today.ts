@@ -564,9 +564,15 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	const planner = page.getByRole('dialog', { name: 'When will you exercise?' });
 	await expect(planner).toBeVisible();
 	await expect(planner).toHaveAccessibleDescription(/2-minute workout/);
-	const download = page.waitForEvent('download');
-	await planner.getByRole('button', { name: 'Download calendar event' }).click();
-	expect((await download).suggestedFilename()).toBe('Alez.ics');
+	await expect(planner.getByRole('button', { name: 'Save plan' })).toHaveCount(0);
+	const before = await savedWorkouts(page, 'scheduled');
+	for (let i = 0; i < 2; i++) {
+		const download = page.waitForEvent('download');
+		await planner.getByRole('button', { name: 'Download calendar event' }).click();
+		expect((await download).suggestedFilename()).toBe('Alez.ics');
+		await expect(planner.getByText(/Plan saved on this device/)).toBeVisible();
+		expect(await savedWorkouts(page, 'scheduled')).toHaveLength(before.length + 1);
+	}
 	await expect(page).toHaveURL(home);
 	await page.keyboard.press('Escape');
 	await expect(planner).toBeHidden();

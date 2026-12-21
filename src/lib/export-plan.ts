@@ -5,7 +5,7 @@ import type { Scheduled } from './planning';
 import { getLocale } from './paraglide/runtime.js';
 import { name } from './words';
 
-export async function exportPlan(plan: Scheduled, persisted = true) {
+export async function exportPlan(plan: Scheduled) {
 	const { workout, preferences } = plan.routine;
 	const root = new URL(resolve('/'), location.origin);
 	const link = workoutLink(root, workout, preferences, plan.id);
@@ -30,6 +30,5 @@ export async function exportPlan(plan: Scheduled, persisted = true) {
 	a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
 	a.click();
 	setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-	if (persisted) await markExported(plan, uid);
-	return { calendarUid: uid, exportedAt: new Date() };
+	await markExported(plan, uid);
 }
