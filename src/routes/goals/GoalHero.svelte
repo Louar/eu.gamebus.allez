@@ -83,7 +83,7 @@
 	let pointerAngle = $state<number>();
 	let strength = $state(0);
 	function trackTicks(svg: SVGSVGElement) {
-		const surface = svg.closest<HTMLElement>('.goal-banner, button.dial')!;
+		const reach = 60;
 		function clear() {
 			pointerAngle = undefined;
 		}
@@ -94,16 +94,16 @@
 			const y = event.clientY - top - width / 2;
 			const distance = Math.hypot(x, y);
 			const outside = distance - width * 0.45;
-			if (outside >= 24) return clear();
-			strength = 1 - Math.max(0, outside) / 24;
+			if (outside >= reach) return clear();
+			strength = 1 - Math.max(0, outside) / reach;
 			if (distance < 1 && pointerAngle !== undefined) return;
 			pointerAngle = (((Math.atan2(x, -y) + turn) % turn) * 360) / turn;
 		}
-		surface.addEventListener('pointermove', move);
-		surface.addEventListener('pointerleave', clear);
+		document.addEventListener('pointermove', move);
+		document.addEventListener('pointerleave', clear);
 		return () => {
-			surface.removeEventListener('pointermove', move);
-			surface.removeEventListener('pointerleave', clear);
+			document.removeEventListener('pointermove', move);
+			document.removeEventListener('pointerleave', clear);
 		};
 	}
 
@@ -446,7 +446,7 @@
 		letter-spacing: 0;
 	}
 	em {
-		font-size: 0.62em;
+		font-size: inherit;
 		font-style: normal;
 		color: #878e92;
 		font-weight: 350;
