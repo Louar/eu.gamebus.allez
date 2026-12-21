@@ -220,20 +220,19 @@
 					type="single"
 					orientation="vertical"
 					variant="outline"
-					spacing={2}
-					class="w-full"
+					class="w-full flex-col"
 					aria-label={question}
 					bind:value={() => selected, choose}
 				>
 					{#each options as option (option.start.getTime())}
 						<ToggleGroup.Item
 							value={localMinute(option.start)}
-							class="h-auto min-h-11 whitespace-normal"
+							class="h-auto min-h-11 w-full whitespace-normal"
 						>
 							{caption(option)}
 						</ToggleGroup.Item>
 					{/each}
-					<ToggleGroup.Item value="custom" class="h-auto min-h-11 whitespace-normal">
+					<ToggleGroup.Item value="custom" class="h-auto min-h-11 w-full whitespace-normal">
 						{nl ? 'Kies een ander tijdstip' : 'Choose another time'}
 					</ToggleGroup.Item>
 				</ToggleGroup.Root>
