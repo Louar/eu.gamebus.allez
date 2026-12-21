@@ -10,6 +10,20 @@ type Cue =
 	| 'rest-complete'
 	| 'workout-complete';
 
+export function coachingVoice(locale: string) {
+	try {
+		if (typeof SpeechSynthesisUtterance === 'undefined' || typeof speechSynthesis === 'undefined')
+			return;
+		const language = locale.toLowerCase().split(/[-_]/)[0];
+		return speechSynthesis
+			.getVoices()
+			.find((voice) => voice.lang.toLowerCase().split(/[-_]/)[0] === language);
+	} catch {
+		// Voice enumeration may be blocked by browser privacy settings.
+		return undefined;
+	}
+}
+
 export function workoutAudio(
 	enabled: () => boolean,
 	locale: () => string,
@@ -45,21 +59,14 @@ export function workoutAudio(
 		speech = undefined;
 	}
 	function say(text: string) {
-		if (
-			!enabled() ||
-			!spoken() ||
-			typeof speechSynthesis === 'undefined' ||
-			typeof SpeechSynthesisUtterance === 'undefined'
-		)
-			return;
+		if (!enabled() || !spoken()) return;
 		silence();
+		const voice = coachingVoice(locale());
+		if (!voice) return;
 		try {
-			const voices = speechSynthesis.getVoices?.();
-			const voice = voices?.find((v) => v.lang.split('-')[0] === locale());
-			if (voices && !voice) return;
 			const prompt = new SpeechSynthesisUtterance(text);
-			if (voice) prompt.voice = voice;
-			prompt.lang = locale() === 'nl' ? 'nl-NL' : 'en-US';
+			prompt.voice = voice;
+			prompt.lang = voice.lang;
 			prompt.onend = prompt.onerror = () => {
 				if (speech === prompt) speech = undefined;
 			};

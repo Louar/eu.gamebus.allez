@@ -24,7 +24,11 @@ function setup(t, locale = 'en') {
 			this.text = text;
 		}
 	};
-	globalThis.speechSynthesis = { speak: (prompt) => prompts.push(prompt), cancel };
+	globalThis.speechSynthesis = {
+		speak: (prompt) => prompts.push(prompt),
+		cancel,
+		getVoices: () => [{ lang: 'en-US' }, { lang: 'nl-NL' }]
+	};
 	t.after(() => {
 		delete globalThis.Audio;
 		delete globalThis.SpeechSynthesisUtterance;
@@ -47,6 +51,18 @@ function setup(t, locale = 'en') {
 	);
 	return { audio, session, prompts, clips, cancel, pause };
 }
+
+test('coaching waits for a matching voice and uses its regional language', (t) => {
+	const { audio, session, prompts } = setup(t, 'nl');
+	speechSynthesis.getVoices = () => [{ lang: 'en-US' }];
+	audio.update(session, null);
+	assert.equal(prompts.length, 0);
+	const voice = { lang: 'nl-BE' };
+	speechSynthesis.getVoices = () => [voice];
+	audio.update({ ...session, stepIndex: 1 }, null);
+	assert.equal(prompts[0].voice, voice);
+	assert.equal(prompts[0].lang, 'nl-BE');
+});
 
 test('one tick per second, rest preview and localized exercise transitions', (t) => {
 	const { audio, session, prompts, clips } = setup(t, 'nl');

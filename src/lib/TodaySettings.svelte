@@ -32,12 +32,14 @@
 
 	let {
 		open = $bindable(false),
+		hideAudioShortcut = false,
 		sound,
 		campaign = false,
 		onchange,
 		onclear
 	}: {
 		open?: boolean;
+		hideAudioShortcut?: boolean;
 		sound?: boolean;
 		campaign?: boolean;
 		onchange?: (key: 'camera' | 'sound', value: boolean) => void;
@@ -139,7 +141,7 @@
 	}}
 >
 	<div class="flex flex-wrap items-center justify-end gap-1">
-		<AudioModeButton {campaign} {sound} onmodechange={changeSound} />
+		{#if !hideAudioShortcut}<AudioModeButton {campaign} {sound} onmodechange={changeSound} />{/if}
 		<Dialog.Trigger>
 			{#snippet child({ props })}
 				<Button
@@ -200,8 +202,8 @@
 							? 'Geen video-opslag. Demoresultaten worden niet gedeeld.'
 							: 'No video is saved. Demo results are never shared.'
 						: nl
-							? 'Cameratracking start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
-							: 'Camera tracking requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
+							? 'Cameratracking start alleen met toestemming. Video wordt niet opgeslagen.'
+							: 'Camera tracking requires permission. Video is never stored.'}
 				</Field.Description>
 				<AudioModeButton selector {campaign} {sound} onmodechange={changeSound} />
 			</Field.Group>

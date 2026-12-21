@@ -52,6 +52,9 @@ Then('I can cancel and apply the Today duration picker', async ({ page }) => {
 	const trigger = page.getByRole('button', { name: '2 minutes', exact: true });
 	const picker = page.getByRole('dialog', { name: 'Time per workout' });
 	await trigger.click();
+	await expect(picker.getByText('Time per workout')).toHaveCount(0);
+	await expect(page.getByTestId('duration-backdrop')).toHaveCSS('backdrop-filter', /blur/);
+	await expect(picker.getByRole('button', { name: 'Apply' })).not.toHaveClass(/start-workout/);
 	await picker.getByRole('radio', { name: '30 sec' }).click();
 	await page.keyboard.press('Escape');
 	await expect(trigger).toBeFocused();
@@ -90,22 +93,38 @@ Then('I can decline the camera and complete the introduction privately', async (
 		name: dutch ? 'Oefeninstructies' : 'Exercise instructions'
 	});
 	await expect(page.getByTestId('feedback')).toHaveCount(0);
+	const card = page.getByTestId('current-exercise');
+	const begin = card.getByRole('button', { name: dutch ? 'Nu starten' : 'Start now' });
+	const change = card.getByRole('button', {
+		name: dutch ? 'Oefening wijzigen' : 'Change exercise'
+	});
+	await expect(begin.locator('svg')).toBeVisible();
+	await expect(change.locator('svg')).toBeVisible();
+	expect((await begin.boundingBox())?.width).toBeCloseTo((await change.boundingBox())!.width, 0);
+	await expect(page.getByRole('button', { name: /Show me how|Laat zien hoe/ })).toHaveCount(0);
 	await info.click();
-	await expect(page.locator('[data-slot="popover-content"]')).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(info).toBeFocused();
-	const help = page.getByRole('button', { name: dutch ? 'Laat zien hoe' : 'Show me how' });
-	await help.click();
+	await expect(page.getByRole('dialog').getByRole('figure')).toBeVisible();
 	await advance(page, 45);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 	await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(3);
 	await page.keyboard.press('Escape');
-	await expect(help).toBeFocused();
-	await page.getByRole('button', { name: dutch ? 'Nu starten' : 'Start now' }).click();
+	await expect(info).toBeFocused();
+	await begin.click();
 	await advance(page, 4);
 	await expect(page.getByTestId('workout-clock')).toContainText('00:00');
 	await advance(page, 1);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
+	await expect(card.getByText(dutch ? 'NU' : 'NOW', { exact: true })).toBeVisible();
+	const header = page.getByTestId('session-controls');
+	const bar = header.getByRole('progressbar');
+	await expect(bar).toBeVisible();
+	expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+	expect(
+		await bar.evaluate(
+			(el) =>
+				el.closest('header')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom
+		)
+	).toBeLessThanOrEqual(1);
 	await fits(page);
 	await advance(page, 120);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
@@ -320,7 +339,8 @@ Then('I can revise my effort response before saving', async ({ page }) => {
 	await expect(card.getByRole('button', { name: 'Make it easier' })).toBeVisible();
 	await expect(card.getByRole('button', { name: 'Skip', exact: true })).toBeVisible();
 	await expect(card.getByRole('button', { name: 'Replace' })).toHaveCount(0);
-	await expect(card.getByRole('heading')).toContainText('Now:');
+	await expect(card.getByText('NOW', { exact: true })).toBeVisible();
+	await expect(card.getByRole('heading')).not.toContainText('Now:');
 	await expect(card.getByTestId('next')).toContainText('Next:');
 	await card.getByRole('button', { name: 'Make it easier' }).click();
 	await expect(card.getByText('What would work better?')).toBeVisible();
@@ -429,7 +449,7 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 		await modal.getByRole('radio', { name, exact: true }).click();
 	await modal.getByRole('button', { name: 'Update workout' }).click();
 	await expect(page.getByText('10 minutes', { exact: true })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Plan for later' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Plan for later' })).toHaveCount(0);
 	const setGoal = page.getByRole('button', { name: 'Set a personal goal' });
 	const home = page.url();
 	await setGoal.click();
@@ -538,7 +558,8 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	await toggle.click();
 	await expect(page.getByRole('radio', { name: 'First visit' })).toBeChecked();
 	await expect(page.getByRole('switch', { name: 'Save workouts locally' })).not.toBeChecked();
-	await page.getByRole('radio', { name: 'Cues only' }).click();
+	await page.getByRole('combobox', { name: 'Sound mode' }).click();
+	await page.getByRole('option', { name: 'Cues only' }).click();
 	await page.getByRole('radio', { name: 'Sample history (2 years)' }).click();
 	const score = page.locator('.compact .readout strong');
 	await expect(page.getByRole('button', { name: 'Plan for later' })).toBeVisible();
@@ -654,15 +675,38 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 });
 
 Then('sound and camera opt-outs survive reload and player navigation', async ({ page }) => {
+	await page.evaluate(() => {
+		Object.defineProperty(speechSynthesis, 'getVoices', {
+			configurable: true,
+			value: () => [{ lang: 'nl-NL' }]
+		});
+	});
 	const settings = page.getByRole('button', { name: 'Settings' });
 	const sound = page.getByRole('button', { name: /^Sound mode:/ });
-	await expect(sound).toHaveText('Voice + cues');
-	await sound.click();
-	await expect(sound).toHaveText('Cues only');
+	await expect(sound).toHaveCount(0);
 	await settings.click();
 	await expect(page.getByRole('switch', { name: 'Camera tracking' })).toBeVisible();
-	const cues = page.getByRole('radio', { name: 'Cues only' });
-	await expect(cues).toBeChecked();
+	const selector = page.getByRole('combobox', { name: 'Sound mode' });
+	await expect(selector).toHaveText('Cues only');
+	await selector.click();
+	const coaching = page.getByRole('option', { name: 'Cues and spoken coaching' });
+	await expect(coaching).toBeDisabled();
+	await expect(page.getByText(/Spoken coaching uses an available voice/)).toHaveCount(0);
+	for (const option of await page.getByRole('option').all())
+		await expect(option.locator('svg').first()).toBeVisible();
+	const loadVoice = () => {
+		Object.defineProperty(speechSynthesis, 'getVoices', {
+			configurable: true,
+			value: () => [{ lang: 'en-GB' }]
+		});
+		speechSynthesis.dispatchEvent(new Event('voiceschanged'));
+	};
+	await page.addInitScript(loadVoice);
+	await page.evaluate(loadVoice);
+	await expect(coaching).toBeEnabled();
+	await expect(selector).toHaveText('Cues and spoken coaching');
+	await page.getByRole('option', { name: 'Cues only' }).click();
+	await expect(selector).toHaveText('Cues only');
 	const system = page.getByRole('radio', { name: 'System' });
 	await expect(system).toBeChecked();
 	await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
@@ -676,7 +720,7 @@ Then('sound and camera opt-outs survive reload and player navigation', async ({ 
 	await expect(settings).toBeFocused();
 	await page.reload();
 	await settings.click();
-	await expect(cues).toBeChecked();
+	await expect(selector).toHaveText('Cues only');
 	await expect(dark).toBeChecked();
 	await page.getByRole('radio', { name: 'Light', exact: true }).click();
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
@@ -684,12 +728,17 @@ Then('sound and camera opt-outs survive reload and player navigation', async ({ 
 	await start(page).click();
 	await expect(page.getByTestId('session-controls')).toBeVisible();
 	const camera = page.getByRole('button', { name: 'Camera tracking' });
-	await expect(sound).toHaveText('Cues only');
+	await expect(sound).toHaveAccessibleName('Sound mode: Cues only');
+	await expect(sound).toHaveText('');
+	await expect(sound.locator('svg')).toBeVisible();
 	await page.getByRole('button', { name: 'Start now' }).click();
 	await advance(page, 7);
-	for (const mode of ['Silent', 'Voice + cues', 'Cues only', 'Silent']) {
+	for (const mode of ['Silent', 'Cues and spoken coaching', 'Cues only', 'Silent']) {
 		await sound.click();
-		await expect(sound).toHaveText(mode);
+		await expect(sound).toHaveAccessibleName(`Sound mode: ${mode}`);
+		await expect(page.getByTestId('session-controls')).not.toContainText(
+			'This change applies only to this session.'
+		);
 	}
 	for (const toggle of [camera, camera, camera]) {
 		const pressed = await toggle.getAttribute('aria-pressed');
@@ -700,6 +749,6 @@ Then('sound and camera opt-outs survive reload and player navigation', async ({ 
 	await page.reload();
 	await expect(page.getByTestId('workout-preview')).toContainText('Timer only');
 	await settings.click();
-	await expect(page.getByRole('radio', { name: 'Silent' })).toBeChecked();
+	await expect(selector).toHaveText('Silent');
 	expect(await page.evaluate(() => sessionStorage.getItem('requested'))).toBeNull();
 });

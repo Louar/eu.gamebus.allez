@@ -27,7 +27,7 @@
 	import Info from '@lucide/svelte/icons/info';
 	import Feather from '@lucide/svelte/icons/feather';
 	import SkipForward from '@lucide/svelte/icons/skip-forward';
-	import * as Popover from '#lib/components/ui/popover/index.js';
+	import { ArrowLeftRight, Ban, Flag } from '@lucide/svelte';
 	import { Session, encodeWorkout, preparation, type Workout } from './workout';
 	import { acknowledge } from './activity';
 	import {
@@ -913,7 +913,8 @@
 </script>
 
 {#snippet avoidAction(id: ExerciseId)}
-	<Button variant="ghost" onclick={() => avoid(id)}>
+	<Button variant="outline" class="h-auto min-h-11 whitespace-normal" onclick={() => avoid(id)}>
+		<Ban data-icon="inline-start" />
 		{nl ? 'Deze oefening voortaan vermijden' : 'Avoid this exercise in future'} · {name(id)}
 	</Button>
 {/snippet}
@@ -1266,7 +1267,7 @@
 				</div>
 				<div class="tools">
 					<Button
-						variant="ghost"
+						variant="outline"
 						size="icon-lg"
 						aria-label={nl ? 'Cameratracking' : 'Camera tracking'}
 						title={nl ? 'Cameratracking' : 'Camera tracking'}
@@ -1284,7 +1285,7 @@
 							panel = 'end';
 						}}
 					>
-						{m.finish()}
+						<Flag data-icon="inline-start" />{m.finish()}
 					</Button>
 				</div>
 				{#if total}<Progress
@@ -1325,54 +1326,40 @@
 										? 'Eerste oefening'
 										: 'First exercise'
 									: m.ready()}
-							</small>{/if}
+							</small>{:else if stage === 'exercise'}<small>{nl ? 'NU' : 'NOW'}</small>{/if}
 						<div class="flex items-center justify-between gap-1">
 							<h1 class="min-w-0 wrap-anywhere" tabindex="-1" {@attach focusTitle}>
-								{#if stage === 'exercise'}<span class="font-medium text-slate-400">
-										{nl ? 'Nu: ' : 'Now: '}
-									</span>{/if}{stage === 'rest'
-									? m.rest_title()
-									: activeId
-										? name(activeId)
-										: m.ready()}
+								{stage === 'rest' ? m.rest_title() : activeId ? name(activeId) : m.ready()}
 							</h1>
 							{#if activeId && stage !== 'rest'}
-								{@const info = nl ? 'Oefeninstructies' : 'Exercise instructions'}
 								{#key activeId}
-									<Popover.Root>
-										<Popover.Trigger>
-											{#snippet child({ props })}
-												<Button
-													{...props}
-													variant="ghost"
-													size="icon-lg"
-													aria-label={info}
-													title={info}
-												>
-													<Info />
-												</Button>
-											{/snippet}
-										</Popover.Trigger>
-										<Popover.Content
-											align="end"
-											collisionPadding={12}
-											class="max-h-[80dvh] w-80 max-w-[90vw] overflow-y-auto"
-											aria-label={info}
-										>
-											<Popover.Title>{name(activeId)}</Popover.Title>
-											<p>{movementGuide(activeId).movement}</p>
-											{#if !timer}<Popover.Description>
-													{movementGuide(activeId).camera}
-												</Popover.Description>{/if}
-										</Popover.Content>
-									</Popover.Root>
+									{@render instructions(activeId)}
 								{/key}
 							{/if}
 						</div>
 					</div>
 					{#if !timer && activeId}<Demo exercise={activeId} />{/if}
+					{#if stage === 'ready' && activeId && !panel && !connecting && !error}
+						<div class="exercise-actions">
+							{#if !campaign && !swapping && 'exercise' in live.step}
+								<Button
+									variant="outline"
+									onclick={() => {
+										audio.stop();
+										choices = alternatives();
+										panel = 'swap';
+									}}
+								>
+									<ArrowLeftRight data-icon="inline-start" />{m.player_change()}
+								</Button>
+							{/if}
+							<Button onclick={prepare}>
+								<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
+							</Button>
+						</div>
+					{/if}
 					{#if activeId && !timer && stage === 'exercise' && signal}
-						<p class="guide" role="status" data-testid="feedback">
+						<p class="sr-only" role="status" data-testid="feedback">
 							{feedback(activeId, signal)}
 						</p>
 					{/if}
@@ -1512,75 +1499,63 @@
 					{/if}
 				{/if}
 			{/snippet}
-			{#snippet workoutOptions()}
-				{#if connecting}
-					<p role="status">{m.loading()}</p>
-				{:else if stage === 'ready' && activeId}
-					<p>
-						{swapping
-							? timer
-								? movementGuide(activeId).movement
-								: movementGuide(activeId).camera
-							: nl
-								? `Neem de tijd. Na de start heb je ${setupSeconds} seconden om je positie in te nemen.`
-								: `Take your time. You’ll have ${setupSeconds} seconds to get into position.`}
-					</p>
-					<Button onclick={prepare}>
-						<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
-					</Button>
-					{#if !campaign && !swapping && 'exercise' in live.step}
-						<Button
-							variant="outline"
-							onclick={() => {
-								audio.stop();
-								choices = alternatives();
-								panel = 'swap';
-							}}
-						>
-							{m.player_change()}
-						</Button>
-					{/if}
-					<Dialog.Root>
-						<Dialog.Trigger>
-							{#snippet child({ props })}<Button {...props} variant="ghost">
-									{nl ? 'Laat zien hoe' : 'Show me how'}
-								</Button>{/snippet}
-						</Dialog.Trigger>
-						<Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
-							<Dialog.Header>
-								<Dialog.Title>{name(activeId)}</Dialog.Title>
-								<Dialog.Description>
-									{nl ? 'De timer wacht tot je start.' : 'The timer waits until you start.'}
-								</Dialog.Description>
-							</Dialog.Header>
-							<div class="rounded-xl bg-studio-paper p-2"><Demo exercise={activeId} /></div>
-							<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm marker:font-bold">
-								<li>
-									{timer
-										? nl
-											? 'Zet je scherm goed in zicht en maak ruimte om te bewegen.'
-											: 'Put your screen where you can see it and clear space to move.'
-										: movementGuide(activeId).camera}
-								</li>
-								<li>
-									{nl
-										? 'Bekijk de beweging. Tik op het infopictogram bij de oefening voor uitleg.'
-										: 'Watch the movement. Tap the info icon on the exercise card for instructions.'}
-								</li>
-								<li>
+			{#snippet instructions(exercise: ExerciseId)}
+				{@const info = nl ? 'Oefeninstructies' : 'Exercise instructions'}
+				<Dialog.Root
+					onOpenChange={(open) => {
+						if (open && (stage === 'exercise' || stage === 'countdown')) pause();
+					}}
+				>
+					<Dialog.Trigger>
+						{#snippet child({ props })}<Button
+								{...props}
+								variant="ghost"
+								size="icon-lg"
+								aria-label={info}
+								title={info}
+							>
+								<Info />
+							</Button>{/snippet}
+					</Dialog.Trigger>
+					<Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
+						<Dialog.Header>
+							<Dialog.Title>{name(exercise)}</Dialog.Title>
+							<Dialog.Description>
+								{stage === 'ready'
+									? nl
+										? 'De timer wacht tot je start.'
+										: 'The timer waits until you start.'
+									: m.paused()}
+							</Dialog.Description>
+						</Dialog.Header>
+						<div class="rounded-xl bg-studio-paper p-2"><Demo {exercise} /></div>
+						<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm marker:font-bold">
+							<li>
+								{timer
+									? nl
+										? 'Zet je scherm goed in zicht en maak ruimte om te bewegen.'
+										: 'Put your screen where you can see it and clear space to move.'
+									: movementGuide(exercise).camera}
+							</li>
+							<li>{movementGuide(exercise).movement}</li>
+							{#if stage === 'ready'}<li>
 									{nl
 										? 'Tik op Nu starten en neem je positie in. Begin na het aftellen. Met de pauzeknop kun je altijd stoppen.'
 										: 'Select Start now and get into position. Move when the countdown ends. You can pause at any time.'}
-								</li>
-							</ol>
-							<Dialog.Close>
-								{#snippet child({ props })}<Button {...props}>
-										{nl ? 'Begrepen' : 'Got it'}
-									</Button>{/snippet}
-							</Dialog.Close>
-						</Dialog.Content>
-					</Dialog.Root>
-				{:else if stage !== 'loading'}
+								</li>{/if}
+						</ol>
+						<Dialog.Close>
+							{#snippet child({ props })}<Button {...props}>
+									{nl ? 'Begrepen' : 'Got it'}
+								</Button>{/snippet}
+						</Dialog.Close>
+					</Dialog.Content>
+				</Dialog.Root>
+			{/snippet}
+			{#snippet workoutOptions()}
+				{#if connecting}
+					<p role="status">{m.loading()}</p>
+				{:else if stage !== 'loading' && stage !== 'ready'}
 					{#if stage === 'rest' && !campaign}
 						<Button variant="outline" onclick={() => skip()}>
 							{nl ? 'Rust overslaan' : 'Skip rest'}
@@ -1757,8 +1732,12 @@
 		gap: 0.375rem;
 	}
 	header.pane {
+		position: relative;
+		overflow: hidden;
+		flex-wrap: nowrap;
 		width: min(100%, 25rem);
-		gap: 0.375rem 0;
+		gap: 0;
+		padding-bottom: 0.625rem;
 		container-type: inline-size;
 	}
 	.transport,
@@ -1777,7 +1756,9 @@
 		color: #b6c3cb;
 	}
 	header :global([role='progressbar']) {
-		flex-basis: 100%;
+		position: absolute;
+		inset: auto 0 0;
+		border-radius: 0;
 		height: 0.25rem;
 	}
 	@container (max-width: 23rem) {
@@ -1844,16 +1825,16 @@
 	}
 	.exercise-actions :global(button) {
 		padding-inline: 0.375rem;
+		min-width: 0;
+	}
+	.exercise-actions :global(button:only-child) {
+		grid-column: 1 / -1;
 	}
 	.options:not(:has(> *)) {
 		display: none;
 	}
 	.identity h1 {
 		font-size: clamp(1.5rem, 3.2vw, 3.75rem);
-	}
-	.identity .guide {
-		color: white;
-		font-size: clamp(1rem, 1.3vw, 1.3rem);
 	}
 	.telemetry {
 		display: grid;

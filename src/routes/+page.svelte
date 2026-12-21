@@ -342,6 +342,7 @@
 				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
 			</svg>
 			<TodaySettings
+				hideAudioShortcut
 				onclear={() => {
 					clearAcknowledgements();
 					resetDraft();
@@ -494,7 +495,6 @@
 									<div data-testid="planner-start" class="flex flex-col gap-2">
 										{#if !hasToday}{@render startButton()}{/if}
 										<Customize choices={active} {seconds} {apply} />
-										<Plan {workout} workouts={data.workouts} />
 										{#if prepared.next}
 											<Button variant="link" href={overview}>
 												{nl ? 'Doel beheren' : 'Manage goal'} · {date(prepared.next.start)}

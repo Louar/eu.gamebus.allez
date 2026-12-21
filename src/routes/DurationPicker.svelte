@@ -34,6 +34,15 @@
 			</Button>
 		{/snippet}
 	</Popover.Trigger>
+	{#if open}
+		<Popover.Portal>
+			<div
+				aria-hidden="true"
+				class="fixed inset-0 bg-black/10 backdrop-blur-xs"
+				data-testid="duration-backdrop"
+			></div>
+		</Popover.Portal>
+	{/if}
 	<Popover.Content
 		aria-label={nl ? 'Tijd per training' : 'Time per workout'}
 		class="max-h-[80dvh] w-[min(94vw,25rem)] overflow-auto rounded-2xl"
@@ -42,9 +51,10 @@
 			trigger?.focus({ preventScroll: true });
 		}}
 	>
-		<TimePerWorkout bind:seconds />
+		<TimePerWorkout compact bind:seconds />
 		<Button
-			class="start-workout min-h-11"
+			variant="default"
+			class="min-h-11"
 			onclick={() => {
 				apply(seconds);
 				open = false;

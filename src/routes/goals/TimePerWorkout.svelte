@@ -5,12 +5,18 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { timeLabel } from './edit-labels.js';
 
-	let { seconds = $bindable(), max = 1800 }: { seconds: number; max?: number } = $props();
+	let {
+		seconds = $bindable(),
+		max = 1800,
+		compact = false
+	}: { seconds: number; max?: number; compact?: boolean } = $props();
 </script>
 
 <Field.Field class="gap-2">
-	<div class="flex flex-wrap items-baseline justify-between gap-x-2">
-		<Field.Title>{getLocale() === 'nl' ? 'Duur per training' : 'Time per workout'}</Field.Title>
+	<div class={compact ? 'text-center' : 'flex flex-wrap items-baseline justify-between gap-x-2'}>
+		{#if !compact}<Field.Title>
+				{getLocale() === 'nl' ? 'Duur per training' : 'Time per workout'}
+			</Field.Title>{/if}
 		<strong class="text-lg tabular-nums" aria-live="polite">{timeLabel(seconds)}</strong>
 	</div>
 	<QuickCounter

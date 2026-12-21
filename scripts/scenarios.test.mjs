@@ -73,10 +73,11 @@ test(
 			viewport: { width: 320, height: 640 }
 		});
 		const page = await context.newPage();
-		await page.addInitScript(() =>
-			Object.defineProperty(crypto, 'randomUUID', { value: undefined })
-		);
-		const speech = page.getByRole('radio', { name: 'Voice + cues' });
+		await page.addInitScript(() => {
+			Object.defineProperty(crypto, 'randomUUID', { value: undefined });
+			Object.defineProperty(speechSynthesis, 'getVoices', { value: () => [{ lang: 'en-GB' }] });
+		});
+		const sound = page.getByRole('combobox', { name: 'Sound mode' });
 		const theme = (name) => page.getByRole('radio', { name, exact: true });
 		await page.goto('/', { waitUntil: 'networkidle' });
 		await page.evaluate(async () => {
@@ -93,7 +94,7 @@ test(
 		await live.goto('/', { waitUntil: 'networkidle' });
 		await live.evaluate(async () => (await import('/src/lib/offline.ts')).workoutBusy.set(true));
 		await open();
-		await expect(speech).toBeChecked();
+		await expect(sound).toHaveText('Cues and spoken coaching');
 		await expect(theme('System')).toBeChecked();
 		await page.emulateMedia({ colorScheme: 'dark' });
 		await expect(page.locator('html')).toHaveClass(/dark/);
@@ -108,10 +109,11 @@ test(
 		await expect(page.getByRole('radio', { name: 'First visit' })).toBeFocused();
 		await expect(page.getByRole('radio', { name: 'Goal reached' })).toBeInViewport();
 		await theme('Dark').click();
-		await theme('Cues only').click();
+		await sound.click();
+		await page.getByRole('option', { name: 'Cues only' }).click();
 		await page.goto('/workouts/', { waitUntil: 'networkidle' });
 		await open();
-		await expect(speech).not.toBeChecked();
+		await expect(sound).toHaveText('Cues only');
 		await expect(theme('Dark')).toBeChecked();
 		for (const name of ['Sample history (2 years)', 'Returning after a break', 'Goal reached']) {
 			await page.getByRole('radio', { name }).click();
@@ -134,7 +136,7 @@ test(
 		await expect(toggle).not.toBeChecked();
 		await expect(page.getByRole('switch', { name: 'Save workouts locally' })).toBeChecked();
 		await expect(theme('Light')).toBeChecked();
-		await expect(speech).toBeChecked();
+		await expect(sound).toHaveText('Cues and spoken coaching');
 		const saving = page.getByRole('switch', { name: 'Save workouts locally' });
 		await page.evaluate(() => {
 			const original = Storage.prototype.setItem;

@@ -4,11 +4,17 @@ import { get } from 'svelte/store';
 import { preferences } from './preferences';
 import { encodeWorkout, type Workout } from './workout';
 import { exactWorkout } from './calendar';
+import { getLocale } from './paraglide/runtime.js';
+import { coachingVoice } from './workout-audio';
 
 export function primeAudio() {
 	if (!get(preferences).speech) return;
+	const voice = coachingVoice(getLocale());
+	if (!voice) return;
 	try {
 		const unlock = new SpeechSynthesisUtterance(' ');
+		unlock.voice = voice;
+		unlock.lang = voice.lang;
 		unlock.volume = 0;
 		window.speechSynthesis.speak(unlock);
 	} catch {
