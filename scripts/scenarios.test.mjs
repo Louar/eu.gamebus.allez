@@ -84,7 +84,7 @@ test(
 			await history.setRecording(true);
 			await history.saveDraft('real', { private: true });
 		});
-		const open = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+		const open = () => page.getByRole('button', { name: 'Settings', exact: true }).first().click();
 		const toggle = page.getByRole('switch', { name: 'Prototyping' });
 		const live = await page.context().newPage();
 		await live.goto('/', { waitUntil: 'networkidle' });
@@ -151,5 +151,23 @@ test(
 		await saving.click();
 		await expect(saving).not.toBeChecked();
 		await expect(page.getByText(/Could not update local saving/)).toHaveCount(0);
+		await page.evaluate(() => {
+			const original = Storage.prototype.setItem;
+			Storage.prototype.setItem = function (key, value) {
+				if (this === localStorage && key === 'alez.prototype') {
+					throw new DOMException('Storage blocked', 'SecurityError');
+				}
+				return original.call(this, key, value);
+			};
+		});
+		await toggle.click();
+		await expect(page.getByText('This demo is active only in this tab.')).toBeVisible();
+		assert.equal(await page.evaluate(() => localStorage.getItem('alez.prototype')), null);
+		await toggle.click();
+		await expect(page.getByText(/Prototyping ·/)).toHaveCount(0);
+		await expect(page.getByRole('heading', { name: 'No active goal' })).toBeVisible();
+		await open();
+		await expect(toggle).not.toBeChecked();
+		await expect(theme('Light')).toBeChecked();
 	}
 );

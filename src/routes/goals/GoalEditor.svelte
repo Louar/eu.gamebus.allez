@@ -13,7 +13,7 @@
 	import QuickCounter from '#lib/QuickCounter.svelte';
 	import GoalDate from './GoalDate.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { Timer, Check, ChevronDown, ListOrdered, X } from '@lucide/svelte';
+	import { ChevronDown, X } from '@lucide/svelte';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -113,7 +113,9 @@
 	<Dialog.Title>
 		{editing ? m.edit_title() : nl ? 'Persoonlijk doel instellen' : 'Set a personal goal'}
 	</Dialog.Title>
-	<Dialog.Description class="sr-only">{m.goal_hint()}</Dialog.Description>
+	<Dialog.Description>
+		{nl ? 'Je kunt je doel later altijd aanpassen.' : 'You can always change your goal later.'}
+	</Dialog.Description>
 	<Dialog.Close>
 		{#snippet child({ props })}
 			<Button
@@ -178,9 +180,6 @@
 				</div>
 			{/if}
 		</Field.Set>
-		<p class="text-sm text-muted-foreground">
-			{nl ? 'Je kunt je doel later altijd aanpassen.' : 'You can always change your goal later.'}
-		</p>
 		{#if editing?.minimumQuality !== undefined}<p>
 				{m.edit_threshold({ n: editing.minimumQuality })}
 			</p>{/if}
@@ -219,7 +218,7 @@
 					<Button
 						{...props}
 						type="button"
-						variant="ghost"
+						variant="secondary"
 						class="group h-auto min-h-11 w-full justify-between whitespace-normal"
 					>
 						{nl ? 'Meer opties' : 'More options'}
@@ -242,28 +241,28 @@
 						/>
 					</div>
 				</Field.Field>
-				<Field.Set class="gap-3">
-					<Field.Legend>{m.goal_per()}</Field.Legend>
+				<Field.Field orientation="horizontal">
+					<Field.Title id="workout-focus">{nl ? 'Trainingsfocus' : 'Workout focus'}</Field.Title>
 					<ToggleGroup.Root
 						type="single"
-						spacing={1}
-						class="workout-modes w-full rounded-xl bg-muted p-1"
-						aria-label={m.edit_measure()}
-						value={byTime ? 'minutes' : 'steps'}
-						onValueChange={(v: string) => {
-							if (v) byTime = v === 'minutes';
-						}}
+						variant="outline"
+						class="ml-auto"
+						aria-labelledby="workout-focus"
+						bind:value={
+							() => (byTime ? 'minutes' : 'steps'),
+							(v: string) => {
+								if (v) byTime = v === 'minutes';
+							}
+						}
 					>
-						<ToggleGroup.Item class="h-11 flex-1 rounded-lg" value="steps">
-							{#if !byTime}<Check />{:else}<ListOrdered />{/if}{getLocale() === 'nl'
-								? 'Oefeningen'
-								: 'Exercises'}
+						<ToggleGroup.Item class="h-11 px-2" value="steps">
+							{nl ? 'Oefeningen' : 'Exercises'}
 						</ToggleGroup.Item>
-						<ToggleGroup.Item class="h-11 flex-1 rounded-lg" value="minutes">
-							{#if byTime}<Check />{:else}<Timer />{/if}{m.edit_duration()}
+						<ToggleGroup.Item class="h-11 px-2" value="minutes">
+							{m.edit_duration()}
 						</ToggleGroup.Item>
 					</ToggleGroup.Root>
-				</Field.Set>
+				</Field.Field>
 				{#if showSimulation && change}<Simulation {data} {today} goal={change.goal} />{/if}
 			</Collapsible.Content>
 		</Collapsible.Root>

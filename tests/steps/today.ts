@@ -278,6 +278,12 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await page.getByRole('button', { name: 'Customize' }).click();
 	const modal = page.getByRole('dialog');
 	await expect(modal.getByRole('switch')).toHaveCount(3);
+	const footer = modal.locator('[data-slot="dialog-footer"]');
+	const preview = footer.locator('[aria-live]');
+	const original = await preview.innerText();
+	const shuffle = footer.getByRole('button', { name: 'Shuffle' });
+	await shuffle.click();
+	await expect(preview).not.toHaveText(original);
 	for (const name of ['Standing only', 'No jumping', 'Easier exercises']) {
 		const preference = modal.getByRole('switch', { name });
 		await preference.press('Space');
@@ -286,6 +292,19 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	const options = modal.getByRole('button', { name: 'More options' });
 	await options.click();
 	await expect(options).toHaveAttribute('aria-expanded', 'true');
+	const included = modal.getByRole('group', { name: 'Included exercises' }).getByRole('switch');
+	await expect(included.and(modal.locator('[aria-checked="true"]'))).toHaveCount(1);
+	await expect(modal.locator('#group-upper')).toBeDisabled();
+	await expect(modal.locator('#group-full')).not.toBeChecked();
+	await expect(modal.locator('#exclude-plank')).toBeDisabled();
+	await expect(modal.locator('#exclude-jumping-jack')).not.toBeChecked();
+	const squat = modal.locator('#exclude-squat');
+	await expect(squat).toBeChecked();
+	await squat.click();
+	await expect(squat).not.toBeChecked();
+	await squat.click();
+	await expect(modal.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+	await expect(shuffle).toBeDisabled();
 	await options.click();
 	for (const name of ['30 sec', '2 min', '5 min', '10 min'])
 		await modal.getByRole('radio', { name, exact: true }).click();
@@ -296,8 +315,17 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	const home = page.url();
 	await setGoal.click();
 	await expect(modal).toHaveAccessibleName('Set a personal goal');
+	await expect(modal).toHaveAccessibleDescription('You can always change your goal later.');
 	await expect(modal.getByText('Try it on recent workouts')).toHaveCount(0);
 	await modal.getByRole('button', { name: 'More options' }).click();
+	const exercises = modal.getByRole('radio', { name: 'Exercises' });
+	await exercises.click();
+	await exercises.click();
+	await expect(exercises).toBeChecked();
+	await expect(modal.getByRole('slider', { name: 'Duration' })).toHaveCount(0);
+	await modal.getByRole('radio', { name: 'Duration' }).click();
+	await modal.getByRole('radio', { name: 'Duration' }).press('Space');
+	await expect(modal.getByRole('radio', { name: 'Duration' })).toBeChecked();
 	await expect(
 		modal.getByRole('button', { name: 'Enable tracking and set goal' })
 	).toBeInViewport();
@@ -360,6 +388,11 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	const toggle = page.getByRole('switch', { name: 'Prototyping' });
 	await settings.click();
 	await expect(toggle).not.toBeChecked();
+	await page.evaluate(() => {
+		Object.defineProperty(navigator, 'locks', {
+			value: { request: () => Promise.reject(new DOMException('Denied', 'SecurityError')) }
+		});
+	});
 	await toggle.click();
 	await expect(page.getByRole('radio', { name: 'First visit' })).toBeChecked();
 	await expect(page.getByRole('switch', { name: 'Save workouts locally' })).not.toBeChecked();

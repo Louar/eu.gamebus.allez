@@ -3,11 +3,13 @@
 	import { ArrowUpRight, ChevronDown, Shuffle, SlidersHorizontal } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { exercises } from './motion.ts';
+	import { members } from './exercise-categories.ts';
 	import { quickLimits } from './minimal-workout.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { name, groupName } from './words.js';
@@ -45,6 +47,10 @@
 	let draft = $state<Choices>();
 	let duration = $state(30);
 	const options = $derived(draft ? replacementOptions(draft) : []);
+	const compatible = $derived(
+		draft ? replacementOptions({ ...draft, excludedExercises: [], excludedGroups: [] }) : []
+	);
+	const selectable = $derived(draft ? replacementOptions({ ...draft, excludedExercises: [] }) : []);
 	const prepared = $derived(draft && customize(choices, draft));
 	const count = $derived(
 		Math.max(duration === seconds ? minimum : 1, intervalCount(choices, duration))
@@ -57,8 +63,8 @@
 		}
 		open = value;
 	}
-	function toggle<T>(values: T[] = [], id: T, checked: boolean) {
-		return checked ? [...values, id] : values.filter((value) => value !== id);
+	function exclusions<T>(values: T[] = [], id: T, included: boolean) {
+		return included ? values.filter((value) => value !== id) : [...values, id];
 	}
 </script>
 
@@ -71,7 +77,7 @@
 		{/snippet}
 	</Dialog.Trigger>
 	<Dialog.Content
-		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl p-0"
+		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl p-0 [&>[data-slot=dialog-close]]:top-2 [&>[data-slot=dialog-close]]:right-2 [&>[data-slot=dialog-close]]:size-10"
 	>
 		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 			<Dialog.Title>{nl ? 'Training aanpassen' : 'Customize workout'}</Dialog.Title>
@@ -81,8 +87,8 @@
 		</Dialog.Header>
 		{#if draft}
 			{@const edit = draft}
-			<div class="overflow-y-auto overscroll-contain px-5 py-4">
-				<Field.Group class="gap-3">
+			<div class="min-h-0 overflow-y-auto overscroll-contain">
+				<Field.Group class="gap-3 px-5 py-4">
 					<QuickCounter
 						clock
 						label={nl ? 'Trainingsduur' : 'Workout duration'}
@@ -122,7 +128,7 @@
 							{#snippet child({ props })}
 								<Button
 									{...props}
-									variant="ghost"
+									variant="secondary"
 									class="group h-auto min-h-11 w-full justify-between whitespace-normal"
 								>
 									{nl ? 'Meer opties' : 'More options'}<ChevronDown
@@ -142,24 +148,26 @@
 								/>
 								<Field.Set class="gap-0">
 									<Field.Legend>
-										{nl ? 'Spiergroepen uitsluiten' : 'Exclude muscle groups'}
+										{nl ? 'Inbegrepen spiergroepen' : 'Included muscle groups'}
 									</Field.Legend>
 									{#each muscleGroups as group (group)}
+										{@const available = members[group].some((id) => compatible.includes(id))}
 										<Field.Field orientation="horizontal">
 											<Field.Label for="group-{group}" class="min-h-11 flex-1 cursor-pointer">
 												{groupName(group)}
 											</Field.Label>
 											<Switch
 												id="group-{group}"
-												checked={edit.excludedGroups?.includes(group) ?? false}
+												disabled={!available}
+												checked={available && !edit.excludedGroups?.includes(group)}
 												onCheckedChange={(checked: boolean) =>
-													(edit.excludedGroups = toggle(edit.excludedGroups, group, checked))}
+													(edit.excludedGroups = exclusions(edit.excludedGroups, group, checked))}
 											/>
 										</Field.Field>
 									{/each}
 								</Field.Set>
 								<Field.Set class="gap-0">
-									<Field.Legend>{nl ? 'Oefeningen uitsluiten' : 'Exclude exercises'}</Field.Legend>
+									<Field.Legend>{nl ? 'Inbegrepen oefeningen' : 'Included exercises'}</Field.Legend>
 									{#each exercises as id (id)}
 										<Field.Field orientation="horizontal">
 											<Field.Label for="exclude-{id}" class="min-h-11 flex-1 cursor-pointer">
@@ -167,9 +175,14 @@
 											</Field.Label>
 											<Switch
 												id="exclude-{id}"
-												checked={edit.excludedExercises?.includes(id) ?? false}
+												disabled={!selectable.includes(id)}
+												checked={options.includes(id)}
 												onCheckedChange={(checked: boolean) =>
-													(edit.excludedExercises = toggle(edit.excludedExercises, id, checked))}
+													(edit.excludedExercises = exclusions(
+														edit.excludedExercises,
+														id,
+														checked
+													))}
 											/>
 										</Field.Field>
 									{/each}
@@ -177,21 +190,9 @@
 							</Field.Group>
 						</Collapsible.Content>
 					</Collapsible.Root>
-					{#if prepared?.list.length}
-						<Field.Description aria-live="polite">
-							{prepared.list.slice(0, count).map(name).join(' · ')}
-						</Field.Description>
-						<Button
-							variant="secondary"
-							class="min-h-11"
-							disabled={options.length < 2}
-							onclick={() => {
-								if (prepared) edit.list = shuffleSequence(prepared, duration);
-							}}
-						>
-							<Shuffle data-icon="inline-start" />{nl ? 'Husselen' : 'Shuffle'}
-						</Button>
-					{/if}
+					<!-- <div class="flex items-center gap-3 text-sm text-muted-foreground">
+						<Separator class="flex-1" />{nl ? 'of' : 'or'}<Separator class="flex-1" />
+					</div>
 					<Button
 						variant="ghost"
 						class="min-h-11 whitespace-normal"
@@ -200,10 +201,18 @@
 						{nl ? 'Zelf een training maken' : 'Build your own workout'}<ArrowUpRight
 							data-icon="inline-end"
 						/>
-					</Button>
+					</Button> -->
 				</Field.Group>
 			</div>
-			<Dialog.Footer class="flex-row flex-wrap justify-end border-t px-5 py-4">
+			<Dialog.Footer class="flex-row flex-wrap items-center border-t px-5 py-4">
+				{#if prepared?.list.length}
+					<p
+						class="max-h-20 w-full overflow-y-auto text-center text-sm text-muted-foreground"
+						aria-live="polite"
+					>
+						{prepared.list.slice(0, count).map(name).join(' · ')}
+					</p>
+				{/if}
 				{#if !options.length}
 					<p role="alert" class="w-full text-sm text-destructive">
 						{nl
@@ -220,13 +229,18 @@
 						{nl ? `Rust aanpassen naar ${limit} sec` : `Reduce rest to ${limit} sec`}
 					</Button>
 				{/if}
-				<Dialog.Close>
-					{#snippet child({ props })}
-						<Button {...props} variant="ghost" class="h-11">{nl ? 'Annuleren' : 'Cancel'}</Button>
-					{/snippet}
-				</Dialog.Close>
 				<Button
-					class="h-11"
+					variant="outline"
+					class="min-h-11"
+					disabled={options.length < 2}
+					onclick={() => {
+						if (prepared) edit.list = shuffleSequence(prepared, duration);
+					}}
+				>
+					<Shuffle data-icon="inline-start" />{nl ? 'Husselen' : 'Shuffle'}
+				</Button>
+				<Button
+					class="h-auto min-h-11 flex-1 whitespace-normal"
 					disabled={!options.length || edit.rest > limit}
 					onclick={() => {
 						if (!prepared?.list.length || edit.rest > limit) return;

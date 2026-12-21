@@ -4,7 +4,6 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Monitor from '@lucide/svelte/icons/monitor';
-	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Settings from '@lucide/svelte/icons/settings';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -19,7 +18,14 @@
 	import { clearLocalData, recording, setRecording } from './history';
 	import { preferences, preferredModel, remember, saving } from './preferences';
 	import type { Model } from './offline';
-	import { scenario, scenarios, selectScenario, scenarioLabel, type Scenario } from './scenarios';
+	import {
+		scenario,
+		scenarios,
+		selectScenario,
+		scenarioLabel,
+		tabOnly,
+		type Scenario
+	} from './scenarios';
 
 	let {
 		open = $bindable(false),
@@ -37,7 +43,7 @@
 		{ value: 'system', label: nl ? 'Systeem' : 'System', Icon: Monitor }
 	];
 	let revealScenarios = false;
-	let scenarioError = $state(false);
+	let scenarioError = $state('');
 	let recordingError = $state(false);
 	let temporary = $state<Partial<Record<keyof typeof labels, boolean>>>({});
 	let model = $state<Model>('mediapipe');
@@ -48,29 +54,30 @@
 		sound: m.setup_sound(),
 		speech: nl ? 'Gesproken coaching' : 'Spoken coaching'
 	};
-	function updatePageState(state: App.PageState) {
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- already on this URL, including its base and launch parameters
-		return goto(page.url.href, { shallow: true, replace: true, persistState: true, state });
-	}
+	const revealKey = 'alez.chooseScenario';
 	async function switchScenario(next?: Scenario) {
 		if (busy) return;
 		busy = true;
-		scenarioError = false;
+		scenarioError = '';
 		notice = nl
 			? 'Wisselen zodra actieve trainingen zijn afgelopen.'
 			: 'Switching when active workouts finish.';
 		try {
 			await selectScenario(next);
-			if (!scenario && next) {
-				// Reload into the isolated namespace without requiring session storage.
-				await updatePageState({ ...page.state, chooseScenario: true });
-			}
-			location.reload();
-		} catch {
+		} catch (error) {
 			busy = false;
 			notice = '';
-			scenarioError = true;
+			scenarioError = error instanceof Error ? error.name : 'Error';
+			return;
 		}
+		if (!scenario && next) {
+			try {
+				sessionStorage.setItem(revealKey, '1');
+			} catch {
+				// Session storage is optional; the demo switch already succeeded.
+			}
+		}
+		location.reload();
 	}
 	let notice = $state('');
 	let confirming = $state(false);
@@ -92,11 +99,14 @@
 		}
 	}
 	onMount(() => {
-		if (scenario && 'chooseScenario' in page.state) {
-			const { chooseScenario, ...rest } = page.state;
-			void updatePageState(rest);
-			revealScenarios = !!chooseScenario;
-			open = true;
+		try {
+			if (scenario && sessionStorage.getItem(revealKey)) {
+				sessionStorage.removeItem(revealKey);
+				revealScenarios = true;
+				open = true;
+			}
+		} catch {
+			// The selector remains available through Settings.
 		}
 		if (page.url.searchParams.get('model') === 'movenet') model = 'movenet';
 		else void preferredModel().then((choice) => (model = choice));
@@ -140,7 +150,7 @@
 			selected.focus();
 			group?.scrollIntoView({ block: 'center' });
 		}}
-		class="max-h-[min(92vh,92dvh)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-md"
+		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-md [&>[data-slot=dialog-close]]:top-2 [&>[data-slot=dialog-close]]:right-2 [&>[data-slot=dialog-close]]:size-10"
 	>
 		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 			<Dialog.Title>{m.setup_settings()}</Dialog.Title>
@@ -152,7 +162,7 @@
 						: 'Changes are saved automatically.'}
 			</Dialog.Description>
 		</Dialog.Header>
-		<div class="flex flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4">
+		<Field.Group class="min-h-0 gap-4 overflow-y-auto overscroll-contain px-5 py-4">
 			<Field.Group class="gap-2">
 				<h2 class="font-semibold">{nl ? 'Training' : 'Workout'}</h2>
 				{#each choices as key (key)}
@@ -213,13 +223,13 @@
 						</ToggleGroup.Item>
 					</ToggleGroup.Root>
 				</Field.Field>
-				<Field.Field>
+				<Field.Field orientation="horizontal">
 					<Field.Title id="theme-label">{nl ? 'Thema' : 'Theme'}</Field.Title>
 					<ToggleGroup.Root
 						type="single"
 						variant="outline"
 						aria-labelledby="theme-label"
-						class="w-full"
+						class="ml-auto"
 						bind:value={
 							() => userPrefersMode.current,
 							(value: string) => {
@@ -229,14 +239,10 @@
 						}
 					>
 						{#each themes as { value, label, Icon } (value)}
-							<ToggleGroup.Item
-								{value}
-								class="group h-14 min-w-0 flex-1 flex-col gap-1 px-1 sm:h-11 sm:flex-row"
-							>
+							<ToggleGroup.Item {value} class="group size-11" aria-label={label} title={label}>
 								<Icon
 									class="motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-aria-checked:scale-110 motion-safe:group-aria-checked:-rotate-12"
 								/>
-								{label}
 							</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
@@ -335,11 +341,18 @@
 						? 'Wisselen herstart alleen de demo. Schakel uit om je eigen gegevens te herstellen.'
 						: 'Switching resets only the demo. Turn off to restore your own data.'}
 				</Field.Description>
+				{#if tabOnly}
+					<Field.Description>
+						{nl
+							? 'Dit prototype is alleen actief in dit tabblad.'
+							: 'This demo is active only in this tab.'}
+					</Field.Description>
+				{/if}
 				{#if scenarioError}
 					<Field.Error role="alert">
 						{nl
-							? 'Wisselen van demo is mislukt. Controleer je browseropslag en probeer opnieuw.'
-							: 'Could not switch demos. Check browser storage and try again.'}
+							? 'Open Alez rechtstreeks in je browser en sta websitegegevens toe.'
+							: 'Open Alez directly in your browser and allow site data.'} ({scenarioError})
 					</Field.Error>
 				{/if}
 				{#if scenario}
@@ -367,6 +380,6 @@
 					</ToggleGroup.Root>
 				{/if}
 			</Field.Group>
-		</div>
+		</Field.Group>
 	</Dialog.Content>
 </Dialog.Root>
