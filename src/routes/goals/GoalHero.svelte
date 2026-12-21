@@ -80,6 +80,36 @@
 		return lines;
 	});
 
+	let pointerAngle = $state<number>();
+	function trackTicks(svg: SVGSVGElement) {
+		const surface = svg.closest<HTMLElement>('.goal-banner, button.dial')!;
+		function clear() {
+			pointerAngle = undefined;
+		}
+		function move(event: PointerEvent) {
+			if (event.pointerType === 'touch') return clear();
+			const { left, top, width } = svg.getBoundingClientRect();
+			const x = event.clientX - left - width / 2;
+			const y = event.clientY - top - width / 2;
+			const radius = Math.hypot(x, y) / width;
+			if (radius < 0.33 || radius > 0.49) return clear();
+			pointerAngle = (((Math.atan2(x, -y) + turn) % turn) * 360) / turn;
+		}
+		surface.addEventListener('pointermove', move);
+		surface.addEventListener('pointerleave', clear);
+		return () => {
+			surface.removeEventListener('pointermove', move);
+			surface.removeEventListener('pointerleave', clear);
+		};
+	}
+
+	function tickScale(angle: number) {
+		if (pointerAngle === undefined) return 1;
+		const distance = Math.abs(angle - pointerAngle);
+		const proximity = Math.max(0, 1 - Math.min(distance, 360 - distance) / 18);
+		return 1 + 0.65 * proximity ** 2;
+	}
+
 	function inspect(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
 		const { left, top, width } = event.currentTarget.getBoundingClientRect();
 		const x = event.clientX - left - width / 2;
@@ -199,7 +229,13 @@
 </div>
 
 {#snippet dial()}
-	<svg aria-hidden="true" viewBox="0 0 240 240" stroke-linecap="round" stroke-width="3.9">
+	<svg
+		{@attach trackTicks}
+		aria-hidden="true"
+		viewBox="0 0 240 240"
+		stroke-linecap="round"
+		stroke-width="3.9"
+	>
 		{#each ticks as tick (tick.i)}
 			<g transform="rotate({tick.angle} 120 120)">
 				<line
@@ -211,6 +247,7 @@
 					class:near={tick.index === hovered}
 					stroke={tick.index < row.count ? tick.color : '#474d51'}
 					style:--tick={tick.i}
+					style:--scale={tickScale(tick.angle)}
 				/>
 			</g>
 		{/each}
@@ -418,7 +455,6 @@
 	}
 	@keyframes ripple {
 		35% {
-			transform: translateY(-7px) scaleY(1.25);
 			stroke: #ffe0aa;
 		}
 	}
@@ -426,11 +462,11 @@
 		line {
 			transition:
 				stroke 0.3s,
-				transform 0.3s cubic-bezier(0.15, 1.8, 0.4, 1);
-			transform-origin: 120px 120px;
+				transform 140ms ease-out;
 		}
 		.lit {
 			transform-origin: 120px 24px;
+			transform: scaleY(var(--scale));
 			animation: light 0.23s calc(var(--tick) * 3ms) backwards;
 		}
 		:global(.goal-banner:is(:hover, :has(> button:focus-visible))) .lit,
@@ -438,9 +474,6 @@
 			animation:
 				light 0.23s calc(var(--tick) * 3ms) backwards,
 				ripple 380ms ease-in-out calc(var(--tick) * 7ms);
-		}
-		.dial:hover line.near.lit {
-			transform: translateY(-3px);
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
