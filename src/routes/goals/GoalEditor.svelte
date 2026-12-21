@@ -12,7 +12,7 @@
 	import QuickCounter from '#lib/QuickCounter.svelte';
 	import GoalDate from './GoalDate.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { ChevronDown, ListOrdered, Timer, X } from '@lucide/svelte';
+	import { ChevronDown, ListOrdered, ShieldCheck, Target, Timer, X } from '@lucide/svelte';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -110,7 +110,7 @@
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (!change || saving || reviewing) return;
-		if (change.review) {
+		if (enable || change.review) {
 			reviewToken = change.token;
 			reviewing = true;
 		} else void save(change.token);
@@ -191,10 +191,7 @@
 					</div>
 				{/if}
 			</div>
-			<strong class="text-center tabular-nums" aria-live="polite">{commitment(draft)}</strong>
 		</Field.Set>
-		{#if change}<p class="text-sm">{dateSummary(change.goal, today)}</p>{/if}
-		{#if enable}<p class="text-sm text-muted-foreground">{m.goal_local_privacy()}</p>{/if}
 		{#if initial?.minimumQuality !== undefined}<p>
 				{m.edit_threshold({ n: initial.minimumQuality })}
 			</p>{/if}
@@ -272,23 +269,24 @@
 		</Collapsible.Root>
 	</Field.Group>
 	<Dialog.Footer class="shrink-0 flex-col border-t px-5 py-4 sm:flex-col">
+		<div class="flex flex-col gap-1 text-center text-sm" aria-live="polite" aria-atomic="true">
+			<strong class="tabular-nums">{commitment(draft)}</strong>
+			{#if change}<span class="text-muted-foreground">{dateSummary(change.goal, today)}</span>{/if}
+		</div>
 		{#if error}<Field.Error>{error}</Field.Error>{/if}
 		<Button
 			type="submit"
 			class="h-auto min-h-11 w-full whitespace-normal"
 			disabled={!change || saving}
 		>
-			{enable
-				? nl
-					? 'Voortgang bijhouden en doel instellen'
-					: 'Enable tracking and set goal'
-				: change?.review
-					? m.edit_review()
-					: initial
-						? m.goal_save()
-						: nl
-							? 'Mijn doel instellen'
-							: 'Set my goal'}
+			<Target data-icon="inline-start" />
+			{change?.review
+				? m.edit_review()
+				: initial
+					? m.goal_save()
+					: nl
+						? 'Doel instellen'
+						: 'Set goal'}
 		</Button>
 	</Dialog.Footer>
 </form>
@@ -296,9 +294,37 @@
 <AlertDialog.Root bind:open={reviewing}>
 	<AlertDialog.Content class="max-h-[92dvh] overflow-y-auto">
 		<AlertDialog.Header>
-			<AlertDialog.Title>{m.edit_confirm()}</AlertDialog.Title>
+			{#if enable}<AlertDialog.Media><ShieldCheck /></AlertDialog.Media>{/if}
+			<AlertDialog.Title>
+				{enable
+					? nl
+						? 'Voortgang bijhouden op dit apparaat?'
+						: 'Track progress on this device?'
+					: m.edit_confirm()}
+			</AlertDialog.Title>
 			<AlertDialog.Description class="flex flex-col gap-3">
-				{#if change}
+				{#if enable}
+					<span>
+						{nl
+							? 'Om je voortgang te tonen bewaart Alez je doel en trainingsresultaten in deze browser. Denk aan de datum, duur, oefeningen en eventuele scores. Camerabeelden worden nooit opgeslagen.'
+							: 'To show your progress, Alez saves your goal and workout results in this browser. This includes dates, duration, exercises and any scores. Camera video is never saved.'}
+					</span>
+					<span>
+						{nl
+							? 'Je kunt het bijhouden uitschakelen en je gegevens verwijderen in Instellingen. Voor GameBus-trainingen worden resultaten apart met GameBus gedeeld.'
+							: 'You can turn off tracking and delete your data in Settings. GameBus workouts share results with GameBus separately.'}
+					</span>
+					{#if pending}<strong class="text-foreground">
+							{include
+								? nl
+									? 'Deze training wordt ook opgeslagen.'
+									: 'This workout will also be saved.'
+								: nl
+									? 'Deze training wordt niet opgeslagen.'
+									: 'This workout won’t be saved.'}
+						</strong>{/if}
+				{/if}
+				{#if change?.review}
 					<span>{dateSummary(change.goal, today)}</span>
 					<strong class="text-foreground">{commitment(change.goal, true)}</strong>
 					<span>
@@ -307,7 +333,7 @@
 				{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
-		{#if change}
+		{#if change?.review}
 			<Collapsible.Root>
 				<Collapsible.Trigger
 					class="group flex min-h-11 w-full items-center justify-between text-sm"
@@ -344,7 +370,11 @@
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action onclick={() => save(reviewToken)} disabled={saving}>
-				{m.goal_save()}
+				{enable
+					? nl
+						? 'Bijhouden inschakelen en opslaan'
+						: 'Enable tracking and save'
+					: m.goal_save()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

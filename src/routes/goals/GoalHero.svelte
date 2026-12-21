@@ -19,19 +19,28 @@
 		planLater,
 		review
 	}: {
-		goal: Goal;
 		returning?: boolean;
 		moved?: number;
-		row: ReturnType<typeof progress>[number];
 		plan?: { day: string; time: string; cue: string };
 	} & (
-		| { summary: string; start?: never; planLater?: never; review?: never }
 		| {
+				moved: number;
+				goal?: never;
+				row?: never;
 				summary?: never;
-				start: () => void;
-				planLater: () => void;
-				review: () => void;
+				start?: never;
+				planLater?: never;
+				review?: never;
 		  }
+		| ({ goal: Goal; row: ReturnType<typeof progress>[number] } & (
+				| { summary: string; start?: never; planLater?: never; review?: never }
+				| {
+						summary?: never;
+						start: () => void;
+						planLater: () => void;
+						review: () => void;
+				  }
+		  ))
 	) = $props();
 
 	const periods = {
@@ -43,22 +52,21 @@
 	const options = { month: 'short', day: 'numeric', timeZone: 'UTC' } as const;
 	const short = new Intl.DateTimeFormat(getLocale(), options);
 	const full = new Intl.DateTimeFormat(getLocale(), { ...options, weekday: 'short' });
-	const range = $derived(short.formatRange(new Date(row.start), new Date(row.end)));
-	const total = $derived(goal.minimumNrOfWorkouts);
-	const heading = $derived(goalHeading(goal, row.count, returning, getLocale() === 'nl'));
+	const range = $derived(row ? short.formatRange(new Date(row.start), new Date(row.end)) : '');
+	const total = $derived(goal?.minimumNrOfWorkouts ?? 1);
 	const activity = getLocale() === 'nl' ? 'Je hebt vandaag bewogen!' : 'You exercised today!';
-	const minutes = $derived((goal.minimumDuration ?? 0) / 60);
+	const minutes = $derived((goal?.minimumDuration ?? 0) / 60);
 	const exercises = $derived(
-		goal.minimumNrOfExercises === 1
+		goal?.minimumNrOfExercises === 1
 			? m.hero_one_exercise()
-			: goal.minimumNrOfExercises
+			: goal?.minimumNrOfExercises
 				? m.hero_exercises({ n: goal.minimumNrOfExercises })
 				: ''
 	);
 	const counted = $derived(
-		row.entries.flatMap(({ day, attempts }) =>
+		row?.entries.flatMap(({ day, attempts }) =>
 			attempts.filter((a) => a.matches).map(({ workout }) => ({ day, workout }))
-		)
+		) ?? []
 	);
 	let hovered = $state(-1);
 	const hit = $derived(counted[hovered]);
@@ -111,7 +119,7 @@
 		};
 	}
 
-	const celebrating = $derived(!!summary && row.met && !prefersReducedMotion.current);
+	const celebrating = $derived((!goal || (!!summary && row?.met)) && !prefersReducedMotion.current);
 	let pulseAngle = $state<number>();
 	function pulse() {
 		const timer = setInterval(() => {
@@ -183,67 +191,82 @@
 </script>
 
 <div class="hero">
-	<section class:compact={!!summary} class:celebrating>
+	<section class:compact={!goal || !!summary} class:celebrating>
 		<canvas aria-hidden="true" {@attach wave}></canvas>
-		<div class="goal-period">
-			<Target size={20} />
-			<span class="overline">{periods[goal.period]()}</span>
-			<span class="dates">· <span class="overline">{range}</span></span>
-		</div>
-		<h2>{moved && !row.met ? activity : heading.title}</h2>
-		{#if moved}<div class="terms">
-				{row.met ? activity : ''}
-				{duration(moved)} · {getLocale() === 'nl' ? 'vandaag' : 'today'}
-			</div>{/if}
-		{#if summary}
-			<div class="terms">{summary} · {getLocale() === 'nl' ? 'Doel beheren' : 'Edit goal'}</div>
-			<div class="dial">{@render dial()}</div>
-		{:else}
+		{#if !goal || !row}
+			<div class="goal-period">
+				<Activity /><span>{getLocale() === 'nl' ? 'Vandaag' : 'Today'}</span>
+			</div>
+			<h2>{activity}</h2>
 			<div class="terms">
-				{#if row.met}
-					{heading.detail ?? range}
-				{:else}
-					{#if minutes}<span><Clock size={17} />{m.hero_duration({ n: minutes })}</span>{/if}
-					{#if exercises}<span><Dumbbell size={17} />{exercises}</span>{/if}
-					{#if goal.minimumQuality !== undefined}<span>
-							<Activity size={17} />{m.hero_form({ n: goal.minimumQuality })}
-						</span>{/if}
-				{/if}
+				<span>
+					<Clock size={16} />{duration(moved)}
+					{getLocale() === 'nl' ? 'in totaal' : 'total'}
+				</span>
 			</div>
-			<div class="actions">
-				{#if row.met}
-					<Button variant="outline" onclick={review}>
-						<Check data-icon="inline-start" />{m.hero_review()}
-					</Button>
-				{:else}
-					<Button data-variant="default" onclick={start}>
-						<Play fill="currentColor" data-icon="inline-start" />{minutes
-							? m.hero_start_minutes({ n: minutes })
-							: exercises
-								? m.hero_start_exercises({ exercises })
-								: m.hero_start()}
-					</Button>
-					<Button variant="outline" onclick={planLater}>
-						<CalendarDays data-icon="inline-start" />{plan ? m.hero_edit() : m.hero_plan()}
+			<div class="dial" aria-hidden="true">{@render dial()}</div>
+		{:else}
+			{@const heading = goalHeading(goal, row.count, returning, getLocale() === 'nl')}
+			<div class="goal-period">
+				<Target size={20} />
+				<span class="overline">{periods[goal.period]()}</span>
+				<span class="dates">· <span class="overline">{range}</span></span>
+			</div>
+			<h2>{moved && !row.met ? activity : heading.title}</h2>
+			{#if moved}<div class="terms">
+					{row.met ? activity : ''}
+					{duration(moved)} · {getLocale() === 'nl' ? 'vandaag' : 'today'}
+				</div>{/if}
+			{#if summary}
+				<div class="terms">{summary} · {getLocale() === 'nl' ? 'Doel beheren' : 'Edit goal'}</div>
+				<div class="dial">{@render dial()}</div>
+			{:else}
+				<div class="terms">
+					{#if row.met}
+						{heading.detail ?? range}
+					{:else}
+						{#if minutes}<span><Clock size={17} />{m.hero_duration({ n: minutes })}</span>{/if}
+						{#if exercises}<span><Dumbbell size={17} />{exercises}</span>{/if}
+						{#if goal.minimumQuality !== undefined}<span>
+								<Activity size={17} />{m.hero_form({ n: goal.minimumQuality })}
+							</span>{/if}
+					{/if}
+				</div>
+				<div class="actions">
+					{#if row.met}
+						<Button variant="outline" onclick={review}>
+							<Check data-icon="inline-start" />{m.hero_review()}
+						</Button>
+					{:else}
+						<Button data-variant="default" onclick={start}>
+							<Play fill="currentColor" data-icon="inline-start" />{minutes
+								? m.hero_start_minutes({ n: minutes })
+								: exercises
+									? m.hero_start_exercises({ exercises })
+									: m.hero_start()}
+						</Button>
+						<Button variant="outline" onclick={planLater}>
+							<CalendarDays data-icon="inline-start" />{plan ? m.hero_edit() : m.hero_plan()}
+						</Button>
+					{/if}
+				</div>
+				{#if plan && !row.met}
+					<Button variant="link" data-variant="link" onclick={planLater}>
+						{full.format(new Date(plan.day))} · {plan.time}{#if plan.cue}
+							· {plan.cue}{/if}
 					</Button>
 				{/if}
-			</div>
-			{#if plan && !row.met}
-				<Button variant="link" data-variant="link" onclick={planLater}>
-					{full.format(new Date(plan.day))} · {plan.time}{#if plan.cue}
-						· {plan.cue}{/if}
-				</Button>
+				<button
+					type="button"
+					class="dial"
+					aria-label={m.hero_dial({ count: row.count, total })}
+					onclick={review}
+					onpointermove={inspect}
+					onpointerleave={() => (hovered = -1)}
+				>
+					{@render dial()}
+				</button>
 			{/if}
-			<button
-				type="button"
-				class="dial"
-				aria-label={m.hero_dial({ count: row.count, total })}
-				onclick={review}
-				onpointermove={inspect}
-				onpointerleave={() => (hovered = -1)}
-			>
-				{@render dial()}
-			</button>
 		{/if}
 	</section>
 </div>
@@ -264,9 +287,9 @@
 					y1="34"
 					x2="120"
 					y2="14"
-					class:lit={tick.index < row.count}
+					class:lit={!row || tick.index < row.count}
 					class:near={tick.index === hovered}
-					stroke={tick.index < row.count ? tick.color : '#474d51'}
+					stroke={!row || tick.index < row.count ? tick.color : '#474d51'}
 					style:--tick={tick.i}
 					style:--scale={1 + 0.9 * strength * proximityTo(tick.angle, pointerAngle)}
 					style:--pulse={celebrating ? 1 + 0.28 * proximityTo(tick.angle, pulseAngle) : 1}
@@ -276,7 +299,9 @@
 		{/each}
 	</svg>
 	<span class="readout" class:inspect={hovered >= 0}>
-		{#if hovered < 0}
+		{#if !row}
+			<Check size="38cqi" strokeWidth={3} class="text-white" />
+		{:else if hovered < 0}
 			<strong style:font-size="{Math.min(24, 76 / `${row.count}${total}`.length)}cqi">
 				<span>{row.count}</span><em>/</em><span>{total}</span>
 			</strong>
@@ -319,7 +344,7 @@
 			inset 0 1px #ffffff17;
 	}
 	canvas,
-	.dial :global(svg) {
+	.dial > :global(svg) {
 		overflow: visible;
 		position: absolute;
 		inset: 0;

@@ -135,9 +135,24 @@ Then('I can decline the camera and complete the introduction privately', async (
 		.click();
 	await page.getByRole('button', { name: /^(Just right|Precies goed)$/ }).click();
 	await page.getByRole('button', { name: /^(Done|Klaar)$/ }).click();
-	await expect(start(page)).toBeVisible();
+	await expect(start(page)).toHaveText(
+		dutch ? 'Nog een training starten' : 'Start another workout'
+	);
+	const activity = page.locator('.hero .compact');
+	await expect(activity.getByRole('heading')).toHaveText(
+		dutch ? 'Je hebt vandaag bewogen!' : 'You exercised today!'
+	);
+	await expect(activity).toContainText('2 min');
+	await fits(page);
 	expect(await savedWorkouts(page)).toHaveLength(0);
 });
+
+async function confirmTracking(page: Page) {
+	await page.getByRole('dialog').getByRole('button', { name: 'Set goal', exact: true }).click();
+	const consent = page.getByRole('alertdialog', { name: 'Track progress on this device?' });
+	await expect(consent).toContainText('Camera video is never saved.');
+	await consent.getByRole('button', { name: 'Enable tracking and save' }).click();
+}
 
 async function completePrivateWorkout(page: Page, seconds: number) {
 	await start(page).click();
@@ -177,7 +192,7 @@ Then(
 		const include = modal.getByRole('checkbox', { name: 'Include this workout' });
 		await expect(include).not.toBeChecked();
 		if (records) await include.click();
-		await modal.getByRole('button', { name: 'Enable tracking and set goal' }).click();
+		await confirmTracking(page);
 		await expect(modal).toBeHidden();
 		await page.getByRole('button', { name: 'Done', exact: true }).click();
 		await expect(start(page)).toBeVisible();
@@ -214,7 +229,7 @@ Then('I can extend twelve minutes to meet a fifteen minute goal', async ({ page 
 	const goalDuration = page.getByRole('slider', { name: 'Duration' });
 	for (let i = 0; i < 13; i++) await goalDuration.press('PageUp');
 	await expect(goalDuration).toHaveAttribute('aria-valuenow', '900');
-	await page.getByRole('button', { name: 'Enable tracking and set goal' }).click();
+	await confirmTracking(page);
 	await expect(start(page)).toHaveText('Start 15-min workout');
 	await page.getByRole('button', { name: 'Customize' }).click();
 	await page.getByRole('radio', { name: '10 min', exact: true }).click();
@@ -455,9 +470,9 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await setGoal.click();
 	await expect(modal).toHaveAccessibleName('Set a personal goal');
 	await expect(modal).toHaveAccessibleDescription('You can always change your goal later.');
-	await expect(modal).toContainText(
-		'Your results stay on this device. Camera video is never saved.'
-	);
+	await expect(modal).not.toContainText('Camera video is never saved.');
+	const goalFooter = modal.locator('[data-slot="dialog-footer"]');
+	await expect(goalFooter).toContainText('Starts today · No end date');
 	const duration = modal.getByRole('slider', { name: 'Duration' });
 	for (const seconds of [30, 120, 300, 600]) {
 		const name = seconds === 30 ? '30 sec' : `${seconds / 60} min`;
@@ -466,7 +481,7 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 		await expect(preset).toBeChecked();
 		await expect(duration).toHaveAttribute('aria-valuenow', String(seconds));
 		if (seconds === 30) await expect(modal).toContainText('1 min 30 s per week');
-		if (seconds === 120) await expect(modal).toContainText('6 minutes per week');
+		if (seconds === 120) await expect(goalFooter).toContainText('6 minutes per week');
 	}
 	await duration.press('ArrowLeft');
 	await expect(modal.getByRole('radio', { name: '10 min' })).not.toBeChecked();
@@ -485,9 +500,13 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await modal.getByRole('radio', { name: 'Duration' }).click();
 	await modal.getByRole('radio', { name: 'Duration' }).press('Space');
 	await expect(modal.getByRole('radio', { name: 'Duration' })).toBeChecked();
-	await expect(
-		modal.getByRole('button', { name: 'Enable tracking and set goal' })
-	).toBeInViewport();
+	const submit = goalFooter.getByRole('button', { name: 'Set goal', exact: true });
+	await expect(submit.locator('svg')).toBeInViewport();
+	const draftSummary = await goalFooter.innerText();
+	await submit.click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+	await expect(goalFooter).toHaveText(draftSummary, { useInnerText: true });
+	expect(await page.evaluate(() => localStorage.getItem('alez.saveWorkouts'))).not.toBe('on');
 	await modal.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(setGoal).toBeFocused();
 	await expect(page.getByText('10 minutes', { exact: true })).toBeVisible();
@@ -495,7 +514,7 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await expect(setGoal).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Go to Today' })).toHaveCount(0);
 	await setGoal.click();
-	await modal.getByRole('button', { name: 'Enable tracking and set goal' }).click();
+	await confirmTracking(page);
 	await expect(modal).toBeHidden();
 	await expect(page).toHaveURL(home);
 	await page.getByRole('tab', { name: 'Today' }).click();

@@ -72,7 +72,6 @@
 	let hasToday = $state(false);
 	const index = $derived(progressIndex(data, today));
 	const moved = $derived(movedToday(data.workouts, today));
-	const acknowledgement = nl ? 'Je hebt vandaag bewogen!' : 'You exercised today!';
 	const returning = $derived(!moved && index.returning && $saving && !unavailable);
 	const gentle = $derived({ ...choices, easy: true, quiet: true, standing: true });
 	const offerReturn = $derived(
@@ -186,6 +185,7 @@
 	});
 	const row = $derived(index.days.get(today)?.slot?.row);
 	const startLabel = $derived.by(() => {
+		if (!goal && moved) return nl ? 'Nog een training starten' : 'Start another workout';
 		if (repeat) return nl ? 'Nog een keer' : 'Do it again';
 		if (offerReturn) return `${nl ? 'Rustig beginnen' : 'Start a gentle workout'} · ${lengthLabel}`;
 		if (!goal) return m.hero_start();
@@ -475,19 +475,19 @@
 										/>{/key}
 								</div>
 							{:else}
+								{#if moved}<GoalHero {moved} />{/if}
 								<section class="flex flex-col gap-3 pt-3 text-center">
-									<h2 class="text-2xl font-semibold tracking-tight">
-										{moved
-											? acknowledgement
-											: returning
+									{#if !moved}
+										<h2 class="text-2xl font-semibold tracking-tight">
+											{returning
 												? nl
 													? 'Welkom terug. Begin rustig.'
 													: 'Welcome back. Let’s start small.'
 												: nl
 													? 'Klaar om te bewegen?'
 													: 'Ready to move?'}
-									</h2>
-									{#if moved}<p>{clock(moved)} · {todayLabel}</p>{/if}
+										</h2>
+									{/if}
 									<div>
 										<DurationPicker {total} {lengthLabel} apply={(n: number) => apply(active, n)} />
 										<p class="text-sm text-muted-foreground">{preview}</p>
