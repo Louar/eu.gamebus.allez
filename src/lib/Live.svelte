@@ -23,6 +23,8 @@
 	import Volume from '@lucide/svelte/icons/volume-2';
 	import Camera from '@lucide/svelte/icons/camera';
 	import CameraOff from '@lucide/svelte/icons/camera-off';
+	import Info from '@lucide/svelte/icons/info';
+	import * as Popover from '#lib/components/ui/popover/index.js';
 	import Muted from '@lucide/svelte/icons/volume-x';
 	import { Session, encodeWorkout, type Workout } from './workout';
 	import {
@@ -47,7 +49,7 @@
 		type Effort
 	} from './history';
 	import { localDay, progress, meets } from './goals';
-	import { Tracker, type ExerciseId, type PoseFrame, type TrackingUpdate } from './motion';
+	import type { ExerciseId, PoseFrame, TrackingUpdate } from './motion';
 	import { camera } from './camera';
 	import { workoutAudio } from './workout-audio';
 	import { workoutBusy } from './offline';
@@ -56,7 +58,6 @@
 	import { members } from './exercise-categories';
 	import Skeleton from './Skeleton.svelte';
 	import Demo from './Demo.svelte';
-	import ExercisePicker from './ExercisePicker.svelte';
 	import Plan from '#lib/Plan.svelte';
 
 	let {
@@ -90,14 +91,7 @@
 	let virtual = 0,
 		gone = false;
 	let stage = $state<
-		| 'loading'
-		| 'recover'
-		| 'practice'
-		| 'countdown'
-		| 'exercise'
-		| 'rest'
-		| 'summary'
-		| 'finalizing'
+		'loading' | 'recover' | 'ready' | 'countdown' | 'exercise' | 'rest' | 'summary' | 'finalizing'
 	>('loading');
 	let paused = $state(false),
 		timer = $state(false),
@@ -108,7 +102,8 @@
 		noEasier = $state(false),
 		skipped = $state<ExerciseId>(),
 		exclusion = $state('');
-	let countdown = $state(3),
+	const setupSeconds = 5;
+	let countdown = $state(setupSeconds),
 		deadline = 0,
 		extension = $state(0);
 	let video: HTMLVideoElement | undefined, source: ReturnType<typeof camera> | undefined;
@@ -121,12 +116,7 @@
 	let image = $state.raw<PoseFrame | null>(null),
 		signal = $state.raw<TrackingUpdate | null>(null);
 	let lastCapture = -Infinity,
-		generation = 0,
-		practiceGeneration = 0;
-	let practice = $state<ExerciseId>(
-		untrack(() => workout.steps.find((s) => 'exercise' in s)!.exercise)
-	);
-	const tracker = new Tracker(untrack(() => practice));
+		generation = 0;
 	let count = $state(0),
 		held = $state(0),
 		quality = $state<number | null>(null);
@@ -299,15 +289,13 @@
 		};
 	}
 	let live = $state.raw(untrack(view));
-	const prep = $derived(stage === 'loading' || stage === 'countdown');
+	const prep = $derived(stage === 'loading' || stage === 'ready' || stage === 'countdown');
 	const activeId = $derived(
-		stage === 'practice'
-			? practice
-			: prep && !swapping
-				? live.workout.steps.find((s) => 'exercise' in s)!.exercise
-				: 'exercise' in live.step
-					? live.step.exercise
-					: live.nextExercise
+		prep && !swapping
+			? live.workout.steps.find((s) => 'exercise' in s)!.exercise
+			: 'exercise' in live.step
+				? live.step.exercise
+				: live.nextExercise
 	);
 	const total = $derived(
 		extension ||
@@ -370,59 +358,44 @@
 				session.start(deadline);
 				activity('start');
 			}
-		} else if (stage !== 'exercise' && stage !== 'rest' && stage !== 'practice') return;
-		if (stage !== 'practice') {
-			endClock = t;
-			session.tick(t);
-			sync();
-		}
-		if (!timer && (stage === 'practice' || stage === 'exercise') && t - lastCapture > 0.65) {
+		} else if (stage !== 'exercise' && stage !== 'rest') return;
+		endClock = t;
+		session.tick(t);
+		sync();
+		if (!timer && stage === 'exercise' && t - lastCapture > 0.65) {
 			receive(
 				{ timestamp: t, width: 1, height: 1, points: {}, missing: true, provider: model },
 				epoch()
 			);
 		}
 	}
-	const epoch = () => (stage === 'practice' ? -practiceGeneration - 1 : session.epoch);
+	const epoch = () => session.epoch;
 	function receive(frame: PoseFrame, token: number) {
 		if (
 			timer ||
 			paused ||
 			token !== epoch() ||
 			frame.timestamp <= lastCapture ||
-			(stage !== 'practice' && stage !== 'exercise')
+			stage !== 'exercise'
 		)
 			return;
 		lastCapture = frame.timestamp;
 		image = frame;
 		const previous = count + Math.floor(held);
-		if (stage === 'practice') {
-			signal = tracker.update(frame);
-			quality = tracker.roundQuality;
-			count += Number(signal.rep);
-			held += signal.held;
-		} else {
-			session.observe(frame, token);
-			if (session.update?.status === 'lost') eligible = false;
-			sync();
-		}
+		session.observe(frame, token);
+		if (session.update?.status === 'lost') eligible = false;
+		sync();
 		if (count + Math.floor(held) > previous) audio.rep();
 	}
-	function practiceMove(id: ExerciseId) {
-		stage = 'practice';
-		paused = false;
-		practice = id;
-		tracker.reset(id);
-		practiceGeneration++;
-		lastCapture = now();
-		count = held = 0;
-		quality = image = signal = null;
-		audio.stop();
-	}
 	function prepare() {
+		if (stage === 'loading' && !extension) {
+			stage = 'ready';
+			paused = false;
+			return;
+		}
 		stage = 'countdown';
 		live = view();
-		countdown = swapping || extension ? 10 : 3;
+		countdown = swapping || extension ? 10 : setupSeconds;
 		deadline = now() + countdown;
 		paused = document.hidden || !!panel;
 		image = signal = null;
@@ -451,7 +424,7 @@
 			video,
 			model,
 			resolve('/'),
-			() => !document.hidden && !paused && (stage === 'practice' || stage === 'exercise'),
+			() => !document.hidden && !paused && stage === 'exercise',
 			epoch,
 			receive,
 			(kind) => {
@@ -469,11 +442,11 @@
 		connecting = false;
 		lastCapture = now();
 		if (stage === 'loading') prepare();
-		else if (resume || stage === 'practice') play();
+		else if (resume) play();
 	}
 	function toggleCamera() {
 		const resume = !paused || !!error;
-		if (!timer && !error) {
+		if (!timer) {
 			cameraEnabled = false;
 			useTimer(resume);
 			return;
@@ -501,10 +474,6 @@
 		audio.stop();
 		paused = true;
 		if (stage === 'countdown') countdown = Math.max(0, deadline - now());
-		if (stage === 'practice') {
-			tracker.breakContinuity();
-			generation++;
-		}
 		if (stage === 'exercise' || stage === 'rest') {
 			endClock = now();
 			session.pause(endClock);
@@ -1117,10 +1086,8 @@
 				{#if lost}<div class="tracking-shade" data-testid="tracking-overlay"></div>{/if}
 			</div>
 			<header class="pane" data-testid="session-controls">
-				{#if !panel && !error && !connecting}
-					{#if stage === 'practice'}
-						<Button onclick={prepare}>{m.start_workout()}</Button>
-					{:else}
+				<div class="transport">
+					{#if panel !== 'end' && !error && !connecting && stage !== 'ready' && stage !== 'loading'}
 						<Button
 							size="icon-lg"
 							aria-label={paused ? m.resume() : m.pause()}
@@ -1130,50 +1097,52 @@
 							{#if paused}<Play />{:else}<Pause />{/if}
 						</Button>
 					{/if}
-				{/if}
-				<span class="font-mono" class:sr-only={stage === 'practice'} data-testid="workout-clock">
-					{clock(live.elapsed)}{#if total}/{clock(total)}{/if}
-				</span>
-				<Button
-					variant="ghost"
-					size="icon-lg"
-					aria-label={nl ? 'Camerahulp' : 'Camera assistance'}
-					title={nl ? 'Camerahulp' : 'Camera assistance'}
-					aria-pressed={!timer && !error}
-					disabled={!!panel}
-					onclick={toggleCamera}
-				>
-					{#if timer || error}<CameraOff />{:else}<Camera />{/if}
-				</Button>
-				<Button
-					variant="ghost"
-					size="icon-lg"
-					aria-label={m.setup_sound()}
-					title={m.setup_sound()}
-					aria-pressed={sound}
-					onclick={() => {
-						sound = !sound;
-						if (!sound) audio.stop();
-						else if (activeId) audio.prepare(activeId);
-					}}
-				>
-					{#if sound}<Volume />{:else}<Muted />{/if}
-				</Button>
-				<Button
-					variant="outline"
-					onclick={() => {
-						pause();
-						panel = 'end';
-					}}
-				>
-					{m.finish()}
-				</Button>
+					<span class="elapsed" data-testid="workout-clock">
+						{clock(live.elapsed)}{#if total}<span>/{clock(total)}</span>{/if}
+					</span>
+				</div>
+				<div class="tools">
+					<Button
+						variant="ghost"
+						size="icon-lg"
+						aria-label={nl ? 'Cameratracking' : 'Camera tracking'}
+						title={nl ? 'Cameratracking' : 'Camera tracking'}
+						aria-pressed={!timer}
+						disabled={!!panel}
+						onclick={toggleCamera}
+					>
+						{#if timer || error}<CameraOff />{:else}<Camera />{/if}
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon-lg"
+						aria-label={m.setup_sound()}
+						title={m.setup_sound()}
+						aria-pressed={sound}
+						onclick={() => {
+							sound = !sound;
+							if (!sound) audio.stop();
+							else if (activeId) audio.prepare(activeId);
+						}}
+					>
+						{#if sound}<Volume />{:else}<Muted />{/if}
+					</Button>
+					<Button
+						variant="outline"
+						onclick={() => {
+							pause();
+							panel = 'end';
+						}}
+					>
+						{m.finish()}
+					</Button>
+				</div>
 				{#if total}<Progress
 						value={(100 * live.elapsed) / total}
 						aria-label={m.active_time()}
 					/>{/if}
 			</header>
-			{#if !quick && !prep && stage !== 'practice'}
+			{#if !quick && !prep && panel !== 'end'}
 				<details class="pane circuit">
 					<summary>{m.round_progress({ round: live.round, step: live.stepIndex + 1 })}</summary>
 					{#each live.workout.steps as s, i (i)}<p
@@ -1192,68 +1161,100 @@
 			{/if}
 			{#if timer && activeId}
 				<div class="demonstration">
-					<Demo exercise={activeId} practice={stage === 'practice'} />
+					<Demo exercise={activeId} />
 				</div>
 			{/if}
-			<div class="pane identity" data-testid="current-exercise">
-				<small>
-					{stage === 'practice'
-						? m.practice_title()
-						: prep
-							? m.ready()
-							: stage === 'rest'
-								? m.rest_title()
-								: m.current_exercise()}
-				</small>
-				{#if stage === 'practice'}<ExercisePicker
-						label={m.practice_select()}
-						value={practice}
-						onchange={practiceMove}
-					/>
-				{:else}<h1 tabindex="-1" {@attach focusTitle}>
-						{stage === 'rest' ? m.rest_title() : activeId ? name(activeId) : m.ready()}
-					</h1>{/if}
-				{#if !timer && activeId}<Demo exercise={activeId} practice={stage === 'practice'} />{/if}
-				{#if activeId && stage !== 'rest'}
-					<p class="guide" class:sr-only={!timer && prep} role="status" data-testid="feedback">
-						{timer || prep ? movementGuide(activeId).movement : feedback(activeId, signal)}
-					</p>
-				{/if}
-				{#if !prep && stage !== 'practice' && live.nextExercise}<p data-testid="next">
-						{m.next_ex({ exercise: name(live.nextExercise) })}
-					</p>{/if}
-			</div>
-			<div class="pane telemetry" data-testid="exercise-progress">
-				<strong class="digits" data-testid="counter">
-					{#if paused && !error}{m.paused()}
-					{:else if prep}{Math.ceil(countdown)}
-					{:else if stage === 'rest'}<span data-testid="rest-clock">{clock(live.remaining)}</span>
-					{:else if stage === 'practice'}{timer
-							? ''
-							: staticExercise(practice)
-								? m.held_s({ n: Math.floor(held) })
-								: reps(count)}
-					{:else if timer || 'duration' in live.step}{clock(live.remaining)}
-					{:else if 'reps' in live.step}{m.rep_target({ now: count, target: live.step.reps })}
-					{:else if 'hold' in live.step}{m.hold_target({
-							now: Math.floor(live.current?.continuous ?? 0),
-							target: live.step.hold
-						})}{/if}
-				</strong>
-				{#if stage === 'exercise' && timer && 'reps' in live.step}<p>
-						{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
-					</p>{/if}
-				{#if !timer && (stage === 'exercise' || stage === 'practice')}
-					{#if stage === 'exercise' && 'duration' in live.step && activeId}<strong>
-							{staticExercise(activeId) ? m.held_s({ n: Math.floor(held) }) : reps(count)}
-						</strong>{/if}
-					<div class="quality" data-testid="quality-score" title={m.form_quality()}>
-						<Progress value={quality ?? 0} aria-label={m.form_quality()} />
-						<span class="sr-only">{m.form_quality()}: </span>
-						{quality === null ? m.not_scored() : `${quality}/100`}
+			{#if panel !== 'swap'}
+				<div class="pane identity" data-testid="current-exercise">
+					<div class="flex items-center justify-between gap-2">
+						<small>
+							{stage === 'ready'
+								? nl
+									? 'Eerste oefening'
+									: 'First exercise'
+								: prep
+									? m.ready()
+									: stage === 'rest'
+										? m.rest_title()
+										: m.current_exercise()}
+						</small>
+						{#if activeId && stage !== 'rest'}
+							{@const info = nl ? 'Oefeninstructies' : 'Exercise instructions'}
+							{#key activeId}
+								<Popover.Root>
+									<Popover.Trigger>
+										{#snippet child({ props })}
+											<Button
+												{...props}
+												variant="ghost"
+												size="icon-lg"
+												aria-label={info}
+												title={info}
+											>
+												<Info />
+											</Button>
+										{/snippet}
+									</Popover.Trigger>
+									<Popover.Content
+										align="end"
+										collisionPadding={12}
+										class="max-h-[80dvh] w-80 max-w-[90vw] overflow-y-auto"
+										aria-label={info}
+									>
+										<Popover.Title>{name(activeId)}</Popover.Title>
+										<p>{movementGuide(activeId).movement}</p>
+										{#if !timer}<Popover.Description>
+												{movementGuide(activeId).camera}
+											</Popover.Description>{/if}
+									</Popover.Content>
+								</Popover.Root>
+							{/key}
+						{/if}
 					</div>
-				{/if}
-			</div>
+					<h1 tabindex="-1" {@attach focusTitle}>
+						{stage === 'rest' ? m.rest_title() : activeId ? name(activeId) : m.ready()}
+					</h1>
+					{#if !timer && activeId}<Demo exercise={activeId} />{/if}
+					{#if activeId && !timer && stage === 'exercise' && signal}
+						<p class="guide" role="status" data-testid="feedback">
+							{feedback(activeId, signal)}
+						</p>
+					{/if}
+					{#if !prep && live.nextExercise}<p data-testid="next">
+							{m.next_ex({ exercise: name(live.nextExercise) })}
+						</p>{/if}
+				</div>
+			{/if}
+			{#if stage !== 'ready' && stage !== 'loading'}
+				<div class="pane telemetry" data-testid="exercise-progress">
+					<strong class="digits" data-testid="counter">
+						{#if paused && !error}{m.paused()}
+						{:else if prep}{Math.ceil(countdown)}
+						{:else if stage === 'rest'}<span data-testid="rest-clock">
+								{clock(live.remaining)}
+							</span>
+						{:else if timer || 'duration' in live.step}{clock(live.remaining)}
+						{:else if 'reps' in live.step}{m.rep_target({ now: count, target: live.step.reps })}
+						{:else if 'hold' in live.step}{m.hold_target({
+								now: Math.floor(live.current?.continuous ?? 0),
+								target: live.step.hold
+							})}{/if}
+					</strong>
+					{#if stage === 'exercise' && timer && 'reps' in live.step}<p>
+							{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
+						</p>{/if}
+					{#if !timer && stage === 'exercise'}
+						{#if stage === 'exercise' && 'duration' in live.step && activeId}<strong>
+								{staticExercise(activeId) ? m.held_s({ n: Math.floor(held) }) : reps(count)}
+							</strong>{/if}
+						<div class="quality" data-testid="quality-score" title={m.form_quality()}>
+							<Progress value={quality ?? 0} aria-label={m.form_quality()} />
+							<span class="sr-only">{m.form_quality()}: </span>
+							{quality === null ? m.not_scored() : `${quality}/100`}
+						</div>
+					{/if}
+				</div>
+			{/if}
 			<div class="pane options" class:expanded={!!panel}>
 				{#if panel === 'end'}
 					<strong tabindex="-1" {@attach focusTitle}>
@@ -1344,16 +1345,57 @@
 						{#if error}<Button variant="outline" onclick={() => void connect()}>
 								{m.retry()}
 							</Button>{/if}
-					{:else if stage !== 'practice'}
+					{:else if stage === 'ready' && activeId}
+						<p>
+							{nl
+								? `Neem de tijd. Na de start heb je ${setupSeconds} seconden om je positie in te nemen.`
+								: `Take your time. You’ll have ${setupSeconds} seconds to get into position.`}
+						</p>
+						<Button onclick={prepare}>
+							<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
+						</Button>
+						<Dialog.Root>
+							<Dialog.Trigger>
+								{#snippet child({ props })}<Button {...props} variant="ghost">
+										{nl ? 'Laat zien hoe' : 'Show me how'}
+									</Button>{/snippet}
+							</Dialog.Trigger>
+							<Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
+								<Dialog.Header>
+									<Dialog.Title>{name(activeId)}</Dialog.Title>
+									<Dialog.Description>
+										{nl ? 'De timer wacht tot je start.' : 'The timer waits until you start.'}
+									</Dialog.Description>
+								</Dialog.Header>
+								<div class="rounded-xl bg-studio-paper p-2"><Demo exercise={activeId} /></div>
+								<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm marker:font-bold">
+									<li>
+										{timer
+											? nl
+												? 'Zet je scherm goed in zicht en maak ruimte om te bewegen.'
+												: 'Put your screen where you can see it and clear space to move.'
+											: movementGuide(activeId).camera}
+									</li>
+									<li>
+										{nl
+											? 'Bekijk de beweging. Tik op het infopictogram bij de oefening voor uitleg.'
+											: 'Watch the movement. Tap the info icon on the exercise card for instructions.'}
+									</li>
+									<li>
+										{nl
+											? 'Tik op Nu starten en neem je positie in. Begin na het aftellen. Met de pauzeknop kun je altijd stoppen.'
+											: 'Select Start now and get into position. Move when the countdown ends. You can pause at any time.'}
+									</li>
+								</ol>
+								<Dialog.Close>
+									{#snippet child({ props })}<Button {...props}>
+											{nl ? 'Begrepen' : 'Got it'}
+										</Button>{/snippet}
+								</Dialog.Close>
+							</Dialog.Content>
+						</Dialog.Root>
+					{:else if stage !== 'loading'}
 						<div class="actions">
-							{#if stage === 'countdown' && !extension && !swapping}<Button
-									variant="outline"
-									onclick={() => {
-										if (activeId) practiceMove(activeId);
-									}}
-								>
-									{m.practice_title()}
-								</Button>{/if}
 							{#if stage === 'exercise' && !campaign}<Button
 									variant="outline"
 									onclick={() => swap(false)}
@@ -1365,8 +1407,8 @@
 							{#if !campaign || prep}<Button variant="outline" onclick={() => skip()}>
 									{prep
 										? nl
-											? 'Nu starten'
-											: 'Start now'
+											? 'Aftellen overslaan'
+											: 'Skip countdown'
 										: stage === 'rest'
 											? nl
 												? 'Rust overslaan'
@@ -1391,13 +1433,10 @@
 									? 'Zonder camera geen geverifieerd GameBus-resultaat.'
 									: 'Timer mode cannot earn verified GameBus credit.'}
 							</p>{/if}
-						<Button variant={error ? 'default' : 'outline'} onclick={() => useTimer()}>
-							{nl ? 'Verder zonder camera' : 'Continue without camera'}
-						</Button>
-						{#if prep}<p>
+						{#if error}<p>
 								{nl
-									? 'De camera volgt je bewegingen. Video blijft op dit apparaat.'
-									: 'The camera tracks movement. Video stays on this device.'}
+									? 'Zet cameratracking bovenaan uit om de timer te gebruiken.'
+									: 'Turn off Camera tracking in the top bar to use the timer.'}
 							</p>{/if}
 					{:else}<p>{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}</p>{/if}
 				{/if}
@@ -1418,6 +1457,7 @@
 	}
 	.sheet,
 	.soft {
+		border: 1px solid var(--border);
 		display: flex;
 		flex-direction: column;
 		gap: clamp(0.5rem, 1.5dvh, 1.125rem);
@@ -1525,8 +1565,12 @@
 			max(var(--gutter), env(safe-area-inset-right)) max(var(--gutter), env(safe-area-inset-bottom))
 			max(var(--gutter), env(safe-area-inset-left));
 	}
+	:global(body:has(#prototype-action)) .hud {
+		padding-top: calc(1.5rem + max(var(--gutter), env(safe-area-inset-top)));
+	}
 	.pane,
 	.hud [role='alert'] {
+		border: 1px solid rgb(205 224 238 / 12%);
 		width: min(100%, var(--deck));
 		border-radius: 1rem;
 		background: #172026;
@@ -1549,7 +1593,46 @@
 		gap: 0.375rem;
 	}
 	header.pane {
-		font-size: 0.875rem;
+		width: min(100%, 25rem);
+		gap: 0.375rem 0;
+		container-type: inline-size;
+	}
+	.transport,
+	.tools {
+		display: flex;
+		align-items: center;
+		gap: clamp(0px, 2cqi, 0.625rem);
+	}
+	.elapsed {
+		padding-inline: 0.25rem;
+		font-size: clamp(0.875rem, 4.3cqi, 1.125rem);
+		font-weight: 650;
+		font-variant-numeric: tabular-nums;
+	}
+	.elapsed span {
+		color: #b6c3cb;
+	}
+	header :global([role='progressbar']) {
+		flex-basis: 100%;
+		height: 0.25rem;
+	}
+	@container (max-width: 23rem) {
+		.transport,
+		.tools {
+			gap: 0;
+		}
+		.tools :global(button:last-child) {
+			padding-inline: 0.5rem;
+		}
+	}
+	@container (max-width: 19rem) {
+		.elapsed {
+			font-size: 0.75rem;
+			padding-inline: 0.125rem;
+		}
+		.tools :global(button:last-child) {
+			padding-inline: 0.25rem;
+		}
 	}
 	.circuit {
 		padding-block: 0;
@@ -1575,8 +1658,11 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 	}
-	.identity {
+	.identity,
+	.hud:not(:has(.identity)) .telemetry {
 		margin-top: auto;
+	}
+	.identity {
 		gap: 0.35rem;
 	}
 	.identity h1 {
@@ -1585,10 +1671,6 @@
 	.identity .guide {
 		color: white;
 		font-size: clamp(1rem, 1.3vw, 1.3rem);
-	}
-	.identity :global(.exercise-picker) {
-		width: 100%;
-		font-size: 1.2rem;
 	}
 	.telemetry {
 		display: grid;
@@ -1616,6 +1698,7 @@
 		text-align: center;
 	}
 	.options {
+		width: min(100%, var(--deck), 22rem);
 		text-align: center;
 	}
 	.options.expanded {
@@ -1690,8 +1773,8 @@
 		.telemetry:has(> strong + strong) .digits {
 			font-size: min(11cqi, 3rem);
 		}
-		.hud:has(.expanded) .preview,
-		.hud:has(.expanded) .demonstration {
+		.hud:has(.expanded):has(.identity) .preview,
+		.hud:has(.expanded):has(.identity) .demonstration {
 			display: none;
 		}
 		.hud:not(.timer) .identity {

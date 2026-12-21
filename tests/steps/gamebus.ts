@@ -168,8 +168,7 @@ Then(
 		await expect(preview).toContainText('Between exercises: 0 s');
 		await expect(child.getByRole('button', { name: 'Edit circuit' })).toHaveCount(0);
 		await child.getByRole('button', { name: 'Enable camera to start', exact: true }).click();
-		await child.getByRole('button', { name: 'Practice room' }).click();
-		await expect(child.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
+		await expect(child.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 	}
 );
 
@@ -217,13 +216,12 @@ Then(
 		await setup.getByRole('button', { name: 'Done editing' }).click();
 	}
 );
-When('I enter practice in the embed', async ({ page }) => {
+When('I preview the first exercise in the embed', async ({ page }) => {
 	await embed(page).getByRole('button', { name: 'Start workout', exact: true }).click();
-	await embed(page).getByRole('button', { name: 'Practice room' }).click();
-	await expect(embed(page).getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
+	await expect(embed(page).getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 });
 Then(
-	'the practice link preserves the generated circuit and GameBus preferences',
+	'the workout link preserves the generated circuit and GameBus preferences',
 	async ({ page }) => {
 		const url = new URL(
 			await embed(page)
@@ -243,7 +241,7 @@ Then('GameBus has received no workout activity', async ({ page }) =>
 	expect(await writes(page)).toEqual([])
 );
 When('I start the embedded workout', async ({ page }) => {
-	await embed(page).getByRole('button', { name: 'Start workout', exact: true }).click();
+	await embed(page).getByRole('button', { name: 'Start now', exact: true }).click();
 	await expect(embed(page).getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
 });
 When('I complete both timed exercises', async ({ page }) => {
@@ -268,7 +266,7 @@ When('I complete both timed exercises', async ({ page }) => {
 			},
 			{ poses: demoFrames(exercise), seconds }
 		);
-	await advance(3);
+	await advance(5);
 	await perform('squat', 2);
 	await expect(embed(page).getByTestId('rest-clock')).toContainText('00:15');
 	expect(await writes(page)).toEqual([]);
@@ -280,10 +278,10 @@ When('I complete both timed exercises', async ({ page }) => {
 });
 When('I finish the campaign using the timer instead', async ({ page }) => {
 	const child = embed(page);
-	await child.getByRole('button', { name: 'Continue without camera' }).click();
+	await child.getByRole('button', { name: 'Camera tracking' }).click();
 	await child.locator('body').evaluate(() => {
 		const replay = (window as Window & { __alez: { advance(s: number): void } }).__alez;
-		replay.advance(3);
+		replay.advance(5);
 		replay.advance(20);
 	});
 	await expect(child.getByText('No verified GameBus result.')).toBeVisible();

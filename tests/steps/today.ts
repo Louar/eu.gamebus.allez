@@ -60,8 +60,27 @@ Then('I can decline the camera and complete the introduction privately', async (
 	expect(workout.repeat).toEqual({ duration: 120 });
 	expect(workout.steps).toHaveLength(3);
 	expect(feasibility(workout)).toMatchObject({ standing: true, quiet: true });
-	await page.getByRole('button', { name: /without camera|zonder camera/i }).click();
-	await advance(page, 3);
+	await expect(page.getByRole('button', { name: /without camera|zonder camera/i })).toHaveCount(0);
+	await page.getByRole('button', { name: dutch ? 'Cameratracking' : 'Camera tracking' }).click();
+	const info = page.getByRole('button', {
+		name: dutch ? 'Oefeninstructies' : 'Exercise instructions'
+	});
+	await expect(page.getByTestId('feedback')).toHaveCount(0);
+	await info.click();
+	await expect(page.locator('[data-slot="popover-content"]')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(info).toBeFocused();
+	const help = page.getByRole('button', { name: dutch ? 'Laat zien hoe' : 'Show me how' });
+	await help.click();
+	await advance(page, 45);
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
+	await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(3);
+	await page.keyboard.press('Escape');
+	await expect(help).toBeFocused();
+	await page.getByRole('button', { name: dutch ? 'Nu starten' : 'Start now' }).click();
+	await advance(page, 4);
+	await expect(page.getByTestId('workout-clock')).toContainText('00:00');
+	await advance(page, 1);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
 	await fits(page);
 	await advance(page, 120);
@@ -75,8 +94,9 @@ Then('I can decline the camera and complete the introduction privately', async (
 
 async function completePrivateWorkout(page: Page, seconds: number) {
 	await start(page).click();
-	await page.getByRole('button', { name: 'Continue without camera' }).click();
-	await advance(page, 3);
+	await page.getByRole('button', { name: 'Camera tracking' }).click();
+	await page.getByRole('button', { name: 'Start now' }).click();
+	await page.getByRole('button', { name: 'Skip countdown' }).click();
 	await advance(page, seconds);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
 }
@@ -250,8 +270,16 @@ Then('I can revise my effort response before saving', async ({ page }) => {
 	await expect(page.getByRole('switch', { name: 'Save workouts locally' })).toBeChecked();
 	await page.keyboard.press('Escape');
 	await start(page).click();
-	await page.getByRole('button', { name: 'Continue without camera' }).click();
-	await advance(page, 3);
+	await page.getByRole('button', { name: 'Camera tracking' }).click();
+	await page.getByRole('button', { name: 'Start now' }).click();
+	await advance(page, 5);
+	await page.getByRole('button', { name: 'Replace' }).click();
+	await expect(page.getByTestId('current-exercise')).toHaveCount(0);
+	await expect(page.getByTestId('exercise-progress')).toBeVisible();
+	await expect(page.locator('.demonstration')).toBeVisible();
+	await advance(page, 30);
+	await page.getByRole('button', { name: 'Resume original exercise' }).click();
+	await expect(page.getByTestId('workout-clock')).toContainText('00:00');
 	await advance(page, 120);
 	await page.getByRole('button', { name: 'Too hard' }).click();
 	await page.getByRole('button', { name: 'Just right' }).click();
@@ -559,9 +587,10 @@ Then('sound and camera opt-outs survive reload and player navigation', async ({ 
 	await page.keyboard.press('Escape');
 	await start(page).click();
 	await expect(page.getByTestId('session-controls')).toBeVisible();
-	const camera = page.getByRole('button', { name: 'Camera assistance' });
+	const camera = page.getByRole('button', { name: 'Camera tracking' });
 	const sound = page.getByRole('button', { name: 'Sound cues' });
-	await advance(page, 5);
+	await page.getByRole('button', { name: 'Start now' }).click();
+	await advance(page, 7);
 	for (const toggle of [camera, sound, camera, camera]) {
 		const pressed = await toggle.getAttribute('aria-pressed');
 		await toggle.click();

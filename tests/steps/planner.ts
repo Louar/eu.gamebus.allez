@@ -128,7 +128,7 @@ Then(
 		const rows = circuit(page).getByRole('listitem');
 		await expect(rows).toHaveCount(2);
 		await page.getByRole('button', { name: 'Start workout', exact: true }).click();
-		await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
+		await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 		const workout = decodeWorkout(new URL(page.url()).pathname.split('/').at(-2)!);
 		expect(workout).toMatchObject({ rest: 15, repeat: { rounds: 1 } });
 		expect(new Set(workout.steps.filter((s) => 'exercise' in s).map((s) => s.exercise)).size).toBe(
@@ -256,7 +256,7 @@ Then('the mobile start action stays visible while scrolling the planner', async 
 
 Then('starting the workout preserves the reordered steps', async ({ page }) => {
 	await page.getByRole('button', { name: 'Start workout', exact: true }).click();
-	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 	const encoded = new URL(page.url()).pathname.split('/').at(-2)!;
 	expect(decodeWorkout(encoded).steps).toEqual([
 		{ exercise: 'plank', hold: 15 },

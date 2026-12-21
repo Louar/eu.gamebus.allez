@@ -191,8 +191,8 @@
 									? 'Geen video-opslag. Demoresultaten worden niet gedeeld.'
 									: 'No video is saved. Demo results are never shared.'
 								: nl
-									? 'Camerahulp start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
-									: 'Camera assistance requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
+									? 'Cameratracking start alleen met toestemming. Video wordt niet opgeslagen. GameBus-workouts delen resultaten met GameBus, los van lokaal opslaan.'
+									: 'Camera tracking requires permission. Video is never stored. GameBus workouts share results with GameBus independently of local saving.'}
 						</Field.Description>
 					{/if}
 				{/each}
