@@ -566,23 +566,6 @@
 {/if}
 
 <style>
-	:global(button.start-workout) {
-		background: linear-gradient(#ff935a, #ff793b);
-		transition-property: filter, box-shadow;
-		border-color: #ff8e52;
-		color: #20180f;
-		font-size: 0.96rem;
-		font-weight: 640;
-		box-shadow:
-			inset 0 1px 1px #ffffff42,
-			0 3px 8px #0002;
-	}
-	@media (hover: hover) {
-		:global(button.start-workout:hover) {
-			filter: brightness(1.06);
-			box-shadow: 0 4px 14px #ff8d492e;
-		}
-	}
 	.week {
 		--flame: #ff763b;
 		--glow: #ff9158;

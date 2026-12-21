@@ -18,9 +18,10 @@
 	import { onMount } from 'svelte';
 	import Offline from './Offline.svelte';
 	import AudioModeButton from './AudioModeButton.svelte';
-	import { clearLocalData, recording, setRecording } from './history';
+	import { clearLocalData } from './history';
+	import WorkoutSaving from './WorkoutSaving.svelte';
 	import type { Model } from './offline';
-	import { preferences, preferredModel, remember, saving } from './preferences';
+	import { preferences, preferredModel, remember } from './preferences';
 	import {
 		scenario,
 		scenarioLabel,
@@ -53,7 +54,6 @@
 	];
 	let revealScenarios = false;
 	let scenarioError = $state('');
-	let recordingError = $state(false);
 	let temporary = $state(false);
 	let advanced = $state(false);
 	function changeSound(value: boolean) {
@@ -119,18 +119,6 @@
 		if (page.url.searchParams.get('model') === 'movenet') model = 'movenet';
 		else void preferredModel().then((choice) => (model = choice));
 	});
-	async function record(value: boolean) {
-		busy = true;
-		recordingError = false;
-		try {
-			await setRecording(value);
-		} catch {
-			recordingError = true;
-		} finally {
-			$saving = recording();
-			busy = false;
-		}
-	}
 </script>
 
 <Dialog.Root
@@ -255,24 +243,7 @@
 			</Field.Group>
 			<Field.Group class="gap-2">
 				<h2 class="font-semibold">Privacy</h2>
-				<Field.Field orientation="horizontal">
-					<Field.Label class="min-h-11 flex-1" for="saving">
-						{nl ? 'Workouts lokaal opslaan' : 'Save workouts locally'}
-					</Field.Label>
-					<Switch id="saving" disabled={busy} bind:checked={() => $saving, record} />
-				</Field.Field>
-				<Field.Description>
-					{nl
-						? 'Zonder opslaan blijven eerdere resultaten bewaard, maar tellen nieuwe workouts niet mee voor je doel.'
-						: 'Turning saving off keeps earlier results. New workouts won’t update your goal.'}
-				</Field.Description>
-				{#if recordingError}
-					<Field.Error role="alert">
-						{nl
-							? 'Lokaal opslaan wijzigen is mislukt. Controleer je browseropslag en probeer opnieuw.'
-							: 'Could not update local saving. Check browser storage and try again.'}
-					</Field.Error>
-				{/if}
+				<WorkoutSaving bind:busy />
 			</Field.Group>
 			<Collapsible.Root bind:open={advanced}>
 				<Collapsible.Trigger>

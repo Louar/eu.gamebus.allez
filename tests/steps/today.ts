@@ -135,6 +135,10 @@ Then('I can decline the camera and complete the introduction privately', async (
 		.click();
 	await page.getByRole('button', { name: /^(Just right|Precies goed)$/ }).click();
 	await page.getByRole('button', { name: /^(Done|Klaar)$/ }).click();
+	await page
+		.getByRole('alertdialog')
+		.getByRole('button', { name: dutch ? 'Afsluiten zonder opslaan' : 'Leave without saving' })
+		.click();
 	await expect(start(page)).toHaveText(
 		dutch ? 'Nog een training starten' : 'Start another workout'
 	);
@@ -168,36 +172,43 @@ async function completePrivateWorkout(page: Page, seconds: number) {
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
 }
 
+Then('I can enable local saving from empty workout history', async ({ page }) => {
+	await page.getByRole('tab', { name: 'Progress' }).click();
+	const recent = page
+		.locator('section')
+		.filter({ has: page.getByRole('heading', { name: 'Recent workouts' }) })
+		.last();
+	await expect(recent.getByText('Saved workouts will appear here.')).toBeVisible();
+	const toggle = recent.getByRole('switch', { name: 'Save workouts locally' });
+	await expect(toggle).toHaveAccessibleDescription(/Turning saving off keeps earlier results/);
+	await toggle.click();
+	await expect(toggle).toHaveCount(0);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await expect(page.getByRole('switch', { name: 'Save workouts locally' })).toBeChecked();
+});
+
 Then(
-	'I can set a goal after exercising and save {int} session records',
+	'I can enable tracking after exercising and save {int} session records',
 	async ({ page }, records: number) => {
 		await completePrivateWorkout(page, 120);
 		await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
-		const invite = page.getByRole('button', { name: 'Set a personal goal' });
-		const modal = page.getByRole('dialog');
-		await invite.click();
-		await expect(modal.getByRole('status', { name: 'Workouts per period' })).toContainText('3');
-		const duration = modal.getByRole('slider', { name: 'Duration' });
-		await expect(duration).toHaveAttribute('aria-valuenow', '120');
-		await duration.press('Home');
-		await expect(duration).toHaveAttribute('aria-valuenow', '30');
-		await expect(modal.getByText('Start date')).toBeHidden();
-		await expect(modal.getByRole('grid')).toHaveCount(0);
-		await modal.getByRole('button', { name: 'Close', exact: true }).click();
-		await expect(invite).toBeFocused();
+		await expect(page.getByRole('button', { name: 'Set a personal goal' })).toHaveCount(0);
+		const done = page.getByRole('button', { name: 'Done', exact: true });
+		const modal = page.getByRole('alertdialog', { name: 'Enable progress tracking?' });
+		await done.click();
+		await expect(modal).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(modal).toBeHidden();
 		expect(await savedWorkouts(page)).toHaveLength(0);
 		expect(await page.evaluate(() => localStorage.getItem('alez.saveWorkouts'))).not.toBe('on');
-		await invite.click();
-		await expect(duration).toHaveAttribute('aria-valuenow', '120');
-		const include = modal.getByRole('checkbox', { name: 'Include this workout' });
-		await expect(include).not.toBeChecked();
-		if (records) await include.click();
-		await confirmTracking(page);
-		await expect(modal).toBeHidden();
-		await page.getByRole('button', { name: 'Done', exact: true }).click();
+		await done.click();
+		await modal
+			.getByRole('button', {
+				name: records ? 'Enable tracking and include this workout' : 'Track future workouts only'
+			})
+			.click();
 		await expect(start(page)).toBeVisible();
-		await page.reload();
-		await expect(start(page)).toHaveText('Start 2-min workout');
+		expect(await page.evaluate(() => localStorage.getItem('alez.saveWorkouts'))).toBe('on');
 		expect(await savedWorkouts(page)).toHaveLength(records);
 	}
 );
@@ -273,14 +284,13 @@ Then(
 				return write.call(this, key, value);
 			};
 		});
-		await page.getByRole('button', { name: 'Enable progress tracking' }).click();
+		await page.getByRole('button', { name: 'Done', exact: true }).click();
 		await page.getByRole('button', { name: 'Enable tracking and include this workout' }).click();
 		await expect(page.getByRole('alert')).toBeVisible();
 		expect(await savedWorkouts(page)).toHaveLength(0);
 		await page.getByRole('button', { name: 'Retry' }).click();
 		await expect.poll(() => savedWorkouts(page)).toMatchObject([{ duration: 120 }]);
 		await expect(page.getByRole('alert')).toHaveCount(0);
-		await page.getByRole('button', { name: 'Done', exact: true }).click();
 		await expect(start(page)).toBeVisible();
 		expect(await savedWorkouts(page)).toHaveLength(1);
 	}

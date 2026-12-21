@@ -10,7 +10,7 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import GoalEditor from '../routes/goals/GoalEditor.svelte';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { timeLabel } from '../routes/goals/edit-labels';
 	import { exercises } from '../routes/goals/labels';
 	import { preferences, saving } from './preferences';
@@ -27,7 +27,7 @@
 	import Info from '@lucide/svelte/icons/info';
 	import Feather from '@lucide/svelte/icons/feather';
 	import SkipForward from '@lucide/svelte/icons/skip-forward';
-	import { ArrowLeftRight, Ban, Flag } from '@lucide/svelte';
+	import { ArrowLeftRight, Ban, Check, Flag } from '@lucide/svelte';
 	import { Session, encodeWorkout, preparation, type Workout } from './workout';
 	import { acknowledge } from './activity';
 	import {
@@ -182,7 +182,6 @@
 	};
 	let recovery = $state.raw<{ sessionId: string; state: Draft }>();
 	let stored = $state.raw<HistoryData>(),
-		goalOpen = $state(false),
 		trackingOpen = $state(false);
 	let failedTracking = $state<'include' | 'future'>();
 	let saved = $state(false),
@@ -724,14 +723,11 @@
 	function payload(result: ActivitySnapshot): Parameters<typeof saveWorkout> {
 		return [result, origin, startClock, endClock, model, rating, planId];
 	}
-	function goalSaved(included: boolean) {
-		goalOpen = false;
-		$saving = recording();
-		if (!canSave) {
-			canSave = saved = included;
-			finalized = true;
-		}
-		if (summary) void goalInfo(summary);
+	function done() {
+		if (!campaign && !canSave && !$saving) {
+			failedTracking = undefined;
+			trackingOpen = true;
+		} else void finalize();
 	}
 	async function enableTracking(include: boolean) {
 		if (stage !== 'summary' || !summary || canSave) return;
@@ -746,7 +742,8 @@
 			canSave = saved = include;
 			finalized = true;
 			trackingOpen = false;
-			void goalInfo(summary);
+			stage = 'summary';
+			return finalize();
 		} catch {
 			failedTracking = include ? 'include' : 'future';
 		}
@@ -981,7 +978,12 @@
 			</div>
 			{#if decision}
 				{#if waiting || extra}
-					<Button class="primary" disabled={waiting} onclick={extend}>
+					<Button
+						class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
+						disabled={waiting}
+						onclick={extend}
+					>
+						<Play fill="currentColor" data-icon="inline-start" />
 						{#if waiting}{m.loading()}{:else}
 							{offer.goal
 								? nl
@@ -991,7 +993,13 @@
 						{/if}
 					</Button>
 				{/if}
-				<Button variant="outline" disabled={busy} onclick={() => void finalize(false)}>
+				<Button
+					variant="outline"
+					class="min-h-12 w-full gap-2.5"
+					disabled={busy}
+					onclick={() => void finalize(false)}
+				>
+					<Flag data-icon="inline-start" />
 					{nl ? 'Training afronden' : 'Finish workout'}
 				</Button>
 			{:else}
@@ -1009,7 +1017,12 @@
 								? 'Je resultaat wordt bij het afsluiten opgeslagen.'
 								: 'Your result will be saved when you finish.'}
 					</p>{/if}
-				<Button class="primary" disabled={busy} onclick={() => void finalize()}>
+				<Button
+					class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
+					disabled={busy}
+					onclick={done}
+				>
+					<Check data-icon="inline-start" />
 					{finalized && canSave && !saved && !busy
 						? m.retry()
 						: campaign
@@ -1025,90 +1038,80 @@
 					</Button>{/if}
 				{#if !campaign}
 					{#if !canSave && !$saving}
-						{#if trackingOpen}
-							<p>{m.goal_local_privacy()}</p>
-							<Button disabled={busy} onclick={() => void enableTracking(true)}>
-								{nl
-									? 'Bijhouden en deze training opslaan'
-									: 'Enable tracking and include this workout'}
-							</Button>
-							<Button disabled={busy} variant="outline" onclick={() => void enableTracking(false)}>
-								{nl ? 'Alleen toekomstige trainingen bijhouden' : 'Track future workouts only'}
-							</Button>
-							{#if failedTracking}
-								<Alert.Root
-									variant="destructive"
-									class="text-left"
-									{@attach focusTitle}
-									tabindex={-1}
-								>
-									<Alert.Title>
-										{nl
-											? 'Bijhouden inschakelen is niet gelukt.'
-											: 'Could not enable progress tracking.'}
-									</Alert.Title>
-									<Alert.Description>
-										{failedTracking === 'include'
-											? nl
-												? 'Probeer opnieuw om deze training op te slaan.'
-												: 'Try again to include this workout.'
-											: nl
-												? 'Probeer opnieuw om toekomstige trainingen bij te houden.'
-												: 'Try again to track future workouts only.'}
-										<Button
-											disabled={busy}
-											variant="outline"
-											onclick={() => void enableTracking(failedTracking === 'include')}
-										>
-											{m.retry()}
-										</Button>
-									</Alert.Description>
-								</Alert.Root>
-							{/if}
-							<Button
-								disabled={busy}
-								variant="ghost"
-								onclick={() => {
-									trackingOpen = false;
-									failedTracking = undefined;
-								}}
+						<AlertDialog.Root bind:open={trackingOpen}>
+							<AlertDialog.Content
+								class="max-h-[90dvh] overflow-y-auto sm:max-w-sm"
+								escapeKeydownBehavior={busy ? 'ignore' : 'close'}
 							>
-								{nl ? 'Annuleren' : 'Cancel'}
-							</Button>
-						{:else}
-							<Button disabled={busy} variant="ghost" onclick={() => (trackingOpen = true)}>
-								{nl ? 'Voortgang bijhouden' : 'Enable progress tracking'}
-							</Button>
-						{/if}
+								<AlertDialog.Header>
+									<AlertDialog.Title>
+										{nl ? 'Voortgang bijhouden?' : 'Enable progress tracking?'}
+									</AlertDialog.Title>
+									<AlertDialog.Description>{m.goal_local_privacy()}</AlertDialog.Description>
+								</AlertDialog.Header>
+								<Button
+									class="h-auto min-h-11 whitespace-normal"
+									disabled={busy}
+									onclick={() => void enableTracking(true)}
+								>
+									{nl
+										? 'Bijhouden en deze training opslaan'
+										: 'Enable tracking and include this workout'}
+								</Button>
+								<Button
+									class="h-auto min-h-11 whitespace-normal"
+									disabled={busy}
+									variant="outline"
+									onclick={() => void enableTracking(false)}
+								>
+									{nl ? 'Alleen toekomstige trainingen bijhouden' : 'Track future workouts only'}
+								</Button>
+								{#if failedTracking}
+									<Alert.Root
+										variant="destructive"
+										class="text-left"
+										{@attach focusTitle}
+										tabindex={-1}
+									>
+										<Alert.Title>
+											{nl
+												? 'Bijhouden inschakelen is niet gelukt.'
+												: 'Could not enable progress tracking.'}
+										</Alert.Title>
+										<Alert.Description>
+											{failedTracking === 'include'
+												? nl
+													? 'Probeer opnieuw om deze training op te slaan.'
+													: 'Try again to include this workout.'
+												: nl
+													? 'Probeer opnieuw om toekomstige trainingen bij te houden.'
+													: 'Try again to track future workouts only.'}
+											<Button
+												disabled={busy}
+												variant="outline"
+												onclick={() => void enableTracking(failedTracking === 'include')}
+											>
+												{m.retry()}
+											</Button>
+										</Alert.Description>
+									</Alert.Root>
+								{/if}
+								<AlertDialog.Cancel
+									class="min-h-11"
+									disabled={busy}
+									variant="ghost"
+									onclick={() => void finalize()}
+								>
+									{nl ? 'Afsluiten zonder opslaan' : 'Leave without saving'}
+								</AlertDialog.Cancel>
+							</AlertDialog.Content>
+						</AlertDialog.Root>
 					{:else if !canSave}<p>
 							{nl
 								? 'Vanaf je volgende training houden we je voortgang bij.'
 								: 'Tracking starts with your next workout.'}
 						</p>{/if}
-					{#if stored && !stored.goals.some((g) => !g.end || g.end >= today)}
-						<Dialog.Root bind:open={goalOpen}>
-							<Dialog.Trigger>
-								{#snippet child({ props })}
-									<Button {...props} variant="outline" disabled={busy}>
-										{nl ? 'Persoonlijk doel instellen' : 'Set a personal goal'}
-									</Button>
-								{/snippet}
-							</Dialog.Trigger>
-							<Dialog.Content
-								showCloseButton={false}
-								class="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0"
-							>
-								<GoalEditor
-									data={stored}
-									{today}
-									recapSeconds={Math.floor(summary.elapsed + 1e-8)}
-									pending={!canSave && !$saving ? payload(summary) : undefined}
-									close={() => (goalOpen = false)}
-									onsaved={goalSaved}
-								/>
-							</Dialog.Content>
-						</Dialog.Root>
-					{:else if stored}
+					{#if stored?.goals.some((g) => !g.end || g.end >= today)}
 						<Plan workout={session.workout} />
 					{/if}
 					{#if skipped}{@render avoidAction(skipped)}{/if}
@@ -1117,7 +1120,7 @@
 				<Collapsible.Root>
 					<Collapsible.Trigger>
 						{#snippet child({ props })}
-							<Button {...props} variant="ghost" class="group w-full justify-between">
+							<Button {...props} variant="secondary" class="group w-full justify-between">
 								{nl ? 'Trainingsdetails' : 'Workout details'}
 								<ChevronDown
 									data-icon="inline-end"
@@ -1126,7 +1129,7 @@
 							</Button>
 						{/snippet}
 					</Collapsible.Trigger>
-					<Collapsible.Content forceMount class="text-left data-[state=closed]:hidden">
+					<Collapsible.Content forceMount class="mt-3 text-left data-[state=closed]:hidden">
 						<p>
 							{nl ? 'Inclusief rust, zonder pauzes.' : 'Includes rest, excludes pauses.'}
 							{m.completed_rounds()}: {summary.completedRounds}

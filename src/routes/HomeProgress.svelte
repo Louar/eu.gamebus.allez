@@ -3,6 +3,9 @@
 	import { Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from '@lucide/svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import WorkoutSaving from '#lib/WorkoutSaving.svelte';
+	import { saving } from '#lib/preferences.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
@@ -92,11 +95,6 @@
 	</div>
 {/if}
 {@render goalPrompt?.()}
-{#if !data.workouts.length}
-	<p class="text-center text-sm text-muted-foreground">
-		{nl ? 'Opgeslagen trainingen verschijnen hier.' : 'Saved workouts will appear here.'}
-	</p>
-{/if}
 {#if visible.length}
 	<section class="timeline flex min-w-0 flex-col gap-4" aria-label={m.timeline_title()}>
 		<header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -202,10 +200,18 @@
 		</footer>
 	</section>
 {/if}
-{#if data.workouts.length}
-	{#if !visible.length}<Separator />{/if}
-	<section class="flex flex-col gap-3">
-		<h2 class="font-semibold">{nl ? 'Recente trainingen' : 'Recent workouts'}</h2>
+{#if !visible.length || !data.workouts.length}<Separator />{/if}
+<section class="flex flex-col gap-3">
+	<h2 class="font-semibold">{nl ? 'Recente trainingen' : 'Recent workouts'}</h2>
+	{#if !data.workouts.length}
+		<p class="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+			{nl ? 'Opgeslagen trainingen verschijnen hier.' : 'Saved workouts will appear here.'}
+		</p>
+	{/if}
+	{#if !$saving}
+		<Field.Group class="gap-2"><WorkoutSaving /></Field.Group>
+	{/if}
+	{#if data.workouts.length}
 		{#snippet rows(entries: HistoryData['workouts'])}
 			<Item.Group class="gap-2">
 				{#each entries as entry (entry.id)}
@@ -364,8 +370,8 @@
 				<Collapsible.Content>{@render rows(group.entries)}</Collapsible.Content>
 			</Collapsible.Root>
 		{/each}
-	</section>
-{/if}
+	{/if}
+</section>
 
 <style>
 	.timeline {
