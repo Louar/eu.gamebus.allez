@@ -193,7 +193,6 @@
 				{model}
 				onactivity={embed.onactivity}
 				bind:cameraId
-				onmodelchange={changeModel}
 				bind:sound={() => sound, mute}
 				bind:cameraEnabled={() => cameraEnabled, toggleCamera}
 				campaign={embedded}
@@ -213,7 +212,13 @@
 				<Card.Header>
 					{#if workout}
 						<Card.Action class="flex flex-wrap justify-end gap-2">
-							<TodaySettings onchange={changePreference} {sound} campaign={embedded} />
+							<TodaySettings
+								onchange={changePreference}
+								{sound}
+								campaign={embedded}
+								workoutModel={model}
+								onmodelchange={changeModel}
+							/>
 						</Card.Action>
 					{/if}
 					<Card.Title>

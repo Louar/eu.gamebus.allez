@@ -44,13 +44,17 @@ Feature: Today and quick sessions
     Given the December goal history is stored on this device
     Then I can open the planner from Today
 
+  Scenario: Remember the classification model in advanced settings
+    Given Today is open in "en" at 320 pixels
+    Then I can change the classification model and keep it after reloading
+
   Scenario: Enable local saving from empty workout history
     Given Today is open in "en" at 320 pixels
     Then I can enable local saving from empty workout history
 
-  Scenario Outline: Decide whether to include a private session when enabling tracking
+  Scenario Outline: Decide whether to enable tracking and save a private session
     Given Today is open in "en" at 390 pixels
-    Then I can enable tracking after exercising and save <records> session records
+    Then I can choose whether to enable tracking and save <records> session records
 
     Examples:
       | records |

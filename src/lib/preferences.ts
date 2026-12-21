@@ -56,8 +56,27 @@ export function remember(key: keyof Choices, enabled: boolean) {
 	}
 }
 
+let temporaryModel: Model | undefined;
+
+export function rememberModel(model: Model) {
+	try {
+		localStorage.setItem(storageKey('alez.model'), model);
+		temporaryModel = undefined;
+		return true;
+	} catch {
+		temporaryModel = model;
+		return false;
+	}
+}
+
 export async function preferredModel(): Promise<Model> {
-	const model = typeof WebAssembly === 'undefined' ? 'movenet' : 'mediapipe';
+	let model: Model = typeof WebAssembly === 'undefined' ? 'movenet' : 'mediapipe';
+	try {
+		const choice = temporaryModel ?? localStorage.getItem(storageKey('alez.model'));
+		if (choice === 'mediapipe' || choice === 'movenet') model = choice;
+	} catch {
+		// Use the browser default when storage is unavailable.
+	}
 	if (!navigator.onLine && navigator.serviceWorker?.controller) {
 		try {
 			const { ready, available } = await workerRequest('STATUS', model);

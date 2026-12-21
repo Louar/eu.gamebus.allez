@@ -47,7 +47,6 @@
 		discardDraft,
 		history,
 		type HistoryData,
-		setRecording,
 		enableAndSave,
 		updateEffort,
 		type Effort
@@ -74,7 +73,6 @@
 	let {
 		workout,
 		model,
-		onmodelchange,
 		cameraId = $bindable(''),
 		sound = $bindable(),
 		onexit,
@@ -88,7 +86,6 @@
 		workout: Workout;
 		model: 'mediapipe' | 'movenet';
 		cameraId?: string;
-		onmodelchange?: (model: 'mediapipe' | 'movenet') => void;
 		sound: boolean;
 		onexit: () => void;
 		fromGoal?: boolean;
@@ -183,7 +180,7 @@
 	let recovery = $state.raw<{ sessionId: string; state: Draft }>();
 	let stored = $state.raw<HistoryData>(),
 		trackingOpen = $state(false);
-	let failedTracking = $state<'include' | 'future'>();
+	let failedTracking = $state(false);
 	let saved = $state(false),
 		early = $state(false),
 		adaptation = $state('');
@@ -717,7 +714,7 @@
 		summary = undefined;
 		checkpoint(true);
 		trackingOpen = false;
-		failedTracking = undefined;
+		failedTracking = false;
 		begin();
 	}
 	function payload(result: ActivitySnapshot): Parameters<typeof saveWorkout> {
@@ -725,27 +722,25 @@
 	}
 	function done() {
 		if (!campaign && !canSave && !$saving) {
-			failedTracking = undefined;
+			failedTracking = false;
 			trackingOpen = true;
 		} else void finalize();
 	}
-	async function enableTracking(include: boolean) {
+	async function enableTracking() {
 		if (stage !== 'summary' || !summary || canSave) return;
 		stage = 'finalizing';
 		try {
-			if (include) {
-				if (!(await enableAndSave(...payload(summary)))) throw new Error('workout-not-saved');
-			} else if (!(await setRecording(true))) throw new Error('tracking-not-enabled');
-			failedTracking = undefined;
+			if (!(await enableAndSave(...payload(summary)))) throw new Error('workout-not-saved');
+			failedTracking = false;
 			$saving = recording();
 			storageFailed = false;
-			canSave = saved = include;
+			canSave = saved = true;
 			finalized = true;
 			trackingOpen = false;
 			stage = 'summary';
 			return finalize();
 		} catch {
-			failedTracking = include ? 'include' : 'future';
+			failedTracking = true;
 		}
 		stage = 'summary';
 	}
@@ -1049,23 +1044,6 @@
 									</AlertDialog.Title>
 									<AlertDialog.Description>{m.goal_local_privacy()}</AlertDialog.Description>
 								</AlertDialog.Header>
-								<Button
-									class="h-auto min-h-11 whitespace-normal"
-									disabled={busy}
-									onclick={() => void enableTracking(true)}
-								>
-									{nl
-										? 'Bijhouden en deze training opslaan'
-										: 'Enable tracking and include this workout'}
-								</Button>
-								<Button
-									class="h-auto min-h-11 whitespace-normal"
-									disabled={busy}
-									variant="outline"
-									onclick={() => void enableTracking(false)}
-								>
-									{nl ? 'Alleen toekomstige trainingen bijhouden' : 'Track future workouts only'}
-								</Button>
 								{#if failedTracking}
 									<Alert.Root
 										variant="destructive"
@@ -1079,31 +1057,33 @@
 												: 'Could not enable progress tracking.'}
 										</Alert.Title>
 										<Alert.Description>
-											{failedTracking === 'include'
-												? nl
-													? 'Probeer opnieuw om deze training op te slaan.'
-													: 'Try again to include this workout.'
-												: nl
-													? 'Probeer opnieuw om toekomstige trainingen bij te houden.'
-													: 'Try again to track future workouts only.'}
-											<Button
-												disabled={busy}
-												variant="outline"
-												onclick={() => void enableTracking(failedTracking === 'include')}
-											>
-												{m.retry()}
-											</Button>
+											{nl
+												? 'Probeer opnieuw om deze training op te slaan.'
+												: 'Try again to include this workout.'}
 										</Alert.Description>
 									</Alert.Root>
 								{/if}
-								<AlertDialog.Cancel
-									class="min-h-11"
-									disabled={busy}
-									variant="ghost"
-									onclick={() => void finalize()}
-								>
-									{nl ? 'Afsluiten zonder opslaan' : 'Leave without saving'}
-								</AlertDialog.Cancel>
+								<div class="flex flex-col gap-2">
+									<Button
+										class="h-auto min-h-11 whitespace-normal"
+										disabled={busy}
+										onclick={enableTracking}
+									>
+										{failedTracking
+											? m.retry()
+											: nl
+												? 'Bijhouden en deze training opslaan'
+												: 'Enable tracking and include this workout'}
+									</Button>
+									<AlertDialog.Cancel
+										class="h-auto min-h-11 whitespace-normal"
+										disabled={busy}
+										variant="outline"
+										onclick={() => void finalize()}
+									>
+										{nl ? 'Afsluiten zonder opslaan' : 'Leave without saving'}
+									</AlertDialog.Cancel>
+								</div>
 							</AlertDialog.Content>
 						</AlertDialog.Root>
 					{:else if !canSave}<p>
@@ -1221,21 +1201,33 @@
 										: 'Timer mode cannot earn verified GameBus credit.'}{/if}
 							</Dialog.Description>
 						</Dialog.Header>
-						<Button size="lg" onclick={fallback}>{m.player_no_camera()}</Button>
-						<Button size="lg" variant="outline" onclick={() => void connect()}>{m.retry()}</Button>
-						<details>
-							<summary>{m.player_troubleshoot()}</summary>
-							<p>{error === 'camera' ? m.camera_error() : m.player_model_help()}</p>
-							{#if import.meta.env.DEV && onmodelchange}
-								<Button
-									variant="outline"
-									onclick={() => onmodelchange?.(model === 'mediapipe' ? 'movenet' : 'mediapipe')}
-								>
-									{model}
-								</Button>
-							{/if}
-						</details>
-						<Button variant="ghost" onclick={finish}>{m.finish()}</Button>
+						<div class="flex flex-col gap-2">
+							<Button class="h-auto min-h-11 whitespace-normal" onclick={fallback}>
+								{m.player_no_camera()}
+							</Button>
+							<Button class="min-h-11" variant="outline" onclick={() => void connect()}>
+								{m.retry()}
+							</Button>
+						</div>
+						<Collapsible.Root class="rounded-lg bg-muted">
+							<Collapsible.Trigger>
+								{#snippet child({ props })}
+									<Button {...props} variant="ghost" class="group min-h-11 w-full justify-start">
+										<Info data-icon="inline-start" />
+										{m.player_troubleshoot()}
+										<ChevronDown
+											data-icon="inline-end"
+											class="ml-auto transition-transform group-aria-expanded:rotate-180"
+										/>
+									</Button>
+								{/snippet}
+							</Collapsible.Trigger>
+							<Collapsible.Content
+								class="flex flex-col gap-3 px-3 pb-3 text-sm text-muted-foreground"
+							>
+								<p>{error === 'camera' ? m.camera_error() : m.player_model_help()}</p>
+							</Collapsible.Content>
+						</Collapsible.Root>
 					</Dialog.Content>
 				</Dialog.Root>
 			{/if}

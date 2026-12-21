@@ -172,6 +172,24 @@ async function completePrivateWorkout(page: Page, seconds: number) {
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
 }
 
+Then('I can change the classification model and keep it after reloading', async ({ page }) => {
+	const settings = page.getByRole('button', { name: 'Settings', exact: true });
+	const advanced = page.getByRole('button', { name: 'Advanced' });
+	const moveNet = page.getByRole('radio', { name: 'MoveNet', exact: true });
+	await settings.click();
+	await expect(moveNet).toBeHidden();
+	await advanced.click();
+	await expect(page.getByRole('heading', { name: 'Exercise recognition' })).toBeVisible();
+	await expect(page.getByRole('radio', { name: 'MediaPipe', exact: true })).toBeChecked();
+	await moveNet.click();
+	await expect(moveNet).toBeChecked();
+	await fits(page);
+	await page.reload();
+	await settings.click();
+	await advanced.click();
+	await expect(moveNet).toBeChecked();
+});
+
 Then('I can enable local saving from empty workout history', async ({ page }) => {
 	await page.getByRole('tab', { name: 'Progress' }).click();
 	const recent = page
@@ -188,7 +206,7 @@ Then('I can enable local saving from empty workout history', async ({ page }) =>
 });
 
 Then(
-	'I can enable tracking after exercising and save {int} session records',
+	'I can choose whether to enable tracking and save {int} session records',
 	async ({ page }, records: number) => {
 		await completePrivateWorkout(page, 120);
 		await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
@@ -197,6 +215,7 @@ Then(
 		const modal = page.getByRole('alertdialog', { name: 'Enable progress tracking?' });
 		await done.click();
 		await expect(modal).toBeVisible();
+		await expect(modal.getByRole('button')).toHaveCount(2);
 		await page.keyboard.press('Escape');
 		await expect(modal).toBeHidden();
 		expect(await savedWorkouts(page)).toHaveLength(0);
@@ -204,11 +223,12 @@ Then(
 		await done.click();
 		await modal
 			.getByRole('button', {
-				name: records ? 'Enable tracking and include this workout' : 'Track future workouts only'
+				name: records ? 'Enable tracking and include this workout' : 'Leave without saving'
 			})
 			.click();
 		await expect(start(page)).toBeVisible();
-		expect(await page.evaluate(() => localStorage.getItem('alez.saveWorkouts'))).toBe('on');
+		const saving = await page.evaluate(() => localStorage.getItem('alez.saveWorkouts'));
+		expect(saving === 'on').toBe(Boolean(records));
 		expect(await savedWorkouts(page)).toHaveLength(records);
 	}
 );

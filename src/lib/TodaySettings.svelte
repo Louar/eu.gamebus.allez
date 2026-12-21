@@ -21,7 +21,7 @@
 	import { clearLocalData } from './history';
 	import WorkoutSaving from './WorkoutSaving.svelte';
 	import type { Model } from './offline';
-	import { preferences, preferredModel, remember } from './preferences';
+	import { preferences, preferredModel, remember, rememberModel } from './preferences';
 	import {
 		scenario,
 		scenarioLabel,
@@ -36,6 +36,8 @@
 		hideAudioShortcut = false,
 		sound,
 		campaign = false,
+		workoutModel,
+		onmodelchange,
 		onchange,
 		onclear
 	}: {
@@ -43,6 +45,8 @@
 		hideAudioShortcut?: boolean;
 		sound?: boolean;
 		campaign?: boolean;
+		workoutModel?: Model;
+		onmodelchange?: (model: Model) => void;
 		onchange?: (key: 'camera' | 'sound', value: boolean) => void;
 		onclear?: () => void;
 	} = $props();
@@ -59,7 +63,15 @@
 	function changeSound(value: boolean) {
 		onchange?.('sound', value);
 	}
-	let model = $state<Model>('mediapipe');
+	let selectedModel = $state<Model>();
+	const model = $derived(workoutModel ?? selectedModel ?? 'mediapipe');
+	let modelTemporary = $state(false);
+	function selectModel(value: string) {
+		if (value !== 'mediapipe' && value !== 'movenet') return;
+		selectedModel = value;
+		if (!campaign) modelTemporary = !rememberModel(value);
+		onmodelchange?.(value);
+	}
 	let busy = $state(false);
 	const revealKey = 'alez.chooseScenario';
 	async function switchScenario(next?: Scenario) {
@@ -116,8 +128,10 @@
 		} catch {
 			// The selector remains available through Settings.
 		}
-		if (page.url.searchParams.get('model') === 'movenet') model = 'movenet';
-		else void preferredModel().then((choice) => (model = choice));
+		if (workoutModel) return;
+		const override = page.url.searchParams.get('model');
+		if (override === 'mediapipe' || override === 'movenet') selectedModel = override;
+		else void preferredModel().then((choice) => (selectedModel ??= choice));
 	});
 </script>
 
@@ -248,7 +262,7 @@
 			<Collapsible.Root bind:open={advanced}>
 				<Collapsible.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} variant="outline" class="group min-h-11 w-full">
+						<Button {...props} variant="secondary" class="group min-h-11 w-full">
 							{nl ? 'Geavanceerd' : 'Advanced'}
 							<ChevronDown
 								data-icon="inline-end"
@@ -310,6 +324,30 @@
 						</AlertDialog.Content>
 					</AlertDialog.Root>
 					<p role="status" class="text-sm empty:hidden">{notice}</p>
+					<Field.Group class="gap-2">
+						<h3 class="font-semibold">{nl ? 'Oefeningsherkenning' : 'Exercise recognition'}</h3>
+						<Field.Field>
+							<Field.Title id="classification-model-label">
+								{nl ? 'Classificatiemodel' : 'Classification model'}
+							</Field.Title>
+							<ToggleGroup.Root
+								type="single"
+								variant="outline"
+								class="w-full"
+								aria-labelledby="classification-model-label"
+								disabled={busy}
+								bind:value={() => model, selectModel}
+							>
+								<ToggleGroup.Item class="min-h-11 flex-1" value="mediapipe">
+									MediaPipe
+								</ToggleGroup.Item>
+								<ToggleGroup.Item class="min-h-11 flex-1" value="movenet">MoveNet</ToggleGroup.Item>
+							</ToggleGroup.Root>
+							{#if modelTemporary}<Field.Error role="alert">
+									{m.settings_temporary()}
+								</Field.Error>{/if}
+						</Field.Field>
+					</Field.Group>
 					<Field.Group class="gap-2">
 						<h3 class="font-semibold">{nl ? 'Prototypescenario’s' : 'Prototype scenarios'}</h3>
 						<Field.Field orientation="horizontal">
