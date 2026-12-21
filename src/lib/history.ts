@@ -333,6 +333,29 @@ export async function saveGoal(
 	});
 }
 
+export function deleteWorkout(id: number) {
+	const { workouts, workoutSteps, workoutTemplates, workoutStepTemplates } = db;
+	return db.transaction(
+		'rw',
+		[workouts, workoutSteps, workoutTemplates, workoutStepTemplates],
+		async () => {
+			const workout = await workouts.get(id);
+			if (!workout) return;
+			await workoutSteps.where('workoutId').equals(id).delete();
+			await workouts.delete(id);
+			const template = workout.workoutTemplateId;
+			if (
+				template &&
+				(await workoutTemplates.get(template))?.isVisible === false &&
+				!(await workouts.where('workoutTemplateId').equals(template).count())
+			) {
+				await workoutStepTemplates.where('workoutTemplateId').equals(template).delete();
+				await workoutTemplates.delete(template);
+			}
+		}
+	);
+}
+
 export function history() {
 	return db.transaction(
 		'r',

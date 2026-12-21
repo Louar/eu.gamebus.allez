@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { Check, ChevronDown, ChevronLeft, ChevronRight } from '@lucide/svelte';
+	import { Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from '@lucide/svelte';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
-	import type { HistoryData } from '#lib/history.js';
+	import { deleteWorkout, type HistoryData } from '#lib/history.js';
 	import { localDay, meets } from '#lib/goals.js';
 	import { exercises } from '#lib/motion.js';
 	import { name } from '#lib/words.js';
@@ -17,11 +18,28 @@
 
 	let {
 		index,
-		data
+		data,
+		refresh
 	}: {
 		index: ProgressIndex;
 		data: HistoryData;
+		refresh: () => void;
 	} = $props();
+	let deleting = $state(false);
+	let failed = $state<number>();
+	async function remove(id: number) {
+		if (deleting) return;
+		deleting = true;
+		failed = undefined;
+		try {
+			await deleteWorkout(id);
+			refresh();
+		} catch {
+			failed = id;
+		} finally {
+			deleting = false;
+		}
+	}
 	const nl = getLocale() === 'nl';
 	const medium = new Intl.DateTimeFormat(nl ? 'nl-NL' : 'en-GB', {
 		dateStyle: 'medium',
@@ -244,6 +262,58 @@
 											? 'Geen oefeningsdetails opgeslagen.'
 											: 'Individual exercises were not recorded.'}
 									</p>
+								{/if}
+								{#if entry.id !== undefined}
+									{@const id = entry.id}
+									{#if failed === id}<p role="alert">
+											{nl
+												? 'Verwijderen mislukt. Probeer het opnieuw.'
+												: 'Could not delete the workout. Try again.'}
+										</p>{/if}
+									<AlertDialog.Root>
+										<AlertDialog.Trigger>
+											{#snippet child({ props })}
+												<Button
+													{...props}
+													variant="destructive"
+													class="min-h-11"
+													disabled={deleting}
+												>
+													<Trash2 data-icon="inline-start" />{nl
+														? 'Training verwijderen'
+														: 'Delete workout'}
+												</Button>
+											{/snippet}
+										</AlertDialog.Trigger>
+										<AlertDialog.Content>
+											<AlertDialog.Header>
+												<AlertDialog.Title>
+													{nl ? 'Training verwijderen?' : 'Delete workout?'}
+												</AlertDialog.Title>
+												<AlertDialog.Description>
+													<strong class="block">
+														{entry.start.toLocaleString(getLocale(), {
+															dateStyle: 'medium',
+															timeStyle: 'short'
+														})} · {elapsed(entry.duration)}
+													</strong>
+													{nl
+														? 'Deze training en de oefenresultaten worden definitief van dit apparaat verwijderd. Je lokale voortgang wordt bijgewerkt.'
+														: 'This permanently removes the workout and its exercise results from this device. Your local progress will be updated.'}
+												</AlertDialog.Description>
+											</AlertDialog.Header>
+											<AlertDialog.Footer>
+												<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
+												<AlertDialog.Action
+													variant="destructive"
+													disabled={deleting}
+													onclick={() => remove(id)}
+												>
+													{nl ? 'Training verwijderen' : 'Delete workout'}
+												</AlertDialog.Action>
+											</AlertDialog.Footer>
+										</AlertDialog.Content>
+									</AlertDialog.Root>
 								{/if}
 							</div>
 						</Collapsible.Content>

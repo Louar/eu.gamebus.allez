@@ -262,7 +262,7 @@
 								>
 									{nl ? 'Doel beheren' : 'Manage goal'}
 								</Button>{/if}
-							<HomeProgress {index} {data} />
+							<HomeProgress {index} {data} {refresh} />
 						</Card.Content>{/if}
 				</Tabs.Content>
 				<Tabs.Content value="today" class="flex flex-col gap-4">

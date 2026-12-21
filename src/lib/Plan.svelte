@@ -292,7 +292,7 @@
 						{nl ? 'Kan dit agendabestand niet maken.' : 'Could not create this calendar file.'}
 					</p>
 				{/if}
-				<p role="status" class="text-muted-foreground">
+				<!-- <p role="status" class="text-muted-foreground">
 					{downloaded
 						? nl
 							? 'Open Alez.ics om de training in je agenda op te slaan.'
@@ -300,18 +300,18 @@
 						: nl
 							? 'Open het bestand om de training in je agenda toe te voegen of aan te passen. Geen toegang tot je agenda nodig.'
 							: 'Open the file to add or edit the workout in your calendar. No calendar access required.'}
-				</p>
+				</p> -->
 			</Field.Group>
 		</form>
 		<Dialog.Footer class="flex-row flex-wrap justify-end border-t px-5 py-4">
-			<Dialog.Close>
+			<!-- <Dialog.Close>
 				{#snippet child({ props })}
 					<Button {...props} type="button" variant="ghost" class="min-h-11">
 						{downloaded ? (nl ? 'Klaar' : 'Done') : nl ? 'Annuleren' : 'Cancel'}
 					</Button>
 				{/snippet}
-			</Dialog.Close>
-			<Button type="submit" form="{id}-plan" class="min-h-12 whitespace-normal">
+			</Dialog.Close> -->
+			<Button type="submit" form="{id}-plan" class="min-h-12 w-full whitespace-normal">
 				<Download data-icon="inline-start" />{nl
 					? 'Download agendabestand'
 					: 'Download calendar event'}

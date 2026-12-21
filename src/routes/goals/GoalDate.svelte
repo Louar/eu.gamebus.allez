@@ -24,7 +24,7 @@
 	}
 </script>
 
-<Field.Field data-invalid={invalid || undefined}>
+<Field.Field orientation="horizontal" class="gap-2" data-invalid={invalid || undefined}>
 	<Field.Label for={id}>{label}</Field.Label>
 	<Popover.Root bind:open>
 		<Popover.Trigger {id}>
@@ -34,7 +34,7 @@
 					type="button"
 					variant="outline"
 					aria-invalid={invalid}
-					class="h-10 w-full justify-start"
+					class="ml-auto h-auto min-h-11 w-44 min-w-0 justify-start whitespace-normal"
 				>
 					<CalendarDays data-icon="inline-start" />{value
 						? date(value)

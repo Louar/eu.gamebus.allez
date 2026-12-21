@@ -270,7 +270,7 @@
 					</ToggleGroup.Root>
 				</Field.Field>
 				{#if showSimulation && change}<Simulation {data} {today} goal={change.goal} />{/if}
-				<Field.Group class="grid gap-3 sm:grid-cols-2">
+				<Field.Group class="gap-3">
 					<GoalDate
 						label={m.goal_start()}
 						bind:value={start}

@@ -191,18 +191,18 @@ Then(
 	}
 );
 
-async function savedWorkouts(page: Page) {
-	return page.evaluate(async () => {
+async function savedWorkouts(page: Page, store = 'workouts') {
+	return page.evaluate(async (table) => {
 		const request = indexedDB.open('alez');
 		return new Promise<{ effort?: string; duration: number }[]>((resolve, reject) => {
 			request.onerror = () => reject(new Error(request.error?.message));
 			request.onsuccess = () => {
-				const rows = request.result.transaction('workouts').objectStore('workouts').getAll();
+				const rows = request.result.transaction(table).objectStore(table).getAll();
 				rows.onsuccess = () => resolve(rows.result);
 				request.result.close();
 			};
 		});
-	});
+	}, store);
 }
 
 Then('I can cancel or confirm deletion while keeping my preferences', async ({ page }) => {
@@ -269,6 +269,19 @@ Then('I can inspect my recent workout without leaving Today', async ({ page }) =
 	await page.getByRole('tab', { name: 'Progress' }).click();
 	await expect(page.getByRole('heading', { name: 'Recent workouts' })).toBeVisible();
 	expect(new URL(page.url()).pathname).toBe(path);
+	await page.getByRole('button', { name: /2 minutes · 3 exercises/ }).click();
+	const remove = page.getByRole('tabpanel').getByRole('button', { name: 'Delete workout' });
+	const alert = page.getByRole('alertdialog', { name: 'Delete workout?' });
+	await remove.click();
+	await alert.getByRole('button', { name: 'Cancel' }).click();
+	await expect(remove).toBeFocused();
+	expect(await savedWorkouts(page)).toHaveLength(1);
+	expect(await savedWorkouts(page, 'workoutSteps')).toHaveLength(3);
+	await remove.click();
+	await alert.getByRole('button', { name: 'Delete workout' }).click();
+	await expect(page.getByText('Your first saved workout will appear here.')).toBeVisible();
+	expect(await savedWorkouts(page)).toHaveLength(0);
+	expect(await savedWorkouts(page, 'workoutSteps')).toHaveLength(0);
 	await fits(page);
 	await page.getByRole('tab', { name: 'Today' }).click();
 	await expect(start(page)).toBeVisible();

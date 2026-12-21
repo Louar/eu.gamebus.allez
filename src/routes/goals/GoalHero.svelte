@@ -6,6 +6,7 @@
 	import { duration } from './labels';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { prefersReducedMotion } from 'svelte/motion';
 
 	let {
 		goal,
@@ -107,11 +108,20 @@
 		};
 	}
 
-	function tickScale(angle: number) {
-		if (pointerAngle === undefined) return 1;
-		const distance = Math.abs(angle - pointerAngle);
+	const celebrating = $derived(!!summary && row.met && !prefersReducedMotion.current);
+	let pulseAngle = $state<number>();
+	function pulse() {
+		const timer = setInterval(() => {
+			pulseAngle = Math.random() * 360;
+		}, 1100);
+		return () => clearInterval(timer);
+	}
+
+	function proximityTo(angle: number, center?: number) {
+		if (center === undefined) return 0;
+		const distance = Math.abs(angle - center);
 		const proximity = Math.max(0, 1 - Math.min(distance, 360 - distance) / 19);
-		return 1 + 0.9 * strength * proximity ** 2 * (3 - 2 * proximity);
+		return proximity ** 2 * (3 - 2 * proximity);
 	}
 
 	function inspect(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
@@ -170,7 +180,7 @@
 </script>
 
 <div class="hero">
-	<section class:compact={!!summary}>
+	<section class:compact={!!summary} class:celebrating>
 		<canvas aria-hidden="true" {@attach wave}></canvas>
 		<div class="overline">
 			<Target size={20} />{periods[goal.period]()}
@@ -235,6 +245,7 @@
 {#snippet dial()}
 	<svg
 		{@attach trackTicks}
+		{@attach celebrating ? pulse : undefined}
 		aria-hidden="true"
 		viewBox="0 0 240 240"
 		stroke-linecap="round"
@@ -251,7 +262,9 @@
 					class:near={tick.index === hovered}
 					stroke={tick.index < row.count ? tick.color : '#474d51'}
 					style:--tick={tick.i}
-					style:--scale={tickScale(tick.angle)}
+					style:--scale={1 + 0.9 * strength * proximityTo(tick.angle, pointerAngle)}
+					style:--pulse={celebrating ? 1 + 0.28 * proximityTo(tick.angle, pulseAngle) : 1}
+					style:--phase={`${tick.angle / 360 - 1}`}
 				/>
 			</g>
 		{/each}
@@ -468,6 +481,16 @@
 			stroke: #ffe0aa;
 		}
 	}
+	@keyframes shimmer {
+		0%,
+		15%,
+		100% {
+			filter: brightness(1);
+		}
+		7% {
+			filter: brightness(1.35);
+		}
+	}
 	@media (prefers-reduced-motion: no-preference) {
 		line {
 			transition:
@@ -485,6 +508,13 @@
 			animation:
 				light 0.23s calc(var(--tick) * 3ms) backwards,
 				ripple 380ms ease-in-out calc(var(--tick) * 7ms);
+		}
+		.celebrating .dial line.lit {
+			scale: 1 var(--pulse);
+			transition:
+				scale 850ms ease-in-out,
+				transform 140ms ease-out;
+			animation: shimmer 5s ease-in-out calc(var(--phase) * 5s) infinite;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
