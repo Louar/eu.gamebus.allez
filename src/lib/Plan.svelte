@@ -7,6 +7,7 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
 	import Download from '@lucide/svelte/icons/download';
+	import Check from '@lucide/svelte/icons/check';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Calendar } from '#lib/components/ui/calendar/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
@@ -327,19 +328,17 @@
 			</Field.Group>
 		</form>
 		<Dialog.Footer class="flex-row flex-wrap justify-end border-t px-5 py-4">
-			{#if saved}
+			{#if saved && !failed && !busy}
 				<Button class="min-h-11 w-full" onclick={() => (open = false)}>
-					{nl ? 'Klaar' : 'Done'}
+					<Check data-icon="inline-start" />{nl ? 'Klaar' : 'Done'}
 				</Button>
 			{:else if editing}
 				<Button disabled={busy} type="submit" form="{id}-plan" class="min-h-11 w-full">
 					{m.schedule_change()}
 				</Button>
-			{/if}
-			{#if !editing}
+			{:else}
 				<Button
 					disabled={busy}
-					variant={saved ? 'outline' : 'default'}
 					type="submit"
 					form="{id}-plan"
 					class="min-h-11 w-full whitespace-normal"
