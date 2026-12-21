@@ -24,6 +24,8 @@
 	import Camera from '@lucide/svelte/icons/camera';
 	import CameraOff from '@lucide/svelte/icons/camera-off';
 	import Info from '@lucide/svelte/icons/info';
+	import Feather from '@lucide/svelte/icons/feather';
+	import SkipForward from '@lucide/svelte/icons/skip-forward';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import Muted from '@lucide/svelte/icons/volume-x';
 	import { Session, encodeWorkout, type Workout } from './workout';
@@ -99,7 +101,6 @@
 		connecting = $state(false);
 	let panel = $state<'end' | 'swap' | ''>('');
 	let swapping = $state(false),
-		noEasier = $state(false),
 		skipped = $state<ExerciseId>(),
 		exclusion = $state('');
 	const setupSeconds = 5;
@@ -523,13 +524,12 @@
 					: 'No alternative available.'
 				: `${name(id)} · ${result === 'temporary' ? (nl ? 'Tijdelijk uitgesloten' : 'Temporarily excluded') : nl ? 'Uitgesloten' : 'Excluded'}`;
 	}
-	function swap(easier: boolean) {
+	function makeEasier() {
 		pause();
 		if (session.state !== 'paused' || stage !== 'exercise') return;
 		choices = alternatives();
-		noEasier = easier && !choices?.easier;
 		exclusion = '';
-		if (easier && choices?.easier) replace(choices.easier);
+		if (choices?.easier) replace(choices.easier);
 		else panel = 'swap';
 	}
 	function replace(id: ExerciseId) {
@@ -1168,73 +1168,76 @@
 				{#if panel === 'swap' && choices && activeId}
 					{@render replacements()}
 				{:else}
-					<div class="flex items-center justify-between gap-2">
-						<small>
-							{stage === 'ready'
-								? nl
-									? 'Eerste oefening'
-									: 'First exercise'
-								: prep
-									? m.ready()
-									: stage === 'rest'
-										? m.rest_title()
-										: m.current_exercise()}
-						</small>
-						{#if activeId && stage !== 'rest'}
-							{@const info = nl ? 'Oefeninstructies' : 'Exercise instructions'}
-							{#key activeId}
-								<Popover.Root>
-									<Popover.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												variant="ghost"
-												size="icon-lg"
-												aria-label={info}
-												title={info}
-											>
-												<Info />
-											</Button>
-										{/snippet}
-									</Popover.Trigger>
-									<Popover.Content
-										align="end"
-										collisionPadding={12}
-										class="max-h-[80dvh] w-80 max-w-[90vw] overflow-y-auto"
-										aria-label={info}
-									>
-										<Popover.Title>{name(activeId)}</Popover.Title>
-										<p>{movementGuide(activeId).movement}</p>
-										{#if !timer}<Popover.Description>
-												{movementGuide(activeId).camera}
-											</Popover.Description>{/if}
-									</Popover.Content>
-								</Popover.Root>
-							{/key}
-						{/if}
+					<div class="min-w-0">
+						{#if prep}<small>
+								{stage === 'ready' ? (nl ? 'Eerste oefening' : 'First exercise') : m.ready()}
+							</small>{/if}
+						<div class="flex items-center justify-between gap-1">
+							<h1 class="min-w-0 wrap-anywhere" tabindex="-1" {@attach focusTitle}>
+								{#if stage === 'exercise'}<span class="font-medium text-slate-400">
+										{nl ? 'Nu: ' : 'Now: '}
+									</span>{/if}{stage === 'rest'
+									? m.rest_title()
+									: activeId
+										? name(activeId)
+										: m.ready()}
+							</h1>
+							{#if activeId && stage !== 'rest'}
+								{@const info = nl ? 'Oefeninstructies' : 'Exercise instructions'}
+								{#key activeId}
+									<Popover.Root>
+										<Popover.Trigger>
+											{#snippet child({ props })}
+												<Button
+													{...props}
+													variant="ghost"
+													size="icon-lg"
+													aria-label={info}
+													title={info}
+												>
+													<Info />
+												</Button>
+											{/snippet}
+										</Popover.Trigger>
+										<Popover.Content
+											align="end"
+											collisionPadding={12}
+											class="max-h-[80dvh] w-80 max-w-[90vw] overflow-y-auto"
+											aria-label={info}
+										>
+											<Popover.Title>{name(activeId)}</Popover.Title>
+											<p>{movementGuide(activeId).movement}</p>
+											{#if !timer}<Popover.Description>
+													{movementGuide(activeId).camera}
+												</Popover.Description>{/if}
+										</Popover.Content>
+									</Popover.Root>
+								{/key}
+							{/if}
+						</div>
 					</div>
-					<h1 tabindex="-1" {@attach focusTitle}>
-						{stage === 'rest' ? m.rest_title() : activeId ? name(activeId) : m.ready()}
-					</h1>
 					{#if !timer && activeId}<Demo exercise={activeId} />{/if}
 					{#if activeId && !timer && stage === 'exercise' && signal}
 						<p class="guide" role="status" data-testid="feedback">
 							{feedback(activeId, signal)}
 						</p>
 					{/if}
-					{#if !prep && live.nextExercise}<p data-testid="next">
-							{m.next_ex({ exercise: name(live.nextExercise) })}
-						</p>{/if}
 					{#if stage === 'exercise' && !campaign && !panel && !error && !connecting}
 						<div class="exercise-actions">
-							<Button variant="outline" onclick={() => swap(false)}>
-								{nl ? 'Vervangen' : 'Replace'}
-							</Button>
-							<Button variant="outline" onclick={() => swap(true)}>
+							<Button variant="outline" onclick={makeEasier}>
+								<Feather data-icon="inline-start" />
 								{nl ? 'Maak het makkelijker' : 'Make it easier'}
 							</Button>
-							<Button variant="ghost" onclick={() => skip()}>{nl ? 'Overslaan' : 'Skip'}</Button>
+							<Button variant="outline" onclick={() => skip()}>
+								<SkipForward data-icon="inline-start" />{nl ? 'Overslaan' : 'Skip'}
+							</Button>
 						</div>
+					{/if}
+					{#if !prep && live.nextExercise}
+						<p class="mt-1" data-testid="next">
+							<span class="text-slate-400">{nl ? 'Hierna:' : 'Next:'}</span>
+							{name(live.nextExercise)}
+						</p>
 					{/if}
 				{/if}
 			</div>
@@ -1299,9 +1302,9 @@
 					<strong tabindex="-1" {@attach focusTitle}>
 						{nl ? 'Probeer iets anders' : 'Try something else'}
 					</strong>
-					{#if noEasier}<p role="status">
-							{nl ? 'Geen makkelijkere variant beschikbaar.' : 'No easier variation available.'}
-						</p>{/if}
+					<p role="status">
+						{nl ? 'Geen makkelijkere variant beschikbaar.' : 'No easier variation available.'}
+					</p>
 					<Button onclick={play}>
 						{nl ? 'Oorspronkelijke oefening hervatten' : 'Resume original exercise'}
 					</Button>
@@ -1686,7 +1689,7 @@
 	.exercise-actions {
 		grid-column: 1 / -1;
 		display: grid;
-		grid-template-columns: 1fr 1.4fr auto;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 0.375rem;
 		margin-top: 0.25rem;
 	}
@@ -1782,7 +1785,7 @@
 			order: -1;
 		}
 		.identity:not(.choosing) :global(.docked) {
-			grid-area: 1 / 2 / 3;
+			grid-area: 1 / 1;
 			width: 27vw;
 		}
 		.identity p {
@@ -1809,7 +1812,7 @@
 			display: none;
 		}
 		.hud:not(.timer) .identity:not(.choosing) {
-			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-columns: auto minmax(0, 1fr);
 		}
 	}
 	@media (orientation: landscape) and (min-width: 481px) and (max-width: 1100px) {

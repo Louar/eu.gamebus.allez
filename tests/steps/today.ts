@@ -281,13 +281,16 @@ Then('I can revise my effort response before saving', async ({ page }) => {
 	const card = page.getByTestId('current-exercise');
 	await expect(card.getByRole('button', { name: 'Make it easier' })).toBeVisible();
 	await expect(card.getByRole('button', { name: 'Skip', exact: true })).toBeVisible();
-	await card.getByRole('button', { name: 'Replace' }).click();
+	await expect(card.getByRole('button', { name: 'Replace' })).toHaveCount(0);
+	await expect(card.getByRole('heading')).toContainText('Now:');
+	await expect(card.getByTestId('next')).toContainText('Next:');
+	await card.getByRole('button', { name: 'Make it easier' }).click();
 	await expect(card.getByText('Try something else')).toBeVisible();
 	await expect(page.getByTestId('exercise-progress')).toBeVisible();
 	await expect(page.locator('.demonstration')).toBeVisible();
 	await advance(page, 30);
 	await card.getByRole('button', { name: 'Resume original exercise' }).click();
-	await expect(card.getByRole('button', { name: 'Replace' })).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Make it easier' })).toBeVisible();
 	await expect(page.getByTestId('workout-clock')).toContainText('00:00');
 	await advance(page, 120);
 	await page.getByRole('button', { name: 'Too hard' }).click();
