@@ -103,11 +103,12 @@
 			style:--columns={visible.length}
 		>
 			{#each groups as group (group.goal.start)}
+				{@const label = cadence[group.goal.period]()}
 				<div
-					class="cadence text-xs text-muted-foreground"
+					class="cadence min-w-0 text-xs text-muted-foreground"
 					style:grid-column={`span ${group.length}`}
 				>
-					{cadence[group.goal.period]()}
+					<span class="truncate" title={label}>{label}</span>
 				</div>
 			{/each}
 			{#each visible as slot, i (slot.index)}
@@ -357,7 +358,6 @@
 		gap: 6px;
 		font-weight: 500;
 		text-align: center;
-		overflow-wrap: anywhere;
 	}
 	.cadence::before,
 	.cadence::after {
