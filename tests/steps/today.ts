@@ -449,13 +449,36 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	await expect(recent).toHaveAttribute('aria-expanded', 'false');
 	await page.getByRole('button', { name: 'Manage goal' }).click();
 	const editor = page.getByRole('dialog', { name: 'Manage goal' });
+	await expect(
+		editor.getByText('Today’s workouts will be checked against this goal.')
+	).toBeVisible();
+	await expect(editor.getByText(/From .* onwards/)).toHaveCount(0);
+	const duration = editor.getByRole('slider', { name: 'Duration' });
+	await duration.press('End');
+	await duration.press('ArrowRight');
+	await expect(duration).toHaveAttribute('aria-valuenow', '1800');
+	const increase = editor.getByRole('button', { name: 'Workouts per period: increase' });
+	await increase.evaluate((button) => {
+		for (let i = 0; i < 100; i++) (button as HTMLButtonElement).click();
+	});
+	await expect(increase).toBeDisabled();
+	await expect(editor.getByRole('status', { name: 'Workouts per period' })).toContainText('99');
+	await editor.getByRole('button', { name: 'Close', exact: true }).click();
+	await page.getByRole('button', { name: 'Manage goal' }).click();
 	await expect(editor.getByRole('slider', { name: 'Duration' })).toHaveAttribute(
 		'aria-valuenow',
 		'600'
 	);
 	await editor.getByRole('radio', { name: '5 min', exact: true }).click();
-	page.once('dialog', (dialog) => dialog.accept());
-	await editor.locator('button[type="submit"]').click();
+	const review = editor.getByRole('button', { name: 'Review change' });
+	await review.click();
+	const confirmation = page.getByRole('alertdialog', { name: 'Save this change?' });
+	await expect(confirmation).toContainText('5 minutes');
+	await expect(confirmation).toContainText('will now end');
+	await confirmation.getByRole('button', { name: 'Cancel' }).click();
+	await expect(duration).toHaveAttribute('aria-valuenow', '300');
+	await review.click();
+	await confirmation.getByRole('button', { name: 'Save goal' }).click();
 	await expect(editor).toBeHidden();
 	await expect(page.getByRole('tab', { name: 'Progress' })).toHaveAttribute(
 		'aria-selected',

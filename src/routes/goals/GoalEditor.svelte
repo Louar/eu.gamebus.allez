@@ -3,7 +3,6 @@
 	import { dayOffset, periods, type Goal } from '#lib/goals.js';
 	import { recording, saveGoal, type HistoryData, type saveWorkout } from '#lib/history.js';
 	import { saving as tracking } from '#lib/preferences.js';
-	import { maxSeconds } from '#lib/today.js';
 	import { goalChange, suggestedDuration, suggestedStart, validDate } from '#lib/goal-edit.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
@@ -18,7 +17,8 @@
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import Simulation from './Simulation.svelte';
-	import { date, range, timeLabel } from './edit-labels.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { criteria, date, range, timeLabel } from './edit-labels.js';
 
 	let {
 		data,
@@ -46,19 +46,21 @@
 	const enable = !recording();
 	// Seed a successor from the current goal without editing its historical dates.
 	const initial = untrack(() => editing ?? current);
+	const maxFrequency = 99;
+	const maxSeconds = 30 * 60;
 	const createdAt = new Date();
 	let start = $state(
 		untrack(() => (current ? today : (editing?.start ?? suggestedStart(data.goals, today))))
 	);
 	let end = $state(initial?.end ?? '');
 	let period = $state<Goal['period']>(initial?.period ?? 'weekly');
-	let frequency = $state(initial?.minimumNrOfWorkouts ?? 3);
+	let frequency = $state(Math.min(maxFrequency, initial?.minimumNrOfWorkouts ?? 3));
 	let byTime = $state(!initial?.minimumNrOfExercises);
 	let seconds = $state(
-		untrack(
-			() =>
-				initial?.minimumDuration ??
-				suggestedDuration(data.workouts, today, maxSeconds, recapSeconds)
+		untrack(() =>
+			initial?.minimumDuration
+				? Math.min(initial.minimumDuration, maxSeconds)
+				: suggestedDuration(data.workouts, today, maxSeconds, recapSeconds)
 		)
 	);
 	let exercises = $state(initial?.minimumNrOfExercises ?? 5);
@@ -98,30 +100,32 @@
 		...(byTime ? { minimumDuration: seconds } : { minimumNrOfExercises: exercises })
 	});
 	const change = $derived(invalidStart ? undefined : goalChange(data.goals, draft, editing));
-	const preview = $derived(
-		change
-			? [
-					editing && m.edit_original({ dates: range(editing) }),
-					range(change.goal),
-					change.replace && m.edit_replaces({ date: date(start) }),
-					change.shorten &&
-						m.edit_previous({ start: date(change.shorten.start), end: date(dayOffset(start, -1)) }),
-					change.capped && m.edit_capped({ date: date(change.capped) }),
-					start <= today && (!change.goal.end || change.goal.end >= today) && m.edit_today()
-				]
-					.filter(Boolean)
-					.join(' ')
-			: ''
+	const appliesToday = $derived(
+		change?.review && start <= today && (!change.goal.end || change.goal.end >= today)
 	);
+	let reviewing = $state(false);
+	let reviewToken = $state('');
 
-	async function submit(event: SubmitEvent) {
+	function submit(event: SubmitEvent) {
 		event.preventDefault();
-		if (!change || saving || (change.review && !window.confirm(`${preview}\n${m.edit_confirm()}`)))
+		if (!change || saving || reviewing) return;
+		if (change.review) {
+			reviewToken = change.token;
+			reviewing = true;
+		} else void save(change.token);
+	}
+
+	async function save(token: string) {
+		if (saving) return;
+		reviewing = false;
+		if (!change || change.token !== token) {
+			error = m.edit_changed();
 			return;
+		}
 		saving = true;
 		const workout = include ? pending : undefined;
 		try {
-			if (await saveGoal(draft, editing, change.token, { enable, include: workout })) {
+			if (await saveGoal(draft, editing, token, { enable, include: workout })) {
 				$tracking = recording();
 				close();
 				onsaved?.(!!workout);
@@ -169,12 +173,7 @@
 		<Field.Set class="gap-3 rounded-2xl bg-studio-paper p-4">
 			<div class="flex items-center justify-between gap-2">
 				<Field.Title>{frequencyLabels[period]}</Field.Title>
-				<QuickCounter
-					inline
-					label={m.goal_count()}
-					bind:value={frequency}
-					max={Number.MAX_SAFE_INTEGER}
-				/>
+				<QuickCounter inline label={m.goal_count()} bind:value={frequency} max={maxFrequency} />
 			</div>
 			<div class="border-t pt-3">
 				{#if byTime}
@@ -189,7 +188,7 @@
 						label={m.edit_duration()}
 						valueText={timeLabel(seconds)}
 						bind:value={seconds}
-						max={Math.floor(Number.MAX_SAFE_INTEGER / 30) * 30}
+						max={maxSeconds}
 					/>
 				{:else}
 					<div class="flex items-center justify-between gap-2">
@@ -207,7 +206,9 @@
 		{#if initial?.minimumQuality !== undefined}<p>
 				{m.edit_threshold({ n: initial.minimumQuality })}
 			</p>{/if}
-		{#if change?.review}<p class="text-sm" aria-live="polite">{preview}</p>{/if}
+		{#if appliesToday}
+			<p class="text-sm" aria-live="polite">{m.edit_today()}</p>
+		{/if}
 		{#if !change && !invalidStart && !invalidEnd}<Field.Error>{m.edit_changed()}</Field.Error>{/if}
 		{#if pending}
 			<Field.Field orientation="horizontal">
@@ -302,3 +303,50 @@
 		</Button>
 	</Dialog.Footer>
 </form>
+
+<AlertDialog.Root bind:open={reviewing}>
+	<AlertDialog.Content class="max-h-[92dvh] overflow-y-auto">
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.edit_confirm()}</AlertDialog.Title>
+			<AlertDialog.Description class="flex flex-col gap-3">
+				{#if change}
+					<strong class="text-foreground">
+						{criteria(change.goal)
+							.slice(0, change.goal.minimumQuality === undefined ? 2 : 3)
+							.join(' · ')}
+					</strong>
+					<span>{nl ? 'Nieuwe periode' : 'New dates'}: {range(change.goal)}</span>
+					{#if editing}<span>{m.edit_original({ dates: range(editing) })}</span>{/if}
+					{#if change.replace}
+						<span>
+							{nl
+								? `Je nieuwe doel vervangt het doel dat op ${date(start)} begint.`
+								: `This replaces the goal that starts on ${date(start)}.`}
+						</span>
+					{/if}
+					{#if change.shorten}
+						<span>
+							{m.edit_previous({
+								start: date(change.shorten.start),
+								end: date(dayOffset(start, -1))
+							})}
+						</span>
+					{/if}
+					{#if change.capped}<span>{m.edit_capped({ date: date(change.capped) })}</span>{/if}
+					<span>
+						{nl
+							? 'Je opgeslagen trainingen blijven bewaard.'
+							: 'Your saved workouts will not be deleted.'}
+						{appliesToday ? m.edit_today() : ''}
+					</span>
+				{/if}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action onclick={() => save(reviewToken)} disabled={saving}>
+				{m.goal_save()}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
