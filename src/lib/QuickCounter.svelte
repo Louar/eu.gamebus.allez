@@ -1,13 +1,13 @@
 <script lang="ts">
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { cn } from '#lib/utils.js';
+	import { clock as formatTime } from '#lib/words.js';
+	import { Minus, Plus } from '@lucide/svelte';
 	import { onDestroy } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fly } from 'svelte/transition';
-	import { Minus, Plus } from '@lucide/svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { cn } from '#lib/utils.js';
-	import * as Field from '#lib/components/ui/field/index.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { clock as formatTime } from '#lib/words.js';
 
 	let {
 		label,
@@ -321,7 +321,7 @@
 		height: 58px;
 		overflow: hidden;
 		cursor: grab;
-		outline: none;
+		outline: none !important;
 		-webkit-tap-highlight-color: transparent;
 		touch-action: pan-y;
 		mask-image: linear-gradient(90deg, transparent, black 22%, black 78%, transparent);

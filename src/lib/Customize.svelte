@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import { ArrowUpRight, ChevronDown, Shuffle, SlidersHorizontal } from '@lucide/svelte';
+	import { ChevronDown, Shuffle, SlidersHorizontal } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { Separator } from '#lib/components/ui/separator/index.js';
+	import TagsInput from '#lib/components/ui/tags-input/TagsInput.svelte';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -14,7 +13,6 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { name, groupName } from './words.js';
 	import {
-		maxSeconds,
 		muscleGroups,
 		customize,
 		intervalCount,
@@ -24,7 +22,7 @@
 		type Choices
 	} from './today.js';
 	import QuickCounter from './QuickCounter.svelte';
-	import { preferences } from './preferences.js';
+	const maxSeconds = 30 * 60;
 
 	let {
 		choices,
@@ -59,7 +57,7 @@
 	function changeOpen(value: boolean) {
 		if (value) {
 			draft = $state.snapshot(choices);
-			duration = seconds;
+			duration = Math.min(maxSeconds, seconds);
 		}
 		open = value;
 	}
@@ -93,7 +91,7 @@
 						clock
 						label={nl ? 'Trainingsduur' : 'Workout duration'}
 						bind:value={duration}
-						max={Math.max(maxSeconds, seconds)}
+						max={maxSeconds}
 					/>
 					<ToggleGroup.Root
 						type="single"
@@ -166,27 +164,29 @@
 										</Field.Field>
 									{/each}
 								</Field.Set>
-								<Field.Set class="gap-0">
-									<Field.Legend>{nl ? 'Inbegrepen oefeningen' : 'Included exercises'}</Field.Legend>
-									{#each exercises as id (id)}
-										<Field.Field orientation="horizontal">
-											<Field.Label for="exclude-{id}" class="min-h-11 flex-1 cursor-pointer">
-												{name(id)}
-											</Field.Label>
-											<Switch
-												id="exclude-{id}"
-												disabled={!selectable.includes(id)}
-												checked={options.includes(id)}
-												onCheckedChange={(checked: boolean) =>
-													(edit.excludedExercises = exclusions(
-														edit.excludedExercises,
-														id,
-														checked
-													))}
-											/>
-										</Field.Field>
-									{/each}
-								</Field.Set>
+								<Field.Field>
+									<Field.Label for="included-exercises">
+										{nl ? 'Inbegrepen oefeningen' : 'Included exercises'}
+									</Field.Label>
+									<TagsInput
+										id="included-exercises"
+										restrictToSuggestions
+										suggestions={selectable.map(name)}
+										placeholder={nl ? 'Oefening toevoegen' : 'Add exercise'}
+										removeLabel={(tag) => (nl ? `${tag} verwijderen` : `Remove ${tag}`)}
+										invalidLabel={nl ? 'Geen passende oefeningen' : 'No matching exercises'}
+										bind:value={
+											() => options.map(name),
+											(tags: string[]) => {
+												edit.excludedExercises = exercises.filter((id) =>
+													selectable.includes(id)
+														? !tags.includes(name(id))
+														: edit.excludedExercises?.includes(id)
+												);
+											}
+										}
+									/>
+								</Field.Field>
 							</Field.Group>
 						</Collapsible.Content>
 					</Collapsible.Root>

@@ -13,12 +13,12 @@
 	import QuickCounter from '#lib/QuickCounter.svelte';
 	import GoalDate from './GoalDate.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { ChevronDown, X } from '@lucide/svelte';
+	import { ChevronDown, ListOrdered, Timer, X } from '@lucide/svelte';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import Simulation from './Simulation.svelte';
-	import { date, dateSummary, labels, range, timeLabel } from './edit-labels.js';
+	import { date, range, timeLabel } from './edit-labels.js';
 
 	let {
 		data,
@@ -57,7 +57,27 @@
 		)
 	);
 	let exercises = $state(initial?.minimumNrOfExercises ?? 5);
-	let dates = $state(false);
+	const repeatLabels = nl
+		? {
+				daily: 'Dagelijks',
+				weekly: 'Wekelijks',
+				biweekly: 'Elke twee weken',
+				monthly: 'Maandelijks'
+			}
+		: { daily: 'Daily', weekly: 'Weekly', biweekly: 'Every two weeks', monthly: 'Monthly' };
+	const frequencyLabels = nl
+		? {
+				daily: 'Trainingen per dag',
+				weekly: 'Trainingen per week',
+				biweekly: 'Trainingen per twee weken',
+				monthly: 'Trainingen per maand'
+			}
+		: {
+				daily: 'Workouts per day',
+				weekly: 'Workouts per week',
+				biweekly: 'Workouts every two weeks',
+				monthly: 'Workouts per month'
+			};
 	let include = $state(false);
 	let saving = $state(false);
 	let error = $state('');
@@ -133,75 +153,46 @@
 </Dialog.Header>
 <form onsubmit={submit} class="flex min-h-0 min-w-0 flex-col">
 	<Field.Group class="min-h-0 gap-3 overflow-y-auto overscroll-contain px-5 py-4">
-		<Field.Set
-			class="items-center gap-1 rounded-2xl bg-studio-paper p-3 text-center text-base font-medium"
-		>
-			<span>{nl ? 'Ik wil' : 'I want to exercise'}</span>
-			<div class="flex flex-wrap items-center justify-center gap-x-2">
+		<Field.Set class="gap-3 rounded-2xl bg-studio-paper p-4">
+			<div class="flex items-center justify-between gap-2">
+				<Field.Title>{frequencyLabels[period]}</Field.Title>
 				<QuickCounter
 					inline
 					label={m.goal_count()}
 					bind:value={frequency}
 					max={Number.MAX_SAFE_INTEGER}
 				/>
-				<span>{nl ? 'keer' : frequency === 1 ? 'time' : 'times'} per {labels[period]()}</span>
 			</div>
-			{#if byTime}
-				<span>
-					{nl ? 'telkens' : 'for'} <strong class="tabular-nums">{timeLabel(seconds)}</strong>
-					{nl ? 'bewegen.' : 'each time.'}
-				</span>
-				<QuickCounter
-					inline
-					clock="goal"
-					label={m.edit_duration()}
-					valueText={timeLabel(seconds)}
-					bind:value={seconds}
-					max={Math.floor(Number.MAX_SAFE_INTEGER / 30) * 30}
-				/>
-			{:else}
-				<div class="flex flex-wrap items-center justify-center gap-x-2">
-					{nl ? 'telkens' : 'and do'}
+			<div class="border-t pt-3">
+				{#if byTime}
+					<div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-2">
+						<Field.Title>{nl ? 'Duur per training' : 'Time per workout'}</Field.Title>
+						<strong class="text-lg tabular-nums" aria-live="polite">{timeLabel(seconds)}</strong>
+					</div>
 					<QuickCounter
 						inline
-						label={m.goal_steps()}
-						bind:value={exercises}
-						max={Number.MAX_SAFE_INTEGER}
+						clock="goal"
+						label={m.edit_duration()}
+						valueText={timeLabel(seconds)}
+						bind:value={seconds}
+						max={Math.floor(Number.MAX_SAFE_INTEGER / 30) * 30}
 					/>
-					<span>
-						{nl
-							? exercises === 1
-								? 'oefening doen.'
-								: 'oefeningen doen.'
-							: exercises === 1
-								? 'exercise each time.'
-								: 'exercises each time.'}
-					</span>
-				</div>
-			{/if}
+				{:else}
+					<div class="flex items-center justify-between gap-2">
+						<Field.Title>{nl ? 'Oefeningen per training' : 'Exercises per workout'}</Field.Title>
+						<QuickCounter
+							inline
+							label={m.goal_steps()}
+							bind:value={exercises}
+							max={Number.MAX_SAFE_INTEGER}
+						/>
+					</div>
+				{/if}
+			</div>
 		</Field.Set>
 		{#if editing?.minimumQuality !== undefined}<p>
 				{m.edit_threshold({ n: editing.minimumQuality })}
 			</p>{/if}
-		<Field.Group class="flex-row items-center justify-between gap-2">
-			<p class="text-sm" aria-live="polite">
-				{change ? dateSummary(change.goal, today) : m.edit_dates()}
-			</p>
-			<Button
-				type="button"
-				variant="outline"
-				aria-expanded={dates}
-				onclick={() => (dates = !dates)}
-			>
-				{dates ? (nl ? 'Gereed' : 'Done') : nl ? 'Wijzigen' : 'Change'}
-			</Button>
-		</Field.Group>
-		{#if dates}
-			<Field.Group class="grid gap-3 sm:grid-cols-2">
-				<GoalDate label={m.goal_start()} bind:value={start} invalid={invalidStart} />
-				<GoalDate label={m.goal_end()} bind:value={end} invalid={invalidEnd} min={start} />
-			</Field.Group>
-		{/if}
 		{#if change?.review}<p class="text-sm" aria-live="polite">{preview}</p>{/if}
 		{#if !change && !invalidStart && !invalidEnd}<Field.Error>{m.edit_changed()}</Field.Error>{/if}
 		{#if pending}
@@ -232,16 +223,16 @@
 			<Collapsible.Content class="flex flex-col gap-4 pt-3">
 				<Field.Field orientation="horizontal" class="justify-between">
 					<Field.Title>{m.edit_repeat()}</Field.Title>
-					<div class="w-32">
+					<div class="w-44">
 						<LocalizedSelect
 							label={m.edit_repeat()}
 							value={period}
-							options={periods.map((value) => ({ value, label: labels[value]() }))}
+							options={periods.map((value) => ({ value, label: repeatLabels[value] }))}
 							onchange={(v: Goal['period']) => (period = v)}
 						/>
 					</div>
 				</Field.Field>
-				<Field.Field orientation="horizontal">
+				<Field.Field orientation="horizontal" class="flex-wrap gap-2">
 					<Field.Title id="workout-focus">{nl ? 'Trainingsfocus' : 'Workout focus'}</Field.Title>
 					<ToggleGroup.Root
 						type="single"
@@ -256,14 +247,18 @@
 						}
 					>
 						<ToggleGroup.Item class="h-11 px-2" value="steps">
-							{nl ? 'Oefeningen' : 'Exercises'}
+							<ListOrdered />{nl ? 'Oefeningen' : 'Exercises'}
 						</ToggleGroup.Item>
 						<ToggleGroup.Item class="h-11 px-2" value="minutes">
-							{m.edit_duration()}
+							<Timer />{m.edit_duration()}
 						</ToggleGroup.Item>
 					</ToggleGroup.Root>
 				</Field.Field>
 				{#if showSimulation && change}<Simulation {data} {today} goal={change.goal} />{/if}
+				<Field.Group class="grid gap-3 sm:grid-cols-2">
+					<GoalDate label={m.goal_start()} bind:value={start} invalid={invalidStart} />
+					<GoalDate label={m.goal_end()} bind:value={end} invalid={invalidEnd} min={start} />
+				</Field.Group>
 			</Collapsible.Content>
 		</Collapsible.Root>
 	</Field.Group>

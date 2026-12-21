@@ -162,7 +162,7 @@
 	"goal_biweekly": "Every 2 weeks",
 	"goal_monthly": "Monthly",
 	"goal_start": "Start date",
-	"goal_end": "End date (optional)",
+	"goal_end": "End date",
 	"goal_rule": "Periods repeat from your start date. A new goal closes the previous one, replaces a same-day start and stops before the next scheduled goal.",
 	"goal_hint": "Choose a target you could repeat even on a busy week.",
 	"edit_title": "Edit scheduled goal",

@@ -162,7 +162,7 @@
 	"goal_biweekly": "Elke 2 weken",
 	"goal_monthly": "Maandelijks",
 	"goal_start": "Startdatum",
-	"goal_end": "Einddatum (optioneel)",
+	"goal_end": "Einddatum",
 	"goal_rule": "Periodes beginnen op je startdatum. Een nieuw doel sluit het vorige af, vervangt een doel met dezelfde startdatum en stopt voor het volgende geplande doel.",
 	"goal_hint": "Kies een doel dat je ook in een drukke week kunt halen.",
 	"edit_title": "Gepland doel bewerken",
