@@ -9,9 +9,15 @@ export type OfflineStatus = {
 	complete: true;
 	error?: string;
 };
-export type OfflineProgress = { complete: false; done?: number; total?: number };
+export type OfflineProgress = {
+	complete: false;
+	done?: number;
+	total?: number;
+	checking?: boolean;
+};
 export const workoutBusy = writable(false);
 export const updateLocked = writable(false);
+const startupTimeout = 30_000;
 
 export function registerPwa() {
 	return navigator.serviceWorker.register(`${appPath('/')}service-worker.js`, {
@@ -28,10 +34,11 @@ export async function workerRequest(
 ): Promise<OfflineStatus> {
 	if (type === 'PREPARE' && !navigator.serviceWorker?.controller) {
 		// Retry an initial shell installation that was interrupted or ran out of space.
-		const registration = await registerPwa();
 		await new Promise<void>((resolve, reject) => {
-			const installing = registration.installing ?? registration.waiting ?? registration.active;
+			let installing: ServiceWorker | null = null;
+			let finished = false;
 			const cleanup = () => {
+				finished = true;
 				clearTimeout(timer);
 				navigator.serviceWorker.removeEventListener('controllerchange', controlled);
 				installing?.removeEventListener('statechange', changed);
@@ -51,10 +58,19 @@ export async function workerRequest(
 			const timer = setTimeout(() => {
 				cleanup();
 				reject(new Error('uncontrolled'));
-			}, 180_000);
+			}, startupTimeout);
 			navigator.serviceWorker.addEventListener('controllerchange', controlled);
-			installing?.addEventListener('statechange', changed);
-			changed();
+			registerPwa()
+				.then((registration) => {
+					if (finished) return;
+					installing = registration.installing ?? registration.waiting ?? registration.active;
+					installing?.addEventListener('statechange', changed);
+					changed();
+				})
+				.catch((error) => {
+					cleanup();
+					reject(new Error('registration', { cause: error }));
+				});
 		});
 	}
 	return new Promise((resolve, reject) => {
@@ -62,21 +78,22 @@ export async function workerRequest(
 		if (!worker) return reject(new Error('uncontrolled'));
 		const channel = new MessageChannel();
 		let timer: ReturnType<typeof setTimeout>;
-		const renew = () => {
+		const renew = (timeout: number) => {
 			clearTimeout(timer);
 			timer = setTimeout(() => {
 				channel.port1.close();
 				reject(new Error('timeout'));
-			}, 180_000);
+			}, timeout);
 		};
-		renew();
+		renew(startupTimeout);
 		channel.port1.onmessage = ({ data }: MessageEvent<OfflineStatus | OfflineProgress>) => {
 			if (data.complete) {
 				clearTimeout(timer);
 				channel.port1.close();
 				resolve(data);
 			} else {
-				renew();
+				// Once work starts, allow the worker's two-minute fetch timeout to fire first.
+				renew(180_000);
 				onprogress?.(data);
 			}
 		};

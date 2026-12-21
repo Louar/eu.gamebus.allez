@@ -1164,8 +1164,10 @@
 					<Demo exercise={activeId} />
 				</div>
 			{/if}
-			{#if panel !== 'swap'}
-				<div class="pane identity" data-testid="current-exercise">
+			<div class="pane identity" class:choosing={panel === 'swap'} data-testid="current-exercise">
+				{#if panel === 'swap' && choices && activeId}
+					{@render replacements()}
+				{:else}
 					<div class="flex items-center justify-between gap-2">
 						<small>
 							{stage === 'ready'
@@ -1223,8 +1225,19 @@
 					{#if !prep && live.nextExercise}<p data-testid="next">
 							{m.next_ex({ exercise: name(live.nextExercise) })}
 						</p>{/if}
-				</div>
-			{/if}
+					{#if stage === 'exercise' && !campaign && !panel && !error && !connecting}
+						<div class="exercise-actions">
+							<Button variant="outline" onclick={() => swap(false)}>
+								{nl ? 'Vervangen' : 'Replace'}
+							</Button>
+							<Button variant="outline" onclick={() => swap(true)}>
+								{nl ? 'Maak het makkelijker' : 'Make it easier'}
+							</Button>
+							<Button variant="ghost" onclick={() => skip()}>{nl ? 'Overslaan' : 'Skip'}</Button>
+						</div>
+					{/if}
+				{/if}
+			</div>
 			{#if stage !== 'ready' && stage !== 'loading'}
 				<div class="pane telemetry" data-testid="exercise-progress">
 					<strong class="digits" data-testid="counter">
@@ -1255,20 +1268,27 @@
 					{/if}
 				</div>
 			{/if}
-			<div class="pane options" class:expanded={!!panel}>
-				{#if panel === 'end'}
-					<strong tabindex="-1" {@attach focusTitle}>
-						{nl ? 'Training beëindigen?' : 'End workout?'}
-					</strong>
-					<Button class="primary" onclick={play}>{m.resume()}</Button>
-					<Button variant="outline" onclick={finish}>
-						{live.elapsed
-							? `${m.finish()} · ${clock(live.elapsed)}`
-							: nl
-								? 'Training verlaten'
-								: 'Leave workout'}
-					</Button>
-				{:else if panel === 'swap' && choices && activeId}
+			{#if panel !== 'swap'}
+				<div class="pane options" class:expanded={panel === 'end'}>
+					{#if panel === 'end'}
+						<strong tabindex="-1" {@attach focusTitle}>
+							{nl ? 'Training beëindigen?' : 'End workout?'}
+						</strong>
+						<Button class="primary" onclick={play}>{m.resume()}</Button>
+						<Button variant="outline" onclick={finish}>
+							{live.elapsed
+								? `${m.finish()} · ${clock(live.elapsed)}`
+								: nl
+									? 'Training verlaten'
+									: 'Leave workout'}
+						</Button>
+					{:else}
+						{@render workoutOptions()}
+					{/if}
+				</div>
+			{/if}
+			{#snippet replacements()}
+				{#if choices && activeId}
 					<strong tabindex="-1" {@attach focusTitle}>
 						{nl ? 'Probeer iets anders' : 'Try something else'}
 					</strong>
@@ -1323,124 +1343,116 @@
 							</div>
 						</details>
 					{/if}
-				{:else}
-					{#if error || connecting}
-						<p role="status">
-							{error === 'camera'
-								? m.camera_error()
-								: error === 'model'
-									? nl
-										? 'Bewegingsherkenning niet beschikbaar.'
-										: 'Motion tracking unavailable.'
-									: m.loading()}
-						</p>
-						{#if error && import.meta.env.DEV && onmodelchange}
-							<Button
-								variant="outline"
-								onclick={() => onmodelchange?.(model === 'mediapipe' ? 'movenet' : 'mediapipe')}
-							>
-								{model}
-							</Button>
-						{/if}
-						{#if error}<Button variant="outline" onclick={() => void connect()}>
-								{m.retry()}
-							</Button>{/if}
-					{:else if stage === 'ready' && activeId}
-						<p>
-							{nl
-								? `Neem de tijd. Na de start heb je ${setupSeconds} seconden om je positie in te nemen.`
-								: `Take your time. You’ll have ${setupSeconds} seconds to get into position.`}
-						</p>
-						<Button onclick={prepare}>
-							<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
-						</Button>
-						<Dialog.Root>
-							<Dialog.Trigger>
-								{#snippet child({ props })}<Button {...props} variant="ghost">
-										{nl ? 'Laat zien hoe' : 'Show me how'}
-									</Button>{/snippet}
-							</Dialog.Trigger>
-							<Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
-								<Dialog.Header>
-									<Dialog.Title>{name(activeId)}</Dialog.Title>
-									<Dialog.Description>
-										{nl ? 'De timer wacht tot je start.' : 'The timer waits until you start.'}
-									</Dialog.Description>
-								</Dialog.Header>
-								<div class="rounded-xl bg-studio-paper p-2"><Demo exercise={activeId} /></div>
-								<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm marker:font-bold">
-									<li>
-										{timer
-											? nl
-												? 'Zet je scherm goed in zicht en maak ruimte om te bewegen.'
-												: 'Put your screen where you can see it and clear space to move.'
-											: movementGuide(activeId).camera}
-									</li>
-									<li>
-										{nl
-											? 'Bekijk de beweging. Tik op het infopictogram bij de oefening voor uitleg.'
-											: 'Watch the movement. Tap the info icon on the exercise card for instructions.'}
-									</li>
-									<li>
-										{nl
-											? 'Tik op Nu starten en neem je positie in. Begin na het aftellen. Met de pauzeknop kun je altijd stoppen.'
-											: 'Select Start now and get into position. Move when the countdown ends. You can pause at any time.'}
-									</li>
-								</ol>
-								<Dialog.Close>
-									{#snippet child({ props })}<Button {...props}>
-											{nl ? 'Begrepen' : 'Got it'}
-										</Button>{/snippet}
-								</Dialog.Close>
-							</Dialog.Content>
-						</Dialog.Root>
-					{:else if stage !== 'loading'}
-						<div class="actions">
-							{#if stage === 'exercise' && !campaign}<Button
-									variant="outline"
-									onclick={() => swap(false)}
-								>
-									{nl ? 'Vervangen' : 'Replace'}
-								</Button><Button variant="outline" onclick={() => swap(true)}>
-									{nl ? 'Maak het makkelijker' : 'Make it easier'}
-								</Button>{/if}
-							{#if !campaign || prep}<Button variant="outline" onclick={() => skip()}>
-									{prep
-										? nl
-											? 'Aftellen overslaan'
-											: 'Skip countdown'
-										: stage === 'rest'
-											? nl
-												? 'Rust overslaan'
-												: 'Skip rest'
-											: nl
-												? 'Overslaan'
-												: 'Skip'}
-								</Button>{/if}
-							{#if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}<Button
-									variant="outline"
-									onclick={() => skip(true)}
-								>
-									{nl ? 'Oefening voltooid' : 'Mark complete'}
-								</Button>{/if}
-						</div>
-						{#if skipped}{@render avoidAction(skipped)}{/if}
-						{#if exclusion}<p role="status">{exclusion}</p>{/if}
-					{/if}
-					{#if !timer}
-						{#if campaign}<p>
-								{nl
-									? 'Zonder camera geen geverifieerd GameBus-resultaat.'
-									: 'Timer mode cannot earn verified GameBus credit.'}
-							</p>{/if}
-						{#if error}<p>
-								{nl
-									? 'Zet cameratracking bovenaan uit om de timer te gebruiken.'
-									: 'Turn off Camera tracking in the top bar to use the timer.'}
-							</p>{/if}
-					{:else}<p>{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}</p>{/if}
 				{/if}
-			</div>
+			{/snippet}
+			{#snippet workoutOptions()}
+				{#if error || connecting}
+					<p role="status">
+						{error === 'camera'
+							? m.camera_error()
+							: error === 'model'
+								? nl
+									? 'Bewegingsherkenning niet beschikbaar.'
+									: 'Motion tracking unavailable.'
+								: m.loading()}
+					</p>
+					{#if error && import.meta.env.DEV && onmodelchange}
+						<Button
+							variant="outline"
+							onclick={() => onmodelchange?.(model === 'mediapipe' ? 'movenet' : 'mediapipe')}
+						>
+							{model}
+						</Button>
+					{/if}
+					{#if error}<Button variant="outline" onclick={() => void connect()}>
+							{m.retry()}
+						</Button>{/if}
+				{:else if stage === 'ready' && activeId}
+					<p>
+						{nl
+							? `Neem de tijd. Na de start heb je ${setupSeconds} seconden om je positie in te nemen.`
+							: `Take your time. You’ll have ${setupSeconds} seconds to get into position.`}
+					</p>
+					<Button onclick={prepare}>
+						<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
+					</Button>
+					<Dialog.Root>
+						<Dialog.Trigger>
+							{#snippet child({ props })}<Button {...props} variant="ghost">
+									{nl ? 'Laat zien hoe' : 'Show me how'}
+								</Button>{/snippet}
+						</Dialog.Trigger>
+						<Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
+							<Dialog.Header>
+								<Dialog.Title>{name(activeId)}</Dialog.Title>
+								<Dialog.Description>
+									{nl ? 'De timer wacht tot je start.' : 'The timer waits until you start.'}
+								</Dialog.Description>
+							</Dialog.Header>
+							<div class="rounded-xl bg-studio-paper p-2"><Demo exercise={activeId} /></div>
+							<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm marker:font-bold">
+								<li>
+									{timer
+										? nl
+											? 'Zet je scherm goed in zicht en maak ruimte om te bewegen.'
+											: 'Put your screen where you can see it and clear space to move.'
+										: movementGuide(activeId).camera}
+								</li>
+								<li>
+									{nl
+										? 'Bekijk de beweging. Tik op het infopictogram bij de oefening voor uitleg.'
+										: 'Watch the movement. Tap the info icon on the exercise card for instructions.'}
+								</li>
+								<li>
+									{nl
+										? 'Tik op Nu starten en neem je positie in. Begin na het aftellen. Met de pauzeknop kun je altijd stoppen.'
+										: 'Select Start now and get into position. Move when the countdown ends. You can pause at any time.'}
+								</li>
+							</ol>
+							<Dialog.Close>
+								{#snippet child({ props })}<Button {...props}>
+										{nl ? 'Begrepen' : 'Got it'}
+									</Button>{/snippet}
+							</Dialog.Close>
+						</Dialog.Content>
+					</Dialog.Root>
+				{:else if stage !== 'loading'}
+					<div class="actions">
+						{#if prep || (stage === 'rest' && !campaign)}<Button
+								variant="outline"
+								onclick={() => skip()}
+							>
+								{prep
+									? nl
+										? 'Aftellen overslaan'
+										: 'Skip countdown'
+									: nl
+										? 'Rust overslaan'
+										: 'Skip rest'}
+							</Button>{/if}
+						{#if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}<Button
+								variant="outline"
+								onclick={() => skip(true)}
+							>
+								{nl ? 'Oefening voltooid' : 'Mark complete'}
+							</Button>{/if}
+					</div>
+					{#if skipped}{@render avoidAction(skipped)}{/if}
+					{#if exclusion}<p role="status">{exclusion}</p>{/if}
+				{/if}
+				{#if !timer}
+					{#if campaign}<p>
+							{nl
+								? 'Zonder camera geen geverifieerd GameBus-resultaat.'
+								: 'Timer mode cannot earn verified GameBus credit.'}
+						</p>{/if}
+					{#if error}<p>
+							{nl
+								? 'Zet cameratracking bovenaan uit om de timer te gebruiken.'
+								: 'Turn off Camera tracking in the top bar to use the timer.'}
+						</p>{/if}
+				{:else}<p>{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}</p>{/if}
+			{/snippet}
 		{/if}
 		{#if storageFailed}<p role="alert">{m.goal_storage_error()}</p>{/if}
 	</div>
@@ -1659,11 +1671,30 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.identity,
-	.hud:not(:has(.identity)) .telemetry {
-		margin-top: auto;
+	.telemetry {
+		padding: clamp(0.5rem, 1vw, 1.125rem);
 	}
 	.identity {
+		margin-top: auto;
 		gap: 0.35rem;
+	}
+	.identity.choosing {
+		max-height: 58dvh;
+		overflow-y: auto;
+		text-align: center;
+	}
+	.exercise-actions {
+		grid-column: 1 / -1;
+		display: grid;
+		grid-template-columns: 1fr 1.4fr auto;
+		gap: 0.375rem;
+		margin-top: 0.25rem;
+	}
+	.exercise-actions :global(button) {
+		padding-inline: 0.375rem;
+	}
+	.options:has(> .actions:only-child:empty) {
+		display: none;
 	}
 	.identity h1 {
 		font-size: clamp(1.5rem, 3.2vw, 3.75rem);
@@ -1750,7 +1781,7 @@
 		.circuit {
 			order: -1;
 		}
-		.identity :global(.docked) {
+		.identity:not(.choosing) :global(.docked) {
 			grid-area: 1 / 2 / 3;
 			width: 27vw;
 		}
@@ -1777,7 +1808,7 @@
 		.hud:has(.expanded):has(.identity) .demonstration {
 			display: none;
 		}
-		.hud:not(.timer) .identity {
+		.hud:not(.timer) .identity:not(.choosing) {
 			grid-template-columns: minmax(0, 1fr) auto;
 		}
 	}

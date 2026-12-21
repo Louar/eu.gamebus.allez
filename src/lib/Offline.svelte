@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { version } from '$app/env';
+	import { dev, version } from '$app/env';
 	import * as m from '#lib/paraglide/messages.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -14,7 +14,7 @@
 	let status = $state<OfflineStatus>({ ready: false, available: [], version: '', complete: true });
 	let failure = $state('');
 	let offline = $state(false);
-	let progress = $state({ done: 0, total: 0 });
+	let progress = $state({ done: 0, total: 0, checking: false });
 	let generation = 0;
 	const modelName = (id: Model) => (id === 'mediapipe' ? m.setup_mp() : m.setup_mn());
 	async function check(selected: Model, reset = false) {
@@ -38,11 +38,11 @@
 		const selected = model;
 		const token = ++generation;
 		status.ready = false;
-		progress = { done: 0, total: 0 };
+		progress = { done: 0, total: 0, checking: false };
 		try {
 			const result = await workerRequest('PREPARE', selected, (data) => {
 				if (token === generation && data.done !== undefined)
-					progress = { done: data.done, total: data.total ?? 0 };
+					progress = { done: data.done, total: data.total ?? 0, checking: !!data.checking };
 			});
 			if (token === generation) {
 				status = result;
@@ -56,10 +56,12 @@
 			busy = false;
 		}
 	}
-	$effect(() => {
+	function checkSelectedModel() {
 		if (mounted) void check(model, true);
-	});
+	}
+	$effect(checkSelectedModel);
 	onMount(() => {
+		if (dev || !navigator.serviceWorker) return;
 		mounted = true;
 		offline = !navigator.onLine;
 		const recheck = () => {
@@ -84,13 +86,22 @@
 </script>
 
 <div class="flex flex-col gap-2" data-testid="offline-status" aria-live="polite">
-	{#if busy}
+	{#if dev || !mounted}
+		<Alert.Root role="status">
+			<CircleAlert aria-hidden="true" />
+			<Alert.Description>{dev ? m.offline_dev() : m.offline_unsupported()}</Alert.Description>
+		</Alert.Root>
+	{:else if busy}
 		<Alert.Root role="status">
 			<Spinner aria-hidden="true" />
 			<Alert.Title>
-				{progress.total
-					? m.offline_progress({ done: progress.done, total: progress.total })
-					: m.offline_checking()}
+				{#if !progress.total}
+					{m.offline_checking()}
+				{:else if progress.checking}
+					{m.offline_check_progress(progress)}
+				{:else}
+					{m.offline_progress(progress)}
+				{/if}
 			</Alert.Title>
 			<Alert.Description class="col-start-2 min-w-0 pt-2">
 				<Progress

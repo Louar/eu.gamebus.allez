@@ -316,6 +316,7 @@
 									</Button>{/if}
 								<div class="week">
 									{#key today + row?.start}<Calendar
+											compact
 											history={index}
 											{today}
 											{plan}

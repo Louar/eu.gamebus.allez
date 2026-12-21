@@ -41,6 +41,11 @@ Feature: Prepared workouts work without a network connection
       | mediapipe |
       | movenet   |
 
+  Scenario: A silent service worker does not leave preparation spinning
+    Given a fresh PWA visitor using "movenet"
+    When the worker ignores the first preparation request
+    Then I can retry offline preparation after the timeout
+
   Scenario: An interrupted model download cannot advertise readiness
     Given a fresh PWA visitor using "movenet"
     When a model shard download is interrupted during preparation

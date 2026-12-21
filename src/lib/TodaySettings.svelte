@@ -1,31 +1,24 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { userPrefersMode, resetMode, setMode } from 'mode-watcher';
-	import Sun from '@lucide/svelte/icons/sun';
-	import Moon from '@lucide/svelte/icons/moon';
-	import Monitor from '@lucide/svelte/icons/monitor';
-	import { page } from '$app/state';
-	import Settings from '@lucide/svelte/icons/settings';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
+	import { page } from '$app/state';
+	import Monitor from '@lucide/svelte/icons/monitor';
+	import Moon from '@lucide/svelte/icons/moon';
+	import Settings from '@lucide/svelte/icons/settings';
+	import Sun from '@lucide/svelte/icons/sun';
+	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
+	import { onMount } from 'svelte';
 	import Offline from './Offline.svelte';
 	import { clearLocalData, recording, setRecording } from './history';
-	import { preferences, preferredModel, remember, saving } from './preferences';
 	import type { Model } from './offline';
-	import {
-		scenario,
-		scenarios,
-		selectScenario,
-		scenarioLabel,
-		tabOnly,
-		type Scenario
-	} from './scenarios';
+	import { preferences, preferredModel, remember, saving } from './preferences';
+	import { scenario, scenarioLabel, scenarios, selectScenario, type Scenario } from './scenarios';
 
 	let {
 		open = $bindable(false),
@@ -341,13 +334,6 @@
 						? 'Wisselen herstart alleen de demo. Schakel uit om je eigen gegevens te herstellen.'
 						: 'Switching resets only the demo. Turn off to restore your own data.'}
 				</Field.Description>
-				{#if tabOnly}
-					<Field.Description>
-						{nl
-							? 'Dit prototype is alleen actief in dit tabblad.'
-							: 'This demo is active only in this tab.'}
-					</Field.Description>
-				{/if}
 				{#if scenarioError}
 					<Field.Error role="alert">
 						{nl

@@ -182,11 +182,10 @@
 <div class="hero">
 	<section class:compact={!!summary} class:celebrating>
 		<canvas aria-hidden="true" {@attach wave}></canvas>
-		<div class="overline">
-			<Target size={20} />{periods[goal.period]()}
-			<span>
-				· {range}
-			</span>
+		<div class="goal-period">
+			<Target size={20} />
+			<span class="overline">{periods[goal.period]()}</span>
+			<span class="dates">· <span class="overline">{range}</span></span>
 		</div>
 		<h2>{heading.title}</h2>
 		{#if summary}
@@ -322,7 +321,7 @@
 		pointer-events: none;
 		z-index: -1;
 	}
-	.overline,
+	.goal-period,
 	.terms,
 	.actions,
 	.terms span {
@@ -330,16 +329,16 @@
 		align-items: center;
 		gap: 9px;
 	}
-	.overline {
+	.goal-period {
 		color: #eaedee;
 		font-weight: 510;
 		font-size: 0.94rem;
 	}
-	.overline :global(svg) {
+	.goal-period :global(svg) {
 		color: #ff9158;
 		flex: none;
 	}
-	.overline span {
+	.dates {
 		color: #b4babe;
 		font-weight: 440;
 	}
@@ -550,12 +549,12 @@
 		canvas {
 			opacity: 0.5;
 		}
-		.overline,
+		.goal-period,
 		.actions,
 		section > :global(button[data-variant='link']) {
 			grid-column: 1/-1;
 		}
-		.overline {
+		.goal-period {
 			font-size: 0.86rem;
 			gap: 7px;
 		}
@@ -604,16 +603,18 @@
 		padding: 14px 4%;
 		border-radius: 17px;
 	}
-	.compact .overline {
+	.compact .goal-period {
 		grid-column: 1;
 		flex-wrap: wrap;
 		gap: 2px 6px;
 		font-size: 0.78rem;
 	}
-	.compact .overline :global(svg) {
+	.compact .goal-period :global(svg) {
 		width: 16px;
+		height: 16px;
 	}
-	.compact .overline span {
+	.compact .goal-period > span {
+		padding-top: 2px;
 		white-space: nowrap;
 	}
 	.compact h2 {

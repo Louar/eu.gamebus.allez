@@ -69,7 +69,7 @@ async function controlled(page: Page) {
 
 async function openModelSettings(page: Page) {
 	if (await page.getByTestId('offline-status').isVisible()) return;
-	await page.getByRole('button', { name: /^(Model settings|Modelinstellingen)$/ }).click();
+	await page.getByRole('button', { name: /^(Settings|Instellingen)$/ }).click();
 }
 
 Given(
@@ -187,6 +187,27 @@ Then('the install manifest and icons are local and installable', async ({ page }
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'setup');
 });
 
+When('the worker ignores the first preparation request', async ({ page }) => {
+	const app = visitor(page).page;
+	await app.clock.install();
+	await app.evaluate(() => {
+		const worker = navigator.serviceWorker.controller!;
+		const send = worker.postMessage.bind(worker);
+		worker.postMessage = () => {
+			worker.postMessage = send;
+		};
+	});
+	await app.getByRole('button', { name: 'Prepare offline', exact: true }).click();
+	await expect(app.getByTestId('offline-status')).toContainText('Checking saved files');
+	await app.clock.fastForward(31_000);
+});
+
+Then('I can retry offline preparation after the timeout', async ({ page }) => {
+	const app = visitor(page).page;
+	await app.getByRole('button', { name: 'Retry', exact: true }).click();
+	await expect(app.getByTestId('offline-status')).toContainText('Ready offline');
+});
+
 When('storage capacity is exhausted during preparation', async ({ page }) => {
 	const state = visitor(page);
 	state.quotaSession = await state.context.newCDPSession(state.page);
@@ -234,7 +255,8 @@ Then('the selected provider remains ready after online and offline reloads', asy
 	for (const offline of [false, true]) {
 		await state.context.setOffline(offline);
 		await state.page.reload();
-		await expect(state.page.getByRole('combobox', { name: 'Model', exact: true })).toContainText(
+		await openModelSettings(state.page);
+		await expect(state.page.getByTestId('offline-status')).toContainText(
 			state.model === 'movenet' ? 'MoveNet' : 'MediaPipe'
 		);
 		await expect(state.page.getByTestId('offline-status')).toContainText('Ready offline');

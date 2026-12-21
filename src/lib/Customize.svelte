@@ -6,8 +6,8 @@
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { exercises } from './motion.ts';
 	import { members } from './exercise-categories.ts';
+	import { exercises } from './motion.ts';
 	import { quickLimits } from './minimal-workout.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { name, groupName } from './words.js';
@@ -53,6 +53,21 @@
 		Math.max(duration === seconds ? minimum : 1, intervalCount(choices, duration))
 	);
 	const limit = $derived(restLimit(count, duration));
+	const preview = $derived(prepared?.list.slice(0, count) ?? []);
+	const included = $derived([...new Set(preview)]);
+	function updateIncluded(tags: string[]) {
+		if (!draft) return;
+		const removed = included.find((id) => !tags.includes(name(id)));
+		if (removed) {
+			draft.excludedExercises = exclusions(draft.excludedExercises, removed, false);
+			return;
+		}
+		const added = selectable.find((id) => !included.includes(id) && tags.includes(name(id)));
+		if (!added) return;
+		// Keep the new exercise inside the timed portion, ahead of any reserve exercises.
+		draft.excludedExercises = exclusions(draft.excludedExercises, added, true);
+		draft.list = [added, ...draft.list.filter((id) => id !== added)];
+	}
 	function changeOpen(value: boolean) {
 		if (value) {
 			draft = $state.snapshot(choices);
@@ -154,20 +169,14 @@
 									<TagsInput
 										id="included-exercises"
 										restrictToSuggestions
-										suggestions={selectable.map(name)}
+										suggestions={exercises.map(name)}
+										disabledSuggestions={exercises
+											.filter((id) => !selectable.includes(id))
+											.map(name)}
 										placeholder={nl ? 'Oefening toevoegen' : 'Add exercise'}
 										removeLabel={(tag) => (nl ? `${tag} verwijderen` : `Remove ${tag}`)}
 										invalidLabel={nl ? 'Geen passende oefeningen' : 'No matching exercises'}
-										bind:value={
-											() => options.map(name),
-											(tags: string[]) => {
-												edit.excludedExercises = exercises.filter((id) =>
-													selectable.includes(id)
-														? !tags.includes(name(id))
-														: edit.excludedExercises?.includes(id)
-												);
-											}
-										}
+										bind:value={() => included.map(name), updateIncluded}
 									/>
 								</Field.Field>
 							</Field.Group>
@@ -193,7 +202,7 @@
 						class="max-h-20 w-full overflow-y-auto text-center text-sm text-muted-foreground"
 						aria-live="polite"
 					>
-						{prepared.list.slice(0, count).map(name).join(' · ')}
+						{preview.map(name).join(' · ')}
 					</p>
 				{/if}
 				{#if !options.length}

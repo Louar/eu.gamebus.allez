@@ -197,14 +197,16 @@ self.addEventListener('message', (event) => {
 					let preparation = preparing.get(model);
 					if (!preparation) {
 						const ports = new Set([port]);
-						const progress = (value: { done?: number; total?: number }) => {
+						const progress = (value: { done: number; total: number; checking?: boolean }) => {
 							for (const recipient of ports) recipient.postMessage({ ...value, complete: false });
 						};
 						const work = (async () => {
+							let checked = 0;
+							progress({ checking: true, done: checked, total: shell.length });
 							const cache = await caches.open(cacheName);
 							for (const url of shell) {
 								if (!(await cache.match(url))) await download(cache, url);
-								progress({});
+								progress({ checking: true, done: ++checked, total: shell.length });
 							}
 							const data = await catalog(cache);
 							const content = await caches.open(contentName);
@@ -230,7 +232,7 @@ self.addEventListener('message', (event) => {
 				}
 				port.postMessage(await status(model));
 			} catch (error) {
-				const state = await status(model);
+				const state = await status(model).catch(() => ({ available: [], version, complete: true }));
 				port.postMessage({
 					...state,
 					ready: false,

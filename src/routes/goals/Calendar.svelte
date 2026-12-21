@@ -15,11 +15,13 @@
 	import type { ProgressIndex } from '#lib/progress.js';
 	import { date, full, range } from './labels';
 	let {
+		compact = false,
 		history,
 		today,
 		plan,
 		inspect
 	}: {
+		compact?: boolean;
 		history: ProgressIndex;
 		today: string;
 		plan?: Plan;
@@ -117,7 +119,7 @@
 									<CircleFadingCheck size={14} strokeWidth={2.5} />
 								{/if}
 							</i>{/if}
-						{#if missed}<i class="stripe"></i>{/if}
+						{#if missed && !(compact && hits && met)}<i class="stripe"></i>{/if}
 						{#if planned}<CalendarDays
 								size={16}
 							/>{:else if !saved && available}{#if day === today}<Plus size={17} />{:else}<i
