@@ -36,9 +36,11 @@
 
 	let {
 		workout,
+		studio = false,
 		planner
 	}: {
 		workout: Workout;
+		studio?: boolean;
 		planner: { model: 'mediapipe' | 'movenet'; sound: boolean };
 	} = $props();
 	type Kind = 'reps' | 'duration' | 'hold' | 'rest';
@@ -80,7 +82,7 @@
 	);
 	let rest = $state<number | undefined>(seed.rest ?? 0);
 	let model = $state(untrack(() => planner.model)),
-		edit = $state(page.route.id === '/workouts/create/[[workout]]');
+		edit = $state(untrack(() => studio || page.route.id === '/workouts/create/[[workout]]'));
 	let copied = $state(false),
 		manualLink = $state('');
 	const sound = untrack(() => planner.sound);
@@ -135,6 +137,10 @@
 		}
 	}
 	function plannerPath(encoded: string) {
+		if (studio) {
+			const camera = page.url.searchParams.get('camera');
+			return `workouts2/${encoded}/?model=${model}&sound=${sound ? '1' : '0'}${camera === '0' ? '&camera=0' : ''}` as const;
+		}
 		return `workouts/${encoded}/?model=${model}&sound=${sound ? '1' : '0'}` as const;
 	}
 	function practice() {

@@ -74,7 +74,7 @@ async function records(page: Page) {
 	});
 }
 
-async function run(page: Page, routine: string, switching: boolean) {
+async function run(page: Page, routine: string, switching: boolean, studio = false) {
 	const frame = page.mainFrame();
 	const rounds = routine === 'two rounds';
 	const workout = rounds
@@ -88,9 +88,11 @@ async function run(page: Page, routine: string, switching: boolean) {
 				rest: 2
 			}
 		: { v: 1, steps: [{ exercise: 'squat', duration: 30 }] };
-	await page.goto(`?sound=1&workout=${Buffer.from(JSON.stringify(workout)).toString('base64url')}`);
+	const encoded = Buffer.from(JSON.stringify(workout)).toString('base64url');
+	await page.goto(studio ? `workouts2/${encoded}/?sound=1` : `?sound=1&workout=${encoded}`);
 	await click(frame, 'Start workout');
 	await stage(frame, 'ready');
+	if (studio) expect(new URL(page.url()).pathname).toContain('/workouts2/');
 	const checkpoints: unknown[] = [];
 	async function checkpoint() {
 		if (switching) await cycle(frame);
@@ -214,6 +216,9 @@ Then(
 		await page.goto('manifest.webmanifest');
 		await page.context().setStorageState({ cookies: [], origins: [] });
 		expect(await run(page, routine, true)).toEqual(baseline);
+		await page.goto('manifest.webmanifest');
+		await page.context().setStorageState({ cookies: [], origins: [] });
+		expect(await run(page, routine, true, true)).toEqual(baseline);
 	}
 );
 

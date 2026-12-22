@@ -258,7 +258,9 @@ self.addEventListener('fetch', (event) => {
 	const appNavigation =
 		request.mode === 'navigate' &&
 		(url.pathname === root.pathname ||
-			/^workouts\/(?:create\/)?(?:[^/]+\/?)?$/.test(url.pathname.slice(root.pathname.length)));
+			/^(?:workouts\/(?:create\/)?|workouts2\/)(?:[^/]+\/?)?$/.test(
+				url.pathname.slice(root.pathname.length)
+			));
 	const known =
 		shell.includes(url.pathname) ||
 		built.includes(url.pathname) ||
