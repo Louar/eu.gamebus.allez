@@ -256,7 +256,7 @@ export const filmedCases = {
 		url: 'https://www.strengthlog.com/wp-content/uploads/2022/09/Bodyweight-Lunge-exercise.gif',
 		frames: 37,
 		filter: 'fps=10,scale=640:-2',
-		expected: { 'forward-lunge': 1, 'reverse-lunge': 0 }
+		expected: { 'forward-lunge': 1, 'reverse-lunge': 0, 'step-touches': 0 }
 	},
 	'reverse-lunge': {
 		url: 'https://www.strengthlog.com/wp-content/uploads/2025/01/reverse-lunge.gif',

@@ -13,9 +13,9 @@ const missed = {
 	'standing-heel-curls': [0, 1],
 	'dead-bug-male': [0, 1],
 	'dead-bug-female': [0, 1],
-	'push-up-front': [2, 2],
-	'step-touches-small': [5, 5],
-	'step-touches-fast': [1, 2],
+	'push-up-front': [1, 2],
+	'step-touches-small': [1, 1],
+	'step-touches-fast': [0, 2],
 	'alternating-toe-taps': [0, 2],
 	'heel-raises': [0, 11],
 	'sit-to-stand-side': [0, 2],
@@ -25,7 +25,7 @@ const missed = {
 	'heel-tap-holdout': [1, 2],
 	'bicycle-crunch-slow': [0, 1],
 	burpee: [0, 3],
-	'jumping-jack-side': [2, 2]
+	'jumping-jack-side': [0, 2]
 };
 
 test('every exercise has a positive filmed example', () => {

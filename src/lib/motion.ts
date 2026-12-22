@@ -127,6 +127,14 @@ function trackedSide(id: ExerciseId, f: PoseFrame) {
 	const needsArms = jack || id === 'push-up' || id === 'burpee' || id === 'plank';
 	const needed = needsArms ? joints : legAndTorsoJoints;
 	const visible = sides.filter((s) => needed.every((j) => usable(p[`${s}_${j}`])));
+	if (
+		f.provider === 'mediapipe' &&
+		id === 'jumping-jack' &&
+		visible.length === 1 &&
+		sides.every((s) => legAndTorsoJoints.every((j) => usable(p[`${s}_${j}`]))) &&
+		profileJack(f, visible[0])
+	)
+		return visible[0];
 	// Overhead hands can leave the frame during the upright part of a burpee.
 	if (id === 'burpee' && !visible.length)
 		return sides.find((s) => {
@@ -142,6 +150,61 @@ function trackedSide(id: ExerciseId, f: PoseFrame) {
 		return;
 	const quality = (s: string) => Math.min(...needed.map((j) => p[`${s}_${j}`].score));
 	return visible.length === 2 && quality('right') > quality('left') ? 'right' : visible[0];
+}
+
+function profileJack(f: PoseFrame, side: (typeof sides)[number]) {
+	const p = f.points;
+	return (
+		Math.abs(p.left_shoulder.x - p.right_shoulder.x) <
+		0.24 * dist(p[`${side}_shoulder`], p[`${side}_hip`])
+	);
+}
+
+// Looking down the mat, the legs disappear behind the torso. Require both
+// arms to agree and a descent over the same pair of planted hands.
+function frontalPress(f: PoseFrame, anchor?: PoseFrame): Phase | undefined {
+	if (f.missing || !(f.width > 0 && f.height > 0)) return;
+	const p = f.points;
+	if (
+		!sides.every((s) => ['shoulder', 'elbow', 'wrist', 'hip'].every((j) => usable(p[`${s}_${j}`])))
+	)
+		return;
+	const span = dist(p.left_shoulder, p.right_shoulder);
+	if (
+		span < 8 ||
+		Math.abs(p.left_shoulder.y - p.right_shoulder.y) > 0.25 * span ||
+		Math.abs(p.left_wrist.x - p.right_wrist.x) < 1.1 * span ||
+		Math.abs(p.left_wrist.y - p.right_wrist.y) > 0.2 * span ||
+		!sides.every(
+			(s) =>
+				p[`${s}_shoulder`].y - p[`${s}_hip`].y > 0.1 * span &&
+				p[`${s}_wrist`].y > p[`${s}_shoulder`].y
+		)
+	)
+		return;
+	const arms = sides.map((s) => {
+		const sh = p[`${s}_shoulder`],
+			el = p[`${s}_elbow`],
+			w = p[`${s}_wrist`];
+		return { bend: angle(sh, el, w), height: (w.y - sh.y) / span };
+	});
+	if (
+		anchor &&
+		!sides.every(
+			(s) =>
+				usable(anchor.points[`${s}_wrist`]) &&
+				dist(p[`${s}_wrist`], anchor.points[`${s}_wrist`]) < 0.2 * span
+		)
+	)
+		return 'lost';
+	if (arms.every((v) => v.height > 0.95 && v.bend > 140)) return 'support';
+	if (
+		anchor &&
+		arms.every((v) => v.height < 0.5 && v.bend < 110) &&
+		sides.every((s) => p[`${s}_shoulder`].y - anchor.points[`${s}_shoulder`].y > 0.5 * span)
+	)
+		return 'lowered';
+	return 'waiting';
 }
 
 /** Single-frame evidence, exposed separately for scoring sparse archive stills. */
@@ -179,6 +242,13 @@ function classify(
 		const both = (predicate: (arm: Keypoint, shoulder: Keypoint) => boolean) =>
 			sides.every((v) => predicate(p[`${v}_wrist`], p[`${v}_shoulder`]));
 		if (!upright || knee < 135) return 'waiting';
+		if (id === 'jumping-jack' && f.provider === 'mediapipe' && profileJack(f, side)) {
+			// Perspective separates the ankles vertically as the legs spread.
+			const gap = dist(p.left_ankle, p.right_ankle) / scale;
+			if (w.y > s.y + 0.65 * scale && gap < 0.16) return 'closed';
+			if (w.y < s.y - 0.5 * scale && e.y < s.y && gap > 0.22) return 'open';
+			return 'waiting';
+		}
 		// Overhead arms contradict a front reach, even if the feet are already closing.
 		if (id === 'front-jack' && both((arm, sh) => arm.y < sh.y - 0.46 * scale)) return 'open';
 		if (feet < Math.max(0.52, breadth * 1.15) && both((arm, sh) => arm.y > sh.y + 0.62 * scale))
@@ -430,6 +500,8 @@ function phaseQuality(id: ExerciseId, phase: Phase, f: PoseFrame, side: (typeof 
 		case 'seated':
 			return 5 + 0.95 * ramp((h.y - s.y) / scale, 0.45, 0.95);
 		case 'open':
+			if (id === 'jumping-jack' && f.provider === 'mediapipe' && profileJack(f, side))
+				return ramp(dist(p.left_ankle, p.right_ankle) / scale, 0.22, 0.36);
 			return ramp(Math.abs(p.left_ankle.x - p.right_ankle.x) / scale, 0.55, 2);
 		case 'forward': {
 			const spread = ramp(Math.abs(p.left_ankle.x - p.right_ankle.x) / scale, 0.55, 2);
@@ -517,7 +589,11 @@ export class Tracker implements ExerciseTracker {
 			}
 			return update;
 		}
-		const side = trackedSide(this.id, f);
+		const press =
+			this.id === 'push-up' && f.provider === 'mediapipe'
+				? frontalPress(f, this.anchor)
+				: undefined;
+		const side = press ? 'left' : trackedSide(this.id, f);
 		const observation =
 			side && isCompound(this.id)
 				? compoundPosture(
@@ -532,7 +608,9 @@ export class Tracker implements ExerciseTracker {
 					? burpeeFlight(f, side, this.anchor, this.index === cycles.burpee.length - 1)
 					: undefined;
 		const phase =
-			observation?.phase ?? classify(this.id, f, undefined, side, this.index === 1, this.anchor);
+			press ??
+			observation?.phase ??
+			classify(this.id, f, undefined, side, this.index === 1, this.anchor);
 		if (!side || phase === 'lost') {
 			// Freeze one incomplete limb sample, not a missing pose. Keep the last
 			// good timestamp so repeated losses cannot extend the grace period.

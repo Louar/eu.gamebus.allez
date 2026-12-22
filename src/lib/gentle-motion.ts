@@ -150,7 +150,8 @@ const invalid: Evidence = { phase: 'lost' };
 
 // Positions in torso lengths relative to the last confirmed start. Hold a fixed
 // reference through the excursion: small consecutive displacements must add up.
-function observe(id: GentleId, b: Body, start?: Body, lead?: Side): Evidence {
+function observe(id: GentleId, b: Body, start?: Body, activeStep?: Evidence): Evidence {
+	const lead = activeStep?.side;
 	const a = start ?? b,
 		t = a.scale;
 	const dx = (b.x - a.x) / t;
@@ -294,6 +295,21 @@ function observe(id: GentleId, b: Body, start?: Body, lead?: Side): Evidence {
 			: waiting;
 	} else if (id === 'side-steps' || id === 'step-touches') {
 		const spread = abs(b.left.ankle.x - b.right.ankle.x) / t;
+		const touch = id === 'step-touches';
+		// A compact step can close near the starting spot. Require a weight
+		// transfer during the opening and both knees and feet closing together.
+		if (
+			touch &&
+			lead &&
+			(activeStep?.quality ?? 0) >= 55 &&
+			abs(a.left.ankle.x - a.right.ankle.x) < 0.38 * t &&
+			spread < 0.52 &&
+			abs(b.left.knee.x - b.right.knee.x) < 0.48 * t &&
+			abs(dx) < 0.3 &&
+			tall &&
+			abs(b.left.ankle.y - b.right.ankle.y) < 0.16 * t
+		)
+			return { phase: 'neutral', quality: activeStep?.quality };
 		// A return step closes at the original support foot. A touch closes at
 		// the new position and the trailing ankle may still be off the ground.
 		if (
@@ -307,12 +323,13 @@ function observe(id: GentleId, b: Body, start?: Body, lead?: Side): Evidence {
 		if (
 			id === 'step-touches' &&
 			lead &&
-			spread < 0.58 &&
+			(spread < 0.58 ||
+				(spread < 0.82 && abs(dx) > 0.68 && abs(b.left.knee.x - b.right.knee.x) < 0.68 * t)) &&
 			abs(dx) > 0.42 &&
 			sides.every(
 				(s) =>
 					(b[s].ankle.x - a[s].ankle.x) * Math.sign(dx) > 0.27 * t &&
-					abs(b[s].ankle.y - a[s].ankle.y) < 0.28 * t
+					abs(b[s].ankle.y - a[s].ankle.y) < 0.34 * t
 			)
 		)
 			return { phase: 'neutral', quality: range(abs(dx), 0.72) };
@@ -320,13 +337,18 @@ function observe(id: GentleId, b: Body, start?: Body, lead?: Side): Evidence {
 			const other = s === 'left' ? 'right' : 'left';
 			const travel = (b[s].ankle.x - a[s].ankle.x) / t;
 			if (
-				spread > 0.68 &&
-				abs(travel) > 0.43 &&
+				spread > (touch ? 0.5 : 0.68) &&
+				abs(travel) > (touch ? 0.23 : 0.43) &&
+				(!touch || abs(b.left.ankle.y - b.right.ankle.y) < 0.32 * t) &&
 				dx * Math.sign(travel) > 0.045 &&
 				dist(b[other].ankle, a[other].ankle) < 0.26 * t &&
 				abs(b[s].ankle.y - a[s].ankle.y) < abs(travel) * 0.8 * t
 			)
-				return { phase: 'open', side: s, quality: range(abs(dx), 0.42) };
+				return {
+					phase: 'open',
+					side: s,
+					quality: range(abs(dx), touch ? Math.min(0.52, abs(travel)) : 0.42)
+				};
 		}
 		return waiting;
 	} else {
@@ -503,7 +525,7 @@ export class GentleTracker {
 
 	update(id: GentleId, f: PoseFrame): TrackingUpdate & { score?: number } {
 		const b = body(id, f);
-		const e = b ? observe(id, b, this.anchor, this.active?.side) : invalid;
+		const e = b ? observe(id, b, this.anchor, this.active) : invalid;
 		const result = (status: TrackingUpdate['status'], score?: number) => ({
 			phase: e.phase,
 			status,
@@ -584,7 +606,13 @@ export class GentleTracker {
 		}
 		const peak = this.active;
 		this.active = undefined;
-		if (!this.anchor || peak) {
+		// Keep the narrowest resting stance as the baseline for the next step.
+		const closer =
+			id === 'step-touches' &&
+			this.anchor &&
+			abs(b.left.ankle.x - b.right.ankle.x) <
+				abs(this.anchor.left.ankle.x - this.anchor.right.ankle.x);
+		if (!this.anchor || peak || closer) {
 			this.anchor = b;
 			this.started = f.timestamp;
 			this.path = [b];
