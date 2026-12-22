@@ -559,7 +559,7 @@
 								{index}
 								{data}
 								{refresh}
-								goalPrompt={tab === 'progress' && (goal || noGoal) ? goalCard : undefined}
+								goalPrompt={tab === 'progress' && goal ? goalCard : undefined}
 								upcomingGoalHref={!goal && prepared.next ? overview : undefined}
 							/>
 						</Card.Content>{/if}
@@ -747,16 +747,9 @@
 										<DurationPicker {total} {lengthLabel} apply={(n: number) => apply(active, n)} />
 										<p class="text-sm text-muted-foreground">{preview}</p>
 									</div>
-									<div data-testid="planner-start" class="flex flex-col gap-2">
+									<div data-testid="planner-start" class="flex flex-col gap-3">
 										{@render startButton()}
 										<Customize {workout} choices={active} {seconds} {apply} />
-										<Plan
-											{workout}
-											{intent}
-											{timerOnly}
-											choices={active}
-											workouts={data.workouts}
-										/>
 										{#if prepared.next}
 											<Button variant="link" href={overview}>
 												{nl ? 'Doel beheren' : 'Manage goal'} · {date(prepared.next.start)}

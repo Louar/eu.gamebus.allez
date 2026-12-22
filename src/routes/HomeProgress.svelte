@@ -82,6 +82,9 @@
 	let width = $state(0);
 	let offset = $state(0);
 	const archive = $derived(workoutArchive(data.workouts, index.today));
+	const longest = $derived(
+		Math.round(data.workouts.reduce((max, w) => Math.max(max, w.preciseDuration ?? w.duration), 0))
+	);
 	const periods = $derived(index.periods);
 	const size = $derived(Math.max(1, Math.floor(width / 52)));
 	const end = $derived(Math.max(1, periods.length - offset));
@@ -97,6 +100,9 @@
 	});
 	const scale = $derived(
 		visible.reduce((max, { row, goal }) => Math.max(max, row.count / goal.minimumNrOfWorkouts), 1.2)
+	);
+	const onlyRecent = $derived(
+		!visible.length && !archive.recent.length && !goalPrompt && !upcomingGoalHref
 	);
 </script>
 
@@ -131,27 +137,35 @@
 		{@render goalAction()}
 	</section>
 {:else if archive.recent.length}
-	<div class="rounded-2xl bg-studio-paper p-4">
-		<strong class="text-3xl tracking-tight tabular-nums">
-			{summary.count}
-			{nl
-				? summary.count === 1
-					? 'actieve dag'
-					: 'actieve dagen'
-				: summary.count === 1
-					? 'active day'
-					: 'active days'}
-		</strong>
-		<p class="text-sm text-muted-foreground">
-			{nl ? `In de afgelopen ${period}` : `In the past ${period}`}
-		</p>
-		{#if summary.more}
-			<p class="mt-1 text-sm font-medium">
+	<div class="grid grid-cols-2 gap-3">
+		<div class="min-w-0 rounded-2xl bg-studio-paper p-4">
+			<strong class="text-3xl tracking-tight break-words tabular-nums">
+				{summary.count}
 				{nl
-					? `${summary.more} meer dan in de vorige ${period}.`
-					: `${summary.more} more than the previous ${period}.`}
+					? summary.count === 1
+						? 'actieve dag'
+						: 'actieve dagen'
+					: summary.count === 1
+						? 'active day'
+						: 'active days'}
+			</strong>
+			<p class="text-sm text-muted-foreground">
+				{nl ? `In de afgelopen ${period}` : `In the past ${period}`}
 			</p>
-		{/if}
+			{#if summary.more}
+				<p class="mt-1 text-sm font-medium">
+					{nl
+						? `${summary.more} meer dan in de vorige ${period}.`
+						: `${summary.more} more than the previous ${period}.`}
+				</p>
+			{/if}
+		</div>
+		<div class="min-w-0 rounded-2xl bg-studio-paper p-4">
+			<strong class="text-3xl tracking-tight break-words tabular-nums">{elapsed(longest)}</strong>
+			<p class="text-sm text-muted-foreground">
+				{nl ? 'Langste training ooit' : 'Longest workout ever'}
+			</p>
+		</div>
 	</div>
 {/if}
 {#if visible.length}
@@ -263,7 +277,7 @@
 	{@render goalAction()}
 {/if}
 {#if !firstVisit}
-	{#if !visible.length || !archive.recent.length}<Separator />{/if}
+	{#if (!visible.length || !archive.recent.length) && !onlyRecent}<Separator />{/if}
 	<section class="flex flex-col gap-3">
 		<h2 class="font-semibold">{nl ? 'Recente trainingen' : 'Recent workouts'}</h2>
 		{#if !archive.recent.length}
