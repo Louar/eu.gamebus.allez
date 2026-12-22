@@ -3,13 +3,13 @@
 	let {
 		frame,
 		demo = false,
-		cover = false
-	}: { frame: PoseFrame; demo?: boolean; cover?: boolean } = $props();
+		viewBox
+	}: { frame: PoseFrame; demo?: boolean; viewBox?: string } = $props();
 </script>
 
 <svg
-	viewBox={`0 0 ${frame.width} ${frame.height}`}
-	preserveAspectRatio={cover ? 'xMidYMid slice' : 'xMidYMid meet'}
+	viewBox={viewBox ?? `0 0 ${frame.width} ${frame.height}`}
+	preserveAspectRatio="xMidYMid meet"
 	aria-hidden="true"
 	class:demo
 >

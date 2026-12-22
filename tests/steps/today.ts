@@ -138,6 +138,12 @@ Then('setup exits directly and two seconds offers a different exercise', async (
 });
 
 Then('I can manage multiple plans without enabling tracking', async ({ page }) => {
+	await page.getByRole('button', { name: 'Set a personal goal' }).click();
+	await confirmTracking(page);
+	const settings = page.getByRole('button', { name: 'Settings', exact: true });
+	await settings.click();
+	await page.getByRole('switch', { name: 'Save workouts locally' }).click();
+	await page.keyboard.press('Escape');
 	for (let i = 0; i < 3; i++) {
 		await page.getByRole('button', { name: 'Plan for later' }).click();
 		await page.getByRole('radio', { name: 'In an hour' }).click();
@@ -199,8 +205,8 @@ Then('I can decline the camera and complete the introduction privately', async (
 	});
 	await expect(page.getByTestId('feedback')).toHaveCount(0);
 	const card = page.getByTestId('current-exercise');
-	const begin = card.getByRole('button', { name: dutch ? 'Nu starten' : 'Start now' });
-	const change = card.getByRole('button', {
+	const begin = page.getByRole('button', { name: dutch ? 'Nu starten' : 'Start now' });
+	const change = page.getByRole('button', {
 		name: dutch ? 'Oefening wijzigen' : 'Change exercise'
 	});
 	await expect(begin.locator('svg')).toBeVisible();
@@ -265,10 +271,7 @@ async function completePrivateWorkout(page: Page, seconds: number) {
 	await page.getByRole('button', { name: 'Camera tracking' }).click();
 	await page.getByRole('button', { name: 'Start now' }).click();
 	await expect(page.locator('.pane.options')).toBeHidden();
-	await page
-		.getByTestId('exercise-progress')
-		.getByRole('button', { name: 'Skip countdown' })
-		.click();
+	await page.getByRole('button', { name: 'Skip countdown' }).click();
 	await expect(page.locator('.pane.options')).toBeHidden();
 	await advance(page, seconds);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
@@ -496,13 +499,13 @@ Then('I can revise my effort response before saving', async ({ page }) => {
 	await page.getByRole('button', { name: 'Start now' }).click();
 	await advance(page, 5);
 	const card = page.getByTestId('current-exercise');
-	await expect(card.getByRole('button', { name: 'Make it easier' })).toBeVisible();
-	await expect(card.getByRole('button', { name: 'Skip', exact: true })).toBeVisible();
-	await expect(card.getByRole('button', { name: 'Replace' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Make it easier' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Skip', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Replace' })).toHaveCount(0);
 	await expect(card.getByText('NOW', { exact: true })).toBeVisible();
 	await expect(card.getByRole('heading')).not.toContainText('Now:');
-	await expect(card.getByTestId('next')).toContainText('Next:');
-	await card.getByRole('button', { name: 'Make it easier' }).click();
+	await expect(page.getByTestId('next')).toContainText('Next:');
+	await page.getByRole('button', { name: 'Make it easier' }).click();
 	await expect(card.getByText('What would work better?')).toBeVisible();
 	await card.getByRole('button', { name: 'Choose from all exercises' }).click();
 	const search = card.getByPlaceholder('Search exercises');
@@ -517,7 +520,7 @@ Then('I can revise my effort response before saving', async ({ page }) => {
 	await expect(page.locator('.demonstration')).toBeVisible();
 	await advance(page, 30);
 	await card.getByRole('button', { name: 'Resume original exercise' }).click();
-	await expect(card.getByRole('button', { name: 'Make it easier' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Make it easier' })).toBeVisible();
 	await expect(page.getByTestId('workout-clock')).toContainText('00:00');
 	await advance(page, 120);
 	await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
@@ -555,7 +558,7 @@ Then('I can inspect my recent workout without leaving Today', async ({ page }) =
 	await expect(start(page)).toBeVisible();
 });
 
-Then('I can customize a workout or set a goal on either tab', async ({ page }) => {
+Then('I can customize a workout or set a goal from Today', async ({ page }) => {
 	await page.clock.setFixedTime(await page.evaluate(() => new Date().setHours(10, 0, 0, 0)));
 	const scheduled = page.getByRole('tab', { name: 'Scheduled' });
 	await expect(scheduled).toHaveCount(0);
@@ -623,7 +626,7 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 		await modal.getByRole('radio', { name, exact: true }).click();
 	await modal.getByRole('button', { name: 'Update workout' }).click();
 	await expect(page.getByText('10 minutes', { exact: true })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Plan for later' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Plan for later' })).toHaveCount(0);
 	const setGoal = page.getByRole('button', { name: 'Set a personal goal' });
 	const home = page.url();
 	await setGoal.click();
@@ -670,13 +673,14 @@ Then('I can customize a workout or set a goal on either tab', async ({ page }) =
 	await expect(setGoal).toBeFocused();
 	await expect(page.getByText('10 minutes', { exact: true })).toBeVisible();
 	await page.getByRole('tab', { name: 'Progress' }).click();
-	await expect(setGoal).toBeVisible();
+	await expect(setGoal).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Go to Today' })).toHaveCount(0);
+	await page.getByRole('tab', { name: 'Today' }).click();
+	await expect(setGoal).toBeVisible();
 	await setGoal.click();
 	await confirmTracking(page);
 	await expect(modal).toBeHidden();
 	await expect(page).toHaveURL(home);
-	await page.getByRole('tab', { name: 'Today' }).click();
 	await expect(start(page)).toContainText('Start 2-min workout');
 	const actions = page.getByTestId('planner-start');
 	const schedule = actions.getByRole('button', { name: 'Plan for later' });

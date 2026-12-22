@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { isGentle } from './gentle-motion';
 	import { onMount, untrack, tick } from 'svelte';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import Expand from '@lucide/svelte/icons/expand';
+	import { categoryFor, defaults, type Category, type Layout } from './workout-layout';
 	import { resolve } from '$app/paths';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -106,6 +109,27 @@
 		quick: boolean;
 	} = $props();
 	const nl = getLocale() === 'nl';
+	let category = $state<Category>();
+	const manual = $state<Partial<Record<Category, Layout>>>({});
+	const layout = $derived(category && (manual[category] ?? defaults[category]));
+	const layouts = {
+		mirror: [m.player_mirror(), m.player_expand_mirror()],
+		guide: [m.player_guide(), m.player_expand_guide()],
+		equal: [m.player_equal(), m.player_split()]
+	};
+	function selectLayout(value: string) {
+		if (category && Object.hasOwn(layouts, value)) manual[category] = value as Layout;
+	}
+	function measure(node: HTMLElement) {
+		const update = () => {
+			const next = categoryFor(node.clientWidth, node.clientHeight);
+			if (next) category = next;
+		};
+		update();
+		const observer = new ResizeObserver(update);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}
 	const replay = import.meta.env.VITE_REPLAY === 'true';
 	const now = () => (replay ? virtual : performance.now() / 1000);
 	let virtual = 0,
@@ -383,6 +407,41 @@
 	);
 	const total = $derived(live.total);
 	const lost = $derived(!timer && !paused && signal?.status === 'lost');
+	const dual = $derived(!!activeId && !timer && !error && !connecting && stage !== 'loading');
+	const canPause = $derived(
+		!panel && !error && !connecting && ['exercise', 'countdown', 'rest'].includes(stage)
+	);
+	function togglePause() {
+		if (paused) return play();
+		if (stage === 'exercise' || stage === 'rest') pauses++;
+		session.transitionPause();
+		pause();
+		if (swapping) checkpoint(true);
+	}
+	function shortcut(event: KeyboardEvent) {
+		if (
+			event.code !== 'Space' ||
+			!canPause ||
+			event.repeat ||
+			event.defaultPrevented ||
+			event.ctrlKey ||
+			event.altKey ||
+			event.metaKey ||
+			event.shiftKey ||
+			document.querySelector('[role="dialog"],[role="alertdialog"],dialog[open]')
+		)
+			return;
+		if (
+			event.target instanceof HTMLElement &&
+			(event.target.isContentEditable ||
+				event.target.closest(
+					'button,input,textarea,select,summary,a,[role="button"],[role="radio"]'
+				))
+		)
+			return;
+		event.preventDefault();
+		togglePause();
+	}
 	function sessionChoices() {
 		const preferences = currentChoices();
 		const restricted = replacementOptions(preferences).filter((id) => !permitted.includes(id));
@@ -1063,13 +1122,16 @@
 	</Portal>
 {/if}
 
+<svelte:window onkeydown={shortcut} />
 <section
 	class="player"
+	data-view={dual ? layout : 'solo'}
 	class:immersive={!recovery && !summary}
 	data-testid="stage"
 	data-stage={stage}
 	data-immersive="true"
 >
+	<div class="stable-size" {@attach measure}></div>
 	<div
 		class={recovery || summary ? 'sheet' : 'hud dark'}
 		class:timer={timer && !summary && !recovery}
@@ -1488,37 +1550,54 @@
 					</Dialog.Content>
 				</Dialog.Root>
 			{/if}
-			<div class="preview" hidden={timer || !!error || connecting}>
+			{#snippet enlarge(pane: 'mirror' | 'guide')}
+				{#if dual}
+					{@const target = layout === pane ? (pane === 'mirror' ? 'guide' : 'mirror') : pane}
+					<Button
+						class="enlarge absolute top-1 right-1"
+						variant="ghost"
+						size="icon-lg"
+						aria-label={layouts[target][1]}
+						title={layouts[target][1]}
+						onclick={() => selectLayout(target)}
+					>
+						{#if layout === pane}<ArrowLeftRight />{:else}<Expand />{/if}
+					</Button>
+				{/if}
+			{/snippet}
+			<div class="preview mirror" hidden={!dual}>
 				<video {@attach preview} muted autoplay playsinline aria-label={m.preview()}></video>
 				{#if image && !paused && stage !== 'rest'}<div class="overlay">
 						<Skeleton frame={image} />
 					</div>{/if}
-				{#if lost}<div class="tracking-shade" data-testid="tracking-overlay"></div>{/if}
+				{#if lost}<div class="tracking-shade" data-testid="tracking-overlay">
+						<strong role="status">
+							<span data-testid="tracking-warning">{m.lost()}</span> · {m.player_frame()}
+						</strong>
+					</div>{/if}
+				{@render enlarge('mirror')}
 			</div>
 			<header class="pane" data-testid="session-controls">
 				<div class="transport">
-					{#if panel !== 'end' && !error && !connecting && stage !== 'ready' && stage !== 'loading'}
-						<Button
-							size="icon-lg"
-							aria-label={paused ? m.resume() : m.pause()}
-							title={paused ? m.resume() : m.pause()}
-							onclick={() => {
-								if (paused) play();
-								else {
-									if (stage === 'exercise' || stage === 'rest') pauses++;
-									session.transitionPause();
-									pause();
-									if (swapping) checkpoint(true);
-								}
-							}}
-						>
-							{#if paused}<Play />{:else}<Pause />{/if}
-						</Button>
-					{/if}
+					<img src="{resolve('/')}icons/icon-192.png" alt="" width="32" height="32" />
 					<span class="elapsed" data-testid="workout-clock">
 						{clock(live.elapsed)}{#if total}<span>/{clock(total)}</span>{/if}
 					</span>
 				</div>
+				{#if dual}
+					<ToggleGroup.Root
+						type="single"
+						class="modes"
+						bind:value={() => layout ?? '', selectLayout}
+						aria-label={m.player_layout()}
+					>
+						{#each Object.entries(layouts) as [key, labels] (key)}
+							<ToggleGroup.Item value={key} data-layout={key} aria-label={labels[1]}>
+								{labels[0]}
+							</ToggleGroup.Item>
+						{/each}
+					</ToggleGroup.Root>
+				{/if}
 				<div class="tools">
 					<Button
 						variant="outline"
@@ -1532,8 +1611,8 @@
 						{#if timer || error}<CameraOff />{:else}<Camera />{/if}
 					</Button>
 					<AudioModeButton bind:sound {campaign} onmodechange={audio.stop} />
-					<Button variant="outline" onclick={confirmFinish}>
-						<Flag data-icon="inline-start" />{m.finish()}
+					<Button variant="outline" aria-label={m.finish()} onclick={confirmFinish}>
+						<Flag data-icon="inline-start" /><span>{m.finish()}</span>
 					</Button>
 				</div>
 				{#if total}<Progress
@@ -1541,24 +1620,21 @@
 						aria-label={m.active_time()}
 					/>{/if}
 			</header>
-			{#if !quick && !prep && panel !== 'end'}
-				<details class="pane circuit">
-					<summary>{m.round_progress({ round: live.round, step: live.stepIndex + 1 })}</summary>
-					{#each live.workout.steps as s, i (i)}<p
-							aria-current={i === live.stepIndex ? 'step' : undefined}
-						>
-							{i + 1}. {'exercise' in s ? name(s.exercise) : m.rest_title()} · {'reps' in s
-								? reps(s.reps)
-								: clock('hold' in s ? s.hold : 'rest' in s ? s.rest : s.duration)}
-						</p>{/each}
-				</details>
-			{/if}
-			{#if lost && !timer && !panel}
-				<strong class="pane warning" role="status" data-testid="tracking-warning">
-					{m.lost()}
-				</strong>
-			{/if}
-			{#if timer && activeId}
+			{#snippet circuit()}
+				{#if !quick && !prep && panel !== 'end'}
+					<details class="pane circuit">
+						<summary>{m.round_progress({ round: live.round, step: live.stepIndex + 1 })}</summary>
+						{#each live.workout.steps as s, i (i)}<p
+								aria-current={i === live.stepIndex ? 'step' : undefined}
+							>
+								{i + 1}. {'exercise' in s ? name(s.exercise) : m.rest_title()} · {'reps' in s
+									? reps(s.reps)
+									: clock('hold' in s ? s.hold : 'rest' in s ? s.rest : s.duration)}
+							</p>{/each}
+					</details>
+				{/if}
+			{/snippet}
+			{#if activeId}
 				<div class="demonstration">
 					<Demo
 						exercise={activeId}
@@ -1566,10 +1642,12 @@
 						slow={live.current?.slow}
 						small={live.current?.small}
 					/>
+					{@render enlarge('guide')}
 				</div>
 			{/if}
 			{#if panel === 'swap' && choices && activeId}
 				<ReplacementSheet
+					player
 					{choices}
 					{nl}
 					{replace}
@@ -1626,13 +1704,18 @@
 			{:else}
 				<div class="pane identity" data-testid="current-exercise">
 					<div class="min-w-0">
-						{#if prep}<small>
-								{stage === 'ready' && !swapping
-									? nl
-										? 'Eerste oefening'
-										: 'First exercise'
-									: m.ready()}
-							</small>{:else if stage === 'exercise'}<small>{nl ? 'NU' : 'NOW'}</small>{/if}
+						<div class="phase">
+							{#if breakSeconds !== undefined}<small>
+									{m.rest_title()}
+								</small>{:else if paused && !error}<small>{m.paused()}</small>{:else if prep}<small>
+									{stage === 'ready' && !swapping
+										? nl
+											? 'Eerste oefening'
+											: 'First exercise'
+										: m.ready()}
+								</small>{:else if stage === 'exercise'}<small>{nl ? 'NU' : 'NOW'}</small>{/if}
+							{@render circuit()}
+						</div>
 						<div class="flex items-center justify-between gap-1">
 							<h1 class="min-w-0 wrap-anywhere" tabindex="-1" {@attach focusTitle}>
 								{stage === 'rest' ? m.rest_title() : activeId ? name(activeId) : m.ready()}
@@ -1644,68 +1727,86 @@
 							{/if}
 						</div>
 					</div>
-					{#if !timer && activeId}<Demo
-							exercise={activeId}
-							{paused}
-							slow={live.current?.slow}
-						/>{/if}
 					{#if live.current?.slow}<p>{nl ? 'Langzamer tempo' : 'Slower pace'}</p>{/if}
 					{#if live.current?.small}<p>
 							{nl ? 'Kleinere beweging · alleen timer' : 'Smaller movement · timer only'}
 						</p>{/if}
+				</div>
+				<div class="exercise-actions">
 					{#if stage === 'ready' && activeId && !panel && !connecting && !error}
-						<div class="exercise-actions">
-							{#if !campaign && !swapping && 'exercise' in live.step}
-								<Button
-									variant="outline"
-									onclick={() => {
-										audio.stop();
-										choices = alternatives();
-										panel = 'swap';
-									}}
-								>
-									<ArrowLeftRight data-icon="inline-start" />{m.player_change()}
-								</Button>
-							{/if}
-							<Button onclick={prepare}>
-								<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
+						{#if !campaign && !swapping && 'exercise' in live.step}
+							<Button
+								variant="outline"
+								onclick={() => {
+									audio.stop();
+									choices = alternatives();
+									panel = 'swap';
+								}}
+							>
+								<ArrowLeftRight data-icon="inline-start" />{m.player_change()}
 							</Button>
-						</div>
-					{/if}
-					{#if activeId && !timer && stage === 'exercise' && signal}
-						<p class="sr-only" role="status" data-testid="feedback">
-							{feedback(activeId, signal)}
-						</p>
-					{/if}
-					{#if stage === 'exercise' && !campaign && !panel && !error && !connecting && breakSeconds === undefined}
-						<div class="exercise-actions">
-							<Button variant="outline" onclick={makeEasier}>
+						{/if}
+						<Button onclick={prepare}>
+							<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
+						</Button>
+					{:else if canPause && breakSeconds === undefined}
+						{#if stage === 'exercise' && !campaign}
+							<Button
+								variant="outline"
+								aria-label={nl ? 'Maak het makkelijker' : 'Make it easier'}
+								onclick={makeEasier}
+							>
 								<Feather data-icon="inline-start" />
-								{nl ? 'Maak het makkelijker' : 'Make it easier'}
+								{m.player_easier_short()}
 							</Button>
+						{/if}
+						<Button onclick={togglePause}>
+							{#if paused}<Play data-icon="inline-start" />{m.resume()}{:else}<Pause
+									data-icon="inline-start"
+								/>{m.pause()}{/if}
+						</Button>
+						{#if stage === 'exercise' && !campaign}
 							<Button variant="outline" onclick={() => skip()}>
 								<SkipForward data-icon="inline-start" />{nl ? 'Overslaan' : 'Skip'}
 							</Button>
-						</div>
-					{/if}
-					{#if !prep && live.nextExercise}
-						<p
-							class="mt-1 flex min-w-0 items-center gap-2 border-t border-white/10 pt-2"
-							data-testid="next"
-						>
-							<span class="shrink-0 text-xs font-semibold tracking-wider text-primary uppercase">
-								{nl ? 'Hierna:' : 'Next:'}
-							</span>
-							<span class="truncate text-sm font-medium">{name(live.nextExercise)}</span>
-						</p>
+						{:else if stage === 'countdown'}
+							<Button variant="outline" onclick={() => skip()}>
+								{nl ? 'Aftellen overslaan' : 'Skip countdown'}
+							</Button>
+						{/if}
 					{/if}
 				</div>
+				{#if !prep && live.nextExercise}
+					<details class="compact-next">
+						<summary>{nl ? 'Hierna' : 'Next'}</summary>{name(live.nextExercise)}
+					</details>
+					<p class="upcoming flex min-w-0 items-center gap-2" data-testid="next">
+						<span class="shrink-0 text-xs font-semibold tracking-wider text-primary uppercase">
+							{nl ? 'Hierna:' : 'Next:'}
+						</span>
+						<span class="truncate text-sm font-medium">{name(live.nextExercise)}</span>
+					</p>
+				{/if}
 			{/if}
-			{#if stage !== 'ready' && stage !== 'loading'}
+			{#if stage === 'ready' && 'exercise' in live.step}
+				<div class="telemetry">
+					<strong class="digits target">
+						{'reps' in live.step
+							? reps(live.step.reps)
+							: clock('hold' in live.step ? live.step.hold : live.step.duration)}
+					</strong>
+				</div>
+			{:else if stage !== 'ready' && stage !== 'loading'}
 				<div class="pane telemetry" data-testid="exercise-progress">
-					<strong class="digits" data-testid="counter">
+					<strong
+						class="digits"
+						class:target={!timer &&
+							stage === 'exercise' &&
+							!live.current?.adjusted &&
+							!('duration' in live.step)}
+						data-testid="counter"
+					>
 						{#if breakSeconds !== undefined}{clock(breakSeconds)}
-						{:else if paused && !error}{m.paused()}
 						{:else if prep}{Math.ceil(countdown)}
 						{:else if stage === 'rest'}<span data-testid="rest-clock">
 								{clock(live.remaining)}
@@ -1719,13 +1820,6 @@
 								target: live.step.hold
 							})}{/if}
 					</strong>
-					{#if stage === 'countdown' && !panel && !error && !connecting && breakSeconds === undefined}
-						<div class="countdown-action">
-							<Button variant="outline" onclick={() => skip()}>
-								{nl ? 'Aftellen overslaan' : 'Skip countdown'}
-							</Button>
-						</div>
-					{/if}
 					{#if stage === 'exercise' && timer && !live.current?.adjusted && 'reps' in live.step}<p>
 							{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
 						</p>{/if}
@@ -1734,42 +1828,59 @@
 								{staticExercise(activeId) ? m.held_s({ n: Math.floor(held) }) : reps(count)}
 							</strong>{/if}
 						<div class="quality" data-testid="quality-score" title={m.form_quality()}>
-							<Progress value={quality ?? 0} aria-label={m.form_quality()} />
+							{#if quality !== null}<Progress value={quality} aria-label={m.form_quality()} />{/if}
 							<span class="sr-only">{m.form_quality()}: </span>
 							{quality === null ? m.not_scored() : `${quality}/100`}
 						</div>
+						{#if activeId && signal}<p data-testid="feedback" class="coaching" role="status">
+								<span class:sr-only={lost}>{feedback(activeId, signal)}</span>
+							</p>{/if}
 					{/if}
 				</div>
 			{/if}
 			{#if panel !== 'swap'}
-				<div class="pane options" class:expanded={panel === 'end'}>
+				<div class="pane options">
 					{#if panel === 'end'}
-						<strong tabindex="-1" {@attach focusTitle}>
-							{nl ? 'Training beëindigen?' : 'End workout?'}
-						</strong>
-						<Button onclick={finish}>
-							{nl ? 'Training afronden' : 'Finish workout'}
-						</Button>
-						<Button variant="outline" onclick={play}>{m.resume()}</Button>
-						{#if rescue === 'gentle'}
-							<p>
-								{nl
-									? 'Liever wat rustiger? Ga door met 1 minuut staande oefeningen.'
-									: 'Prefer a gentler workout? Continue with 1 minute of standing exercises.'}
-							</p>
-							<Button variant="outline" onclick={gentleMinute}>
-								{nl ? 'Probeer 1 rustige minuut' : 'Try 1 gentle minute'}
-							</Button>
-						{:else if rescue === 'break'}
-							<p>
-								{nl
-									? 'Iets meer tijd nodig? Neem 30 seconden pauze.'
-									: 'Need a little more time? Take a 30-second break.'}
-							</p>
-							<Button variant="outline" onclick={takeBreak}>
-								{nl ? 'Neem pauze' : 'Take a break'}
-							</Button>
-						{/if}
+						<Dialog.Root
+							open
+							onOpenChange={(open) => {
+								if (!open) play();
+							}}
+						>
+							<Dialog.Content
+								showCloseButton={false}
+								class="max-h-[94dvh] overflow-y-auto sm:max-w-md [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal"
+							>
+								<Dialog.Header>
+									<Dialog.Title>
+										{nl ? 'Training beëindigen?' : 'End workout?'}
+									</Dialog.Title>
+								</Dialog.Header>
+								<Button onclick={finish}>
+									{nl ? 'Training afronden' : 'Finish workout'}
+								</Button>
+								<Button variant="outline" onclick={play}>{m.resume()}</Button>
+								{#if rescue === 'gentle'}
+									<p>
+										{nl
+											? 'Liever wat rustiger? Ga door met 1 minuut staande oefeningen.'
+											: 'Prefer a gentler workout? Continue with 1 minute of standing exercises.'}
+									</p>
+									<Button variant="outline" onclick={gentleMinute}>
+										{nl ? 'Probeer 1 rustige minuut' : 'Try 1 gentle minute'}
+									</Button>
+								{:else if rescue === 'break'}
+									<p>
+										{nl
+											? 'Iets meer tijd nodig? Neem 30 seconden pauze.'
+											: 'Need a little more time? Take a 30-second break.'}
+									</p>
+									<Button variant="outline" onclick={takeBreak}>
+										{nl ? 'Neem pauze' : 'Take a break'}
+									</Button>
+								{/if}
+							</Dialog.Content>
+						</Dialog.Root>
 					{:else if breakSeconds !== undefined}
 						<strong tabindex="-1" {@attach focusTitle}>{m.rest_title()}</strong>
 						<Button onclick={play}>{m.resume()}</Button>
@@ -1953,13 +2064,50 @@
 		overscroll-behavior: contain;
 		isolation: isolate;
 		padding: 0;
-		background: #25323a;
+		background: #101719;
+		container: player / size;
 	}
-	.preview {
+	/* Browser chrome changes the fit, not the remembered category. */
+	.stable-size {
 		position: fixed;
-		inset: 0;
-		z-index: -1;
+		inset: 0 0 auto;
+		height: 100vh;
+		height: 100lvh;
+		visibility: hidden;
+		pointer-events: none;
+	}
+	.mirror,
+	.demonstration {
+		position: relative;
+		min-height: 0;
+		overflow: hidden;
+		border-radius: clamp(0.75rem, 2cqw, 1.5rem);
 		background: #182026;
+		container: visual / size;
+	}
+	.mirror {
+		grid-area: big;
+	}
+	.demonstration {
+		grid-area: small;
+		background:
+			radial-gradient(#a0b7bc33 1px, transparent 1.3px) center / 18px 18px,
+			radial-gradient(ellipse, #2c3a3f, #1d282c);
+	}
+	[data-view='guide'] .mirror {
+		grid-area: small;
+	}
+	[data-view='guide'] .demonstration,
+	[data-view='solo'] .demonstration {
+		grid-area: big;
+	}
+	.hud :global(.enlarge) {
+		background: #101719ad;
+		border-radius: 50%;
+		width: 44px;
+	}
+	.overlay {
+		pointer-events: none;
 	}
 	video,
 	.overlay {
@@ -1973,20 +2121,41 @@
 	.tracking-shade {
 		position: absolute;
 		inset: 0;
-		background: rgb(155 24 18 / 65%);
+		background: rgb(155 24 18 / 48%);
+		display: flex;
+		align-items: end;
+		padding: 0.5rem;
+	}
+	.tracking-shade strong {
+		color: white;
+		background: #481710ee;
+		padding: 0.4rem 0.65rem;
+		border-radius: 0.65rem;
+		font-size: clamp(0.75rem, 3cqw, 1rem);
+		line-height: 1.15;
+	}
+	@container visual (height < 110px) {
+		.tracking-shade {
+			padding: 2px;
+		}
+		.tracking-shade strong {
+			max-width: calc(100% - 44px);
+			padding: 3px;
+		}
 	}
 	.hud {
-		--gutter: clamp(0.5rem, 2vw, 2rem);
+		--gutter: clamp(0.5rem, 1.9cqmin, 2rem);
 		--primary: #fc9252;
 		--primary-foreground: #172026;
-		--deck: clamp(21rem, 32vw, 32rem);
 		color-scheme: dark;
 		color: white;
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
-		gap: clamp(0.375rem, 1.2dvh, 0.75rem);
-		min-height: 100%;
+		display: grid;
+		grid-template:
+			'bar bar' auto 'big title' auto 'big small' minmax(7rem, 1fr)
+			'big clock' auto 'big next' auto 'big actions' auto 'big options' auto / minmax(0, 1.6fr)
+			minmax(21rem, 1fr);
+		gap: clamp(0.3rem, 1.35cqh, 1.35rem) clamp(0.6rem, 2cqw, 2rem);
+		height: 100%;
 		padding: max(var(--gutter), env(safe-area-inset-top))
 			max(var(--gutter), env(safe-area-inset-right)) max(var(--gutter), env(safe-area-inset-bottom))
 			max(var(--gutter), env(safe-area-inset-left));
@@ -1994,12 +2163,8 @@
 	:global(body:has(#prototype-action)) .hud {
 		padding-top: calc(1.5rem + max(var(--gutter), env(safe-area-inset-top)));
 	}
-	.pane {
-		border: 1px solid rgb(205 224 238 / 12%);
-		width: min(100%, var(--deck));
-		border-radius: 1rem;
-		background: #172026;
-		padding: clamp(0.625rem, 1.35vw, 1.5rem);
+	.hud > * {
+		min-width: 0;
 	}
 	.hud p {
 		color: #ced7dc;
@@ -2012,19 +2177,30 @@
 		outline: 3px solid #ffc789;
 		outline-offset: 2px;
 	}
-	header.pane,
-	.options {
-		padding: 0.375rem;
-		gap: 0.375rem;
-	}
 	header.pane {
+		grid-area: bar;
 		position: relative;
-		overflow: hidden;
-		flex-wrap: nowrap;
-		width: min(100%, 25rem);
-		gap: 0;
-		padding-bottom: 0.625rem;
-		container-type: inline-size;
+		gap: 0.25rem;
+		padding-bottom: 0.45rem;
+	}
+	.hud :global(.modes) {
+		background: #202a2e;
+		border-radius: 0.85rem;
+		padding: 2px;
+		max-width: 100%;
+	}
+	.hud :global([data-layout]) {
+		border-radius: 0.7rem;
+		min-width: 44px;
+		padding: 0 clamp(0.4rem, 1.35cqw, 1.7rem);
+		font-weight: 650;
+		color: #bac7cb;
+		line-height: 1.1;
+	}
+	.hud :global([data-layout][data-state='on']) {
+		background: #46565c;
+		color: white;
+		box-shadow: inset 0 -3px var(--primary);
 	}
 	.transport,
 	.tools {
@@ -2034,7 +2210,7 @@
 	}
 	.elapsed {
 		padding-inline: 0.25rem;
-		font-size: clamp(0.875rem, 4.3cqi, 1.125rem);
+		font-size: clamp(0.8rem, 1.35cqw, 1.125rem);
 		font-weight: 650;
 		font-variant-numeric: tabular-nums;
 	}
@@ -2047,31 +2223,19 @@
 		border-radius: 0;
 		height: 0.25rem;
 	}
-	@container (max-width: 23rem) {
-		.transport {
-			gap: 0;
-		}
-		.tools {
-			gap: 0.375rem;
-		}
-		.tools :global(button:last-child) {
-			padding-inline: 0.5rem;
-		}
-	}
-	@container (max-width: 19rem) {
-		.elapsed {
-			font-size: 0.75rem;
-			padding-inline: 0.125rem;
-		}
-		.tools :global(button:last-child) {
-			padding-inline: 0.25rem;
-		}
-		.tools :global(button:last-child svg) {
-			display: none;
-		}
+	.phase {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		flex-wrap: wrap;
 	}
 	.circuit {
-		padding-block: 0;
+		font-size: 0.875rem;
+	}
+	.circuit summary {
+		padding: 0;
+		min-height: 0;
+		cursor: pointer;
 	}
 	.circuit p {
 		padding-block: 0.35rem;
@@ -2086,35 +2250,44 @@
 		text-transform: uppercase;
 		letter-spacing: 0.09em;
 	}
-	.warning {
-		color: #ffb4a7;
-	}
-	.identity,
-	.options {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-	}
-	.identity,
-	.telemetry {
-		padding: clamp(0.5rem, 1vw, 1.125rem);
-	}
 	.identity {
-		margin-top: auto;
-		gap: 0.35rem;
+		grid-area: title;
+		align-self: center;
+	}
+	.compact-next {
+		display: none;
+	}
+	@container player (height < 362px) {
+		.compact-next {
+			display: block;
+			grid-area: next;
+			font-size: 0.875rem;
+		}
+		.compact-next summary {
+			padding: 0;
+			min-height: 0;
+			cursor: pointer;
+		}
+		.hud .upcoming {
+			display: none;
+		}
+	}
+	.upcoming {
+		grid-area: next;
 	}
 	.exercise-actions {
-		grid-column: 1 / -1;
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-area: actions;
+		display: flex;
 		gap: 0.375rem;
-		margin-top: 0.25rem;
+		align-self: center;
 	}
 	.exercise-actions :global(button) {
+		flex: 1;
+		min-height: clamp(44px, 6.8cqh, 68px);
+		font-size: clamp(0.875rem, 1.2cqw, 1.25rem);
+		border-radius: 0.8rem;
 		padding-inline: 0.375rem;
 		min-width: 0;
-	}
-	.exercise-actions :global(button:only-child) {
-		grid-column: 1 / -1;
 	}
 	.options:not(:has(> *)) {
 		display: none;
@@ -2123,109 +2296,195 @@
 		font-size: clamp(1.5rem, 3.2vw, 3.75rem);
 	}
 	.telemetry {
+		grid-area: clock;
+		align-self: center;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: center;
 		container-type: inline-size;
 	}
 	.telemetry .digits {
-		font-size: min(18cqi, 6.5rem);
+		font-size: min(21cqi, 13cqh, 8rem);
 		font-weight: 720;
-		text-wrap: balance;
+		overflow-wrap: normal;
+		white-space: nowrap;
 	}
-	.telemetry:has(.quality) .digits {
-		font-size: min(15cqi, 5rem);
+	.telemetry .digits.target {
+		font-size: min(19cqi, 10cqh, 5rem);
+		white-space: normal;
 	}
-	.telemetry > :not(.quality, .countdown-action) {
-		grid-column: 1;
+	.telemetry > strong + strong {
+		font-size: clamp(1rem, 5cqi, 2rem);
+		text-align: right;
+	}
+	.telemetry p,
+	.quality {
+		grid-column: 1/-1;
+	}
+	.telemetry .coaching {
+		font-size: 0.875rem;
+		min-height: 2.6em;
 	}
 	.quality {
-		grid-area: 1 / 2 / 3;
-		display: grid;
+		display: flex;
+		align-items: center;
 		gap: 0.4rem;
-		width: 5rem;
 		font-size: 0.8rem;
-		text-align: center;
+		color: #c4cfd3;
+	}
+	.quality :global([role='progressbar']) {
+		flex: 1;
+		height: 5px;
 	}
 	.options {
-		width: min(100%, var(--deck), 22rem);
+		grid-area: options;
+		display: flex;
+		gap: 0.4rem;
+		align-items: center;
+		justify-content: center;
+		flex-wrap: wrap;
 		text-align: center;
-	}
-	.options.expanded {
-		max-height: 58dvh;
-		overflow-y: auto;
 	}
 	.options p {
 		font-size: 0.8rem;
 		padding: 0.2rem;
 	}
-	.demonstration {
-		position: fixed;
-		inset: 0 var(--deck) 0 0;
-		display: grid;
-		place-items: center;
-		padding: var(--gutter);
-		z-index: -1;
+	[data-view='equal'] .hud {
+		grid-template:
+			'bar bar bar bar' auto 'big big small small' minmax(7rem, 1fr)
+			'title clock clock actions' auto 'next clock clock actions' auto 'options options options options' auto / minmax(
+				0,
+				2fr
+			)
+			minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
 	}
-	.demonstration :global(.docked .poses) {
-		height: 55dvh;
+	@container player (width < 1080px) and (height > 570px) {
+		[data-view='equal'] .hud {
+			grid-template:
+				'bar bar' auto 'big small' minmax(7rem, 1fr)
+				'title clock' auto 'next clock' auto 'actions actions' auto 'options options' auto / minmax(
+					0,
+					1fr
+				)
+				minmax(0, 1fr);
+		}
 	}
-	@media (max-width: 900px) and (orientation: portrait), (max-width: 480px) {
+	@container player (orientation:portrait) or (width < 540px) {
 		.hud {
-			--deck: 100%;
+			grid-template:
+				'bar bar' auto 'big big' minmax(7rem, 1fr)
+				'title title' auto 'small clock' minmax(19cqh, auto)
+				'next next' auto 'actions actions' auto 'options options' auto / minmax(0, 0.82fr) minmax(
+					0,
+					1.18fr
+				);
 		}
-		.demonstration {
-			position: static;
-			width: 100%;
-			margin-block: auto;
+		[data-view='solo'] .hud {
+			grid-template:
+				'bar' auto 'big' minmax(7rem, 1fr)
+				'title' auto 'clock' auto 'next' auto 'actions' auto 'options' auto / minmax(0, 1fr);
 		}
-		.demonstration :global(.docked .poses) {
-			height: clamp(5rem, 100dvh - 28rem, 35dvh);
+		.identity h1 {
+			font-size: clamp(1.45rem, 6.5cqw, 3rem);
 		}
-		.preview {
-			position: relative;
-			flex: 1 0 25dvh;
-			width: calc(100% + 2 * var(--gutter));
-			margin-inline: calc(-1 * var(--gutter));
+	}
+	@container player (width < 630px) {
+		[data-view='equal'] .hud {
+			grid-template:
+				'bar bar' auto 'big small' minmax(7rem, 1fr)
+				'title title' auto 'clock clock' auto 'next next' auto 'actions actions' auto 'options options' auto / minmax(
+					0,
+					1fr
+				)
+				minmax(0, 1fr);
 		}
-		header,
-		.circuit {
-			order: -1;
+		.hud :global([data-layout]) {
+			font-size: 0.82rem;
+			padding-inline: 0.38rem;
 		}
-		.identity :global(.docked) {
-			grid-area: 1 / 1;
-			width: 27vw;
+		.tools {
+			gap: 0;
 		}
-		.identity p {
-			grid-column: 1 / -1;
+		.tools :global(button:last-child) {
+			padding: 0;
+			width: 44px;
 		}
-		.telemetry .digits {
-			font-size: min(14cqi, 4rem);
-		}
-		.telemetry:has(> strong + strong) {
-			grid-template-columns: minmax(0, 1fr) auto 5rem;
-			gap: 0.4rem;
-		}
-		.telemetry > strong + strong {
-			grid-column: 2;
-		}
-		.telemetry:has(> strong + strong) .quality {
-			grid-area: 1 / 3;
-		}
-		.telemetry:has(> strong + strong) .digits {
-			font-size: min(11cqi, 3rem);
-		}
-		.hud:has(.expanded):has(.identity) .preview,
-		.hud:has(.expanded):has(.identity) .demonstration {
+		.tools :global(button:last-child span) {
 			display: none;
 		}
-		.hud:not(.timer) .identity {
-			grid-template-columns: auto minmax(0, 1fr);
+		.hud:has(.mirror:not([hidden])) .transport {
+			order: 1;
+			width: 100%;
+			justify-content: end;
+		}
+		.transport img {
+			width: 20px;
+			margin-right: auto;
 		}
 	}
-	@media (orientation: landscape) and (min-width: 481px) and (max-width: 1100px) {
-		.preview {
-			right: calc(var(--deck) + var(--gutter));
+	@container player (orientation:landscape) and (height <= 570px) and (width >= 540px) {
+		.hud {
+			grid-template:
+				'bar bar bar' auto 'big title title' auto 'big small clock' minmax(min-content, 1fr)
+				'big next next' auto 'big actions actions' auto 'big options options' auto / minmax(
+					0,
+					1.05fr
+				)
+				minmax(0, 0.4fr) minmax(0, 0.65fr);
+			gap: 0.3rem 0.65rem;
+		}
+		[data-view='solo'] .hud {
+			grid-template-areas: 'bar bar bar' 'big title title' 'big clock clock' 'big next next' 'big actions actions' 'big options options';
+		}
+		[data-view='equal'] .hud {
+			grid-template:
+				'bar bar bar bar' auto 'big big small small' minmax(5rem, 1fr)
+				'title clock clock actions' auto 'next clock clock actions' auto 'options options options options' auto / minmax(
+					0,
+					2fr
+				)
+				minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+		}
+		.identity h1 {
+			font-size: clamp(1.1rem, 2.9cqw, 1.85rem);
+		}
+		.telemetry .coaching {
+			font-size: 0.75rem;
+			min-height: 1.3em;
+		}
+		.hud:has(.mirror:not([hidden])) .transport {
+			order: 0;
+			width: auto;
+		}
+		.exercise-actions :global(button) {
+			padding-inline: 0.2rem;
+			font-size: 0.81rem;
+		}
+		[data-stage='exercise'] .exercise-actions :global(svg) {
+			display: none;
+		}
+	}
+	@container (width < 345px) {
+		.telemetry > strong + strong {
+			grid-column: 1/-1;
+			text-align: left;
+		}
+		.telemetry .digits {
+			font-size: min(32cqi, 13cqh);
+		}
+	}
+	@container player (height <= 570px) and (540px <= width < 760px) {
+		[data-view='equal'] .hud {
+			grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.1fr) minmax(0, 0.5fr) minmax(0, 2.4fr);
+		}
+		.exercise-actions :global(button) {
+			font-size: 0.78rem;
+			padding-inline: 0.1rem;
+		}
+	}
+	@container player (width < 370px) {
+		[data-stage='exercise'] .exercise-actions :global(svg) {
+			display: none;
 		}
 	}
 </style>

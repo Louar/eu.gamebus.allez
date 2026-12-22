@@ -1,0 +1,39 @@
+Feature: Changing the workout view is presentation only
+
+  Scenario Outline: Saved workouts match the unswitched run
+    Then repeated layout changes preserve the "<routine>" workout and recap
+
+    Examples:
+      | routine             |
+      | 30-second timer     |
+      | timer only          |
+      | two rounds          |
+      | substitution        |
+      | early finish        |
+      | continuation        |
+
+  Scenario: Retry an unverified campaign by reopening the same task
+    Given a GameBus task opens a conflicting Allez link with two timed exercises
+    When I preview the first exercise in the embed
+    And I start the embedded workout
+    And I finish the campaign using the timer instead
+    Then GameBus has received no workout activity
+    Given a GameBus task opens a conflicting Allez link with two timed exercises
+    When I preview the first exercise in the embed
+    And I start the embedded workout
+    And I replay the campaign retry without layout changes
+    Then GameBus receives a single final activity with both steps and the completed round
+    And I record the baseline submission
+
+    Given a GameBus task opens a conflicting Allez link with two timed exercises
+    When I preview the first exercise in the embed
+    And I start the embedded workout
+    And I cycle the embedded layouts
+    And I finish the campaign using the timer instead
+    Then GameBus has received no workout activity
+    Given a GameBus task opens a conflicting Allez link with two timed exercises
+    When I preview the first exercise in the embed
+    And I start the embedded workout
+    And I replay the campaign retry with layout changes
+    Then GameBus receives a single final activity with both steps and the completed round
+    And the submission matches the baseline

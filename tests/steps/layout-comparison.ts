@@ -1,0 +1,251 @@
+import { expect, type Frame, type Page } from '@playwright/test';
+import { createBdd } from 'playwright-bdd';
+import { demoFrames, type ExerciseId, type PoseFrame } from '../../src/lib/motion';
+
+const { When, Then } = createBdd();
+type Player = typeof window & {
+	__alez: { advance(seconds: number): void; now(): number; frame(frame: PoseFrame): void };
+	cues: string[];
+	playing: Set<HTMLAudioElement>;
+};
+const advance = (frame: Frame, seconds: number) =>
+	frame.evaluate((s) => (window as Player).__alez.advance(s), seconds);
+const stage = (frame: Frame, name: string) =>
+	expect(frame.getByTestId('stage')).toHaveAttribute('data-stage', name);
+const click = (frame: Frame, name: string) =>
+	frame.getByRole('button', { name, exact: true }).click();
+
+async function cycle(frame: Frame) {
+	for (const view of ['mirror', 'guide', 'equal', 'mirror']) {
+		await frame.locator(`[data-layout=${view}]`).click();
+		await expect(frame.locator('.immersive')).toHaveAttribute('data-view', view);
+	}
+}
+
+function perform(frame: Frame, exercise: ExerciseId, seconds?: number) {
+	return frame.evaluate(
+		({ poses, seconds }) => {
+			const replay = (window as Player).__alez;
+			const start = replay.now();
+			const count = seconds ? seconds * 20 - 1 : poses.length * 4;
+			for (let i = 0; i < count; i++) {
+				replay.frame({
+					...poses[Math.floor(i / 4) % poses.length],
+					timestamp: start + (i + 1) / 20
+				});
+			}
+			if (seconds) replay.advance(start + seconds - replay.now());
+		},
+		{ poses: demoFrames(exercise), seconds }
+	);
+}
+
+async function records(page: Page) {
+	return page.evaluate(async () => {
+		const db = await new Promise<IDBDatabase>((resolve, reject) => {
+			const open = indexedDB.open('alez');
+			open.onsuccess = () => resolve(open.result);
+			open.onerror = () => reject(new Error(open.error?.message));
+		});
+		const read = (store: string) =>
+			new Promise<unknown[]>((resolve, reject) => {
+				const request = db.transaction(store).objectStore(store).getAll();
+				request.onsuccess = () =>
+					resolve(
+						request.result.map((row: Record<string, unknown>) =>
+							Object.fromEntries(
+								Object.entries(row).filter(
+									([key, value]) => key !== 'sessionId' && !(value instanceof Date)
+								)
+							)
+						)
+					);
+				request.onerror = () => reject(new Error(request.error?.message));
+			});
+		try {
+			return {
+				workouts: await read('workouts'),
+				steps: await read('workoutSteps'),
+				drafts: await read('drafts')
+			};
+		} finally {
+			db.close();
+		}
+	});
+}
+
+async function run(page: Page, routine: string, switching: boolean) {
+	const frame = page.mainFrame();
+	const rounds = routine === 'two rounds';
+	const workout = rounds
+		? {
+				v: 1,
+				steps: [
+					{ exercise: 'squat', reps: 1 },
+					{ exercise: 'plank', hold: 2 }
+				],
+				repeat: { rounds: 2 },
+				rest: 2
+			}
+		: { v: 1, steps: [{ exercise: 'squat', duration: 30 }] };
+	await page.goto(`?sound=1&workout=${Buffer.from(JSON.stringify(workout)).toString('base64url')}`);
+	await click(frame, 'Start workout');
+	await stage(frame, 'ready');
+	const checkpoints: unknown[] = [];
+	async function checkpoint() {
+		if (switching) await cycle(frame);
+		checkpoints.push(
+			await frame.evaluate(() => ({
+				now: (window as Player).__alez.now(),
+				stage: document.querySelector('[data-stage]')?.getAttribute('data-stage'),
+				text: ['workout-clock', 'current-exercise', 'counter', 'rest-clock', 'next'].map((id) =>
+					document.querySelector(`[data-testid=${id}]`)?.textContent?.trim()
+				)
+			}))
+		);
+	}
+	await checkpoint();
+	if (routine === 'timer only') await click(frame, 'Camera tracking');
+	if (routine === 'substitution') {
+		await click(frame, 'Change exercise');
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: /Side steps/i })
+			.click();
+	}
+	await click(frame, 'Start now');
+	await advance(frame, 5);
+	await stage(frame, 'exercise');
+	if (routine === 'timer only') {
+		await expect(frame.locator('[data-layout]')).toHaveCount(0);
+		await advance(frame, 30);
+	} else if (rounds) {
+		for (let round = 1; round <= 2; round++) {
+			await checkpoint();
+			await perform(frame, 'squat');
+			await stage(frame, 'rest');
+			await checkpoint();
+			await advance(frame, 2);
+			await stage(frame, 'exercise');
+			await checkpoint();
+			await perform(frame, 'plank', 3);
+			if (round === 1) await advance(frame, 2);
+		}
+	} else {
+		const exercise = routine === 'substitution' ? 'side-steps' : 'squat';
+		await perform(frame, exercise, 12);
+		await checkpoint();
+		if (routine === 'early finish') {
+			await click(frame, 'Finish');
+			await click(frame, 'Finish workout');
+		} else {
+			await perform(frame, exercise, 18);
+		}
+	}
+	await stage(frame, 'summary');
+	if (routine === 'continuation') {
+		await click(frame, 'Continue for 30 more seconds');
+		await checkpoint();
+		await advance(frame, 10);
+		await checkpoint();
+		await click(frame, 'Camera tracking');
+		await advance(frame, 30);
+		await stage(frame, 'summary');
+	}
+	if (routine !== 'early finish') await click(frame, 'Finish workout');
+	await expect(page.getByTestId('result')).toHaveCount(
+		rounds ? 4 : routine === 'continuation' ? 2 : 1
+	);
+	const recap = await page.getByTestId('stage').innerText();
+	await click(frame, 'Done');
+	await expect(page.locator('video')).toHaveCount(0);
+	const cues = await page.evaluate(() => ({
+		played: (window as Player).cues,
+		active: (window as Player).playing.size
+	}));
+	expect(cues.played.length).toBeGreaterThan(0);
+	expect(cues.active).toBe(0);
+	const saved = await records(page);
+	expect(saved.drafts).toEqual([]);
+	expect(saved.workouts).toHaveLength(1);
+	if (routine === 'continuation') {
+		expect(saved.steps).toMatchObject([
+			{ duration: 30, source: 'camera' },
+			{ duration: 5, status: 'aborted' },
+			{ duration: 25, source: 'timer' }
+		]);
+	} else if (rounds) {
+		expect(saved.steps).toMatchObject(
+			[1, 2].flatMap((round) => [
+				{ round, exercise: 'squat', repetitions: 1 },
+				{ round, exercise: 'plank', duration: 2 }
+			])
+		);
+	} else {
+		expect(saved.steps).toMatchObject([
+			{
+				exercise: routine === 'substitution' ? 'side-steps' : 'squat',
+				duration: routine === 'early finish' ? 12 : 30,
+				source: routine === 'timer only' ? 'timer' : 'camera'
+			}
+		]);
+	}
+	return { checkpoints, recap, saved, cues };
+}
+
+Then(
+	'repeated layout changes preserve the {string} workout and recap',
+	async ({ page }, routine: string) => {
+		await page.addInitScript(() => {
+			localStorage.setItem('alez.saveWorkouts', 'on');
+			const player = window as Player;
+			player.cues = [];
+			player.playing = new Set();
+			HTMLAudioElement.prototype.play = function () {
+				player.cues.push(this.src);
+				player.playing.add(this);
+				return Promise.resolve();
+			};
+			HTMLAudioElement.prototype.pause = function () {
+				player.playing.delete(this);
+			};
+		});
+		const baseline = await run(page, routine, false);
+		await page.goto('manifest.webmanifest');
+		await page.context().setStorageState({ cookies: [], origins: [] });
+		expect(await run(page, routine, true)).toEqual(baseline);
+	}
+);
+
+const embedded = (page: Page) => page.frames().find((frame) => frame.parentFrame())!;
+When('I cycle the embedded layouts', async ({ page }) => cycle(embedded(page)));
+When(
+	/^I replay the campaign retry (with|without) layout changes$/,
+	async ({ page }, mode: string) => {
+		const frame = embedded(page);
+		await advance(frame, 5);
+		if (mode === 'with') await cycle(frame);
+		await perform(frame, 'squat', 2);
+		await stage(frame, 'rest');
+		if (mode === 'with') await cycle(frame);
+		await advance(frame, 15);
+		if (mode === 'with') await cycle(frame);
+		await perform(frame, 'jumping-jack', 3);
+		await stage(frame, 'summary');
+		await click(frame, 'Close task');
+	}
+);
+
+const submissions = (page: Page) =>
+	page.evaluate(() =>
+		(window as typeof window & { writes: { data: { properties: unknown[] } }[] }).writes.map(
+			(write) => write.data.properties
+		)
+	);
+const baseline = new WeakMap<Page, unknown>();
+Then('I record the baseline submission', async ({ page }) => {
+	baseline.set(page, await submissions(page));
+});
+Then('the submission matches the baseline', async ({ page }) => {
+	expect(await submissions(page)).toEqual(baseline.get(page));
+});

@@ -50,7 +50,7 @@ Feature: Today and quick sessions
 
   Scenario: Customize a prepared workout without a goal
     Given Today is open in "en" at 320 pixels
-    Then I can customize a workout or set a goal on either tab
+    Then I can customize a workout or set a goal from Today
 
   Scenario: A future workout stays accessible from Today without a third tab
     Given Today is open in "en" at 320 pixels

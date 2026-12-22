@@ -15,15 +15,13 @@ const advance = (page: Page, seconds: number) =>
 const segment = (url: URL) => url.pathname.split('/').at(-2)!;
 async function enterLive(page: Page) {
 	await enable(page).click();
-	await expect(
-		page.getByTestId('current-exercise').getByRole('button', { name: 'Start now' })
-	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Start now' })).toBeVisible();
 	await stage(page, 'ready');
 }
 const stage = (page: Page, name: string) =>
 	expect(page.getByTestId('stage')).toHaveAttribute('data-stage', name);
 async function beginCountdown(page: Page) {
-	await page.getByTestId('current-exercise').getByRole('button', { name: 'Start now' }).click();
+	await page.getByRole('button', { name: 'Start now' }).click();
 	await stage(page, 'countdown');
 	await page.getByRole('button', { name: 'Skip countdown' }).click();
 	await stage(page, 'exercise');
@@ -159,12 +157,8 @@ Then('the ready stage cards and controls fit the viewport', async ({ page }) => 
 	);
 	const controls = page.getByTestId('session-controls');
 	await expect(controls.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
-	await expect(
-		page.getByTestId('current-exercise').getByRole('button', { name: 'Start now' })
-	).toBeVisible();
-	await expect(
-		page.getByTestId('current-exercise').getByRole('button', { name: 'Change exercise' })
-	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Start now' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Change exercise' })).toBeVisible();
 });
 
 Then('the immersive timed workout HUD fits the viewport', async ({ page }) => {
@@ -179,15 +173,13 @@ Then('the immersive timed workout HUD fits the viewport', async ({ page }) => {
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 		viewport.width
 	);
-	// Short landscape viewports scroll the lower HUD panes; require majority visibility there.
-	const visibleRatio = viewport.height < 420 ? 0.5 : 1;
 	for (const item of [
 		page.getByTestId('counter'),
 		page.getByTestId('current-exercise'),
 		page.getByTestId('exercise-progress'),
 		page.getByRole('button', { name: 'Pause', exact: true })
 	]) {
-		await expect(item).toBeInViewport({ ratio: visibleRatio });
+		await expect(item).toBeInViewport({ ratio: 1 });
 	}
 	await expect(page.getByTestId('current-exercise')).toContainText('Squat');
 	await expect(page.getByTestId('tracking-warning')).toHaveCount(0);
@@ -202,8 +194,12 @@ Then('the immersive timed workout HUD fits the viewport', async ({ page }) => {
 	}
 	const exercise = (await page.getByTestId('current-exercise').boundingBox())!;
 	const progress = (await page.getByTestId('exercise-progress').boundingBox())!;
-	expect(exercise.y + exercise.height).toBeLessThanOrEqual(progress.y + 1);
-	if (viewport.width > 900) expect(exercise.x).toBeGreaterThan(viewport.width / 2);
+	const equal = (await stageElement.getAttribute('data-view')) === 'equal';
+	if (equal && viewport.width >= 630)
+		expect(exercise.x + exercise.width).toBeLessThanOrEqual(progress.x + 1);
+	else expect(exercise.y + exercise.height).toBeLessThanOrEqual(progress.y + 1);
+	if (!equal && viewport.width > 900 && viewport.width > viewport.height)
+		expect(exercise.x).toBeGreaterThan(viewport.width / 2);
 });
 
 Then('rounds are read-only and I can inspect the circuit while paused', async ({ page }) => {
@@ -217,9 +213,11 @@ Then('rounds are read-only and I can inspect the circuit while paused', async ({
 	await expect(circuit.locator('[aria-current="step"]')).toHaveCount(1);
 	await expect(circuit.locator('input, [role="combobox"], button')).toHaveCount(0);
 	await pause.click();
-	await expect(page.getByTestId('counter')).toContainText('Paused');
+	await expect(page.getByTestId('current-exercise')).toContainText('Paused');
+	await expect(page.getByTestId('counter')).toHaveText('00:15');
 	await advance(page, 30);
-	await expect(page.getByTestId('counter')).toContainText('Paused');
+	await expect(page.getByTestId('current-exercise')).toContainText('Paused');
+	await expect(page.getByTestId('counter')).toHaveText('00:15');
 	await page.getByRole('button', { name: 'Resume', exact: true }).click();
 	await expect(page.getByTestId('counter')).toContainText('00:15');
 	await advance(page, 15);

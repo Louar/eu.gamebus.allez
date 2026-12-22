@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { guideViewBox } from './guide-viewbox';
 	import * as m from '#lib/paraglide/messages.js';
 	import { demoFrames, type ExerciseId } from './motion';
 	import Skeleton from './Skeleton.svelte';
@@ -34,28 +35,20 @@
 		}
 		return poses;
 	});
+	let viewBox = $derived(guideViewBox(frames));
 	let time = $state(0);
-	let reduced = $state(false);
-	onMount(() => {
-		const pref = matchMedia('(prefers-reduced-motion: reduce)');
-		const change = () => {
-			reduced = pref.matches;
-		};
-		change();
-		pref.addEventListener('change', change);
+	function animate() {
+		if (prefersReducedMotion.current || paused || frames.length === 1) return;
 		let raf = 0;
 		let previous = performance.now();
 		function next(t: number) {
-			if (!pref.matches && !paused) time += Math.max(0, t - previous) / (slow ? 1400 : 800);
+			time += Math.max(0, t - previous) / (slow ? 1400 : 800);
 			previous = t;
 			raf = requestAnimationFrame(next);
 		}
 		raf = requestAnimationFrame(next);
-		return () => {
-			cancelAnimationFrame(raf);
-			pref.removeEventListener('change', change);
-		};
-	});
+		return () => cancelAnimationFrame(raf);
+	}
 	let frame = $derived.by(() => {
 		const i = Math.floor(time) % frames.length,
 			a = frames[i],
@@ -109,11 +102,12 @@
 			</Popover.Portal>
 		</Popover.Root>
 	{/if}
-	<div class="poses">
-		{#if reduced}{#each frames as pose, i (i)}<Skeleton frame={pose} demo />{/each}{:else}<Skeleton
-				{frame}
-				demo
-			/>{/if}
+	<div class="poses" {@attach animate}>
+		{#if prefersReducedMotion.current}
+			{#each frames as pose, i (i)}<Skeleton frame={pose} {viewBox} demo />{/each}
+		{:else}
+			<Skeleton {frame} {viewBox} demo />
+		{/if}
 	</div>
 </figure>
 
@@ -136,9 +130,6 @@
 		.docked .poses {
 			height: 3rem;
 		}
-		.docked .poses:has(:global(svg:nth-child(4))) :global(svg) {
-			height: 1.8rem;
-		}
 	}
 	.poses {
 		display: flex;
@@ -147,15 +138,29 @@
 	}
 	.poses :global(svg) {
 		min-width: 0;
+		min-height: 0;
 	}
-	@media (prefers-reduced-motion: reduce) {
-		.poses:has(:global(svg:nth-child(4))) {
+	:global(.demonstration) > .docked {
+		position: absolute;
+		inset: 0;
+		margin: 0;
+		background: #182026;
+		container-type: size;
+	}
+	:global(.demonstration) > .docked .poses {
+		height: 100%;
+		border-radius: inherit;
+	}
+	:global(.demonstration) > .docked .poses:has(:global(svg:nth-child(4))) {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-auto-rows: minmax(0, 1fr);
+	}
+	@container (aspect-ratio < 1) {
+		:global(.demonstration) > .docked .poses:has(:global(svg:nth-child(2))) {
 			display: grid;
-			grid-template-columns: repeat(4, minmax(0, 1fr));
-			height: auto;
-		}
-		.docked .poses {
-			display: flex;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			grid-auto-rows: minmax(0, 1fr);
 		}
 	}
 </style>

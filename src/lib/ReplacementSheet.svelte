@@ -13,6 +13,7 @@
 	import { groupName, name } from './words';
 
 	let {
+		player = false,
 		choices,
 		nl,
 		replace,
@@ -22,6 +23,7 @@
 		reason,
 		children
 	}: {
+		player?: boolean;
 		choices: ReturnType<typeof rankedReplacements>;
 		nl: boolean;
 		replace: (id: ExerciseId) => void;
@@ -82,6 +84,7 @@
 >
 	<Dialog.Content
 		data-testid="current-exercise"
+		data-player-sheet={player || undefined}
 		showCloseButton={false}
 		bind:ref={sheet}
 		class="top-auto bottom-0 flex max-h-dvh max-w-full translate-y-0 flex-col gap-3 overflow-hidden rounded-b-none p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
@@ -160,6 +163,27 @@
 </Dialog.Root>
 
 <style>
+	@media (min-width: 630px) and (height > 570px) {
+		:global([data-player-sheet]) {
+			top: 50%;
+			bottom: auto;
+			translate: -50% -50%;
+			max-width: 32rem;
+			max-height: min(90dvh, 52rem);
+			border-radius: 1.25rem;
+		}
+	}
+	@media (orientation: landscape) and (height <= 570px) {
+		:global([data-player-sheet]) {
+			max-width: min(95vw, 48rem);
+			gap: 0.4rem;
+			padding-block: 0.5rem;
+		}
+		:global([data-player-sheet] > .overflow-y-auto) {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
 	.preview :global(.docked .poses) {
 		height: 4rem;
 	}
