@@ -79,8 +79,8 @@
 		void replaceState(
 			resolve(
 				page.params.workout
-					? `${route}/${page.params.workout}/${url.search}${url.hash}`
-					: `${route}/${url.search}${url.hash}`
+					? `${route}/${page.params.workout}/?${url.searchParams}${url.hash}`
+					: `${route}/?${url.searchParams}${url.hash}`
 			),
 			page.state
 		);
@@ -219,7 +219,10 @@
 </script>
 
 <svelte:head>
-	<title>{m.live()} · {m.brand()}</title><meta name="theme-color" content="#f8f8f4" />
+	<title>{m.live()} · {m.brand()}</title><meta
+		name="theme-color"
+		content={preview ? '#101719' : '#f8f8f4'}
+	/>
 </svelte:head>
 
 <main class="min-h-svh">
@@ -291,33 +294,44 @@
 						</Alert.Root>
 					{/if}
 					{#if workout}
-						<p class="text-xs text-muted-foreground">
-							{workout.repeat && 'duration' in workout.repeat
-								? `${m.setup_time()}: ${m.setup_s({ n: workout.repeat.duration })}`
-								: `${m.setup_rounds()}: ${workout.repeat?.rounds ?? 1}`} · {m.setup_auto_short()}: {m.setup_s(
-								{ n: workout.rest ?? 0 }
-							)}
-						</p>
-						<ol class="max-h-[40dvh] overflow-y-auto">
-							{#each workout.steps as step, i (i)}
-								<li class="flex flex-wrap items-baseline gap-3 border-b py-2.5">
-									<span
-										class="font-mono text-xs font-bold tracking-[0.12em] text-studio-rust"
-										aria-hidden="true"
-									>
-										{String(i + 1).padStart(2, '0')}
-									</span><strong>
-										{'exercise' in step ? name(step.exercise) : m.rest_title()}
-									</strong><span class="ml-auto text-sm text-muted-foreground">
-										{'reps' in step
-											? reps(step.reps)
-											: 'hold' in step
-												? `${m.setup_hold()} · ${m.setup_s({ n: step.hold })}`
-												: m.setup_s({ n: 'rest' in step ? step.rest : step.duration })}
-									</span>
-								</li>
-							{/each}
-						</ol>
+						{@const plan = workout}
+						{#snippet prescription()}
+							<p class="text-xs text-muted-foreground">
+								{plan.repeat && 'duration' in plan.repeat
+									? `${m.setup_time()}: ${m.setup_s({ n: plan.repeat.duration })}`
+									: `${m.setup_rounds()}: ${plan.repeat?.rounds ?? 1}`} · {m.setup_auto_short()}: {m.setup_s(
+									{ n: plan.rest ?? 0 }
+								)}
+							</p>
+							<ol class="max-h-[40dvh] overflow-y-auto">
+								{#each plan.steps as step, i (i)}
+									<li class="flex flex-wrap items-baseline gap-3 border-b py-2.5">
+										<span
+											class="font-mono text-xs font-bold tracking-[0.12em] text-studio-rust"
+											aria-hidden="true"
+										>
+											{String(i + 1).padStart(2, '0')}
+										</span><strong>
+											{'exercise' in step ? name(step.exercise) : m.rest_title()}
+										</strong><span class="ml-auto text-sm text-muted-foreground">
+											{'reps' in step
+												? reps(step.reps)
+												: 'hold' in step
+													? `${m.setup_hold()} · ${m.setup_s({ n: step.hold })}`
+													: m.setup_s({ n: 'rest' in step ? step.rest : step.duration })}
+										</span>
+									</li>
+								{/each}
+							</ol>
+						{/snippet}
+						{#if preview}
+							<details class="circuit-preview">
+								<summary>{m.setup_circuit()}</summary>
+								{@render prescription()}
+							</details>
+						{:else}
+							{@render prescription()}
+						{/if}
 					{:else}
 						<Alert.Root variant="destructive">
 							<Alert.Description>{m.invalid_link()}</Alert.Description>
