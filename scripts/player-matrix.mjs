@@ -219,7 +219,8 @@ async function select(page, mode) {
 	await control.click();
 	await settle(page);
 	await expect(page.locator('.immersive')).toHaveAttribute('data-view', mode);
-	if ((await control.getAttribute('aria-checked')) !== 'true') issues.push(`deselected ${mode}`);
+	if ((await control.getAttribute(studio ? 'aria-pressed' : 'aria-checked')) !== 'true')
+		issues.push(`deselected ${mode}`);
 }
 async function inspect(page, label) {
 	await settle(page);
@@ -354,7 +355,7 @@ async function cycle(page, remaining, reps) {
 		true
 	);
 	await expect(page.getByTestId('counter')).toContainText(
-		`00:${String(remaining).padStart(2, '0')}`
+		`${studio ? '0' : '00'}:${String(remaining).padStart(2, '0')}`
 	);
 	await expect(page.getByTestId('exercise-progress')).toContainText(
 		new RegExp(`${reps} (reps|herhalingen)`)

@@ -83,7 +83,9 @@
 	import Plan from '#lib/Plan.svelte';
 
 	import type { WorkoutIntent } from './intent';
+	import type ReferencePlayer from './ReferencePlayer.svelte';
 	let {
+		player: Player,
 		workout,
 		launchIntent,
 		onretry,
@@ -98,6 +100,7 @@
 		planId,
 		quick
 	}: {
+		player?: typeof ReferencePlayer;
 		workout: Workout;
 		launchIntent?: WorkoutIntent;
 		onretry: (next: Workout) => void;
@@ -726,6 +729,11 @@
 					: 'No alternative available.'
 				: `${name(id)} · ${result === 'temporary' ? (nl ? 'Tijdelijk uitgesloten' : 'Temporarily excluded') : nl ? 'Uitgesloten' : 'Excluded'}`;
 	}
+	function changeExercise() {
+		audio.stop();
+		choices = alternatives();
+		panel = 'swap';
+	}
 	function makeEasier() {
 		if (panel) return;
 		pause();
@@ -1147,7 +1155,7 @@
 >
 	<div class="stable-size" {@attach measure}></div>
 	<div
-		class={recovery || summary ? 'sheet' : 'hud dark'}
+		class={recovery || summary ? 'sheet' : Player ? 'reference-shell dark' : 'hud dark'}
 		class:timer={timer && !summary && !recovery}
 	>
 		{#if recovery}
@@ -1564,6 +1572,23 @@
 					</Dialog.Content>
 				</Dialog.Root>
 			{/if}
+			{#snippet feed()}
+				<video {@attach preview} muted autoplay playsinline aria-label={m.preview()}></video>
+				{#if image && !paused && stage !== 'rest'}<div class="overlay">
+						<Skeleton frame={image} />
+					</div>{/if}
+				{#if lost}<div class="tracking-shade" data-testid="tracking-overlay">
+						<strong role="status">
+							<span data-testid="tracking-warning">{m.lost()}</span> · {m.player_frame()}
+						</strong>
+					</div>{/if}
+			{/snippet}
+			{#snippet audioControl()}
+				<AudioModeButton bind:sound {campaign} onmodechange={audio.stop} />
+			{/snippet}
+			{#snippet options()}
+				{#if panel === '' && breakSeconds === undefined}{@render workoutOptions()}{/if}
+			{/snippet}
 			{#snippet enlarge(pane: 'mirror' | 'guide')}
 				{#if dual}
 					{@const target = layout === pane ? (pane === 'mirror' ? 'guide' : 'mirror') : pane}
@@ -1579,65 +1604,95 @@
 					</Button>
 				{/if}
 			{/snippet}
-			<div class="preview mirror" hidden={!dual}>
-				<video {@attach preview} muted autoplay playsinline aria-label={m.preview()}></video>
-				{#if image && !paused && stage !== 'rest'}<div class="overlay">
-						<Skeleton frame={image} />
-					</div>{/if}
-				{#if lost}<div class="tracking-shade" data-testid="tracking-overlay">
-						<strong role="status">
-							<span data-testid="tracking-warning">{m.lost()}</span> · {m.player_frame()}
-						</strong>
-					</div>{/if}
-				{#if dual && !lost}<span class="pane-label" aria-hidden="true">
-						{m.player_mirror()}
-					</span>{/if}
-				{@render enlarge('mirror')}
-			</div>
-			<header class="pane" data-testid="session-controls">
-				<div class="transport">
-					<img src="{resolve('/')}icons/icon-192.png" alt="" width="32" height="32" />
-					<span class="elapsed" data-testid="workout-clock">
-						{clock(live.elapsed)}{#if total}<span>/{clock(total)}</span>{/if}
-					</span>
+			{#if Player}
+				<Player
+					{feed}
+					{audioControl}
+					{instructions}
+					{options}
+					{stage}
+					{activeId}
+					{live}
+					{layout}
+					{layouts}
+					{dual}
+					{timer}
+					{paused}
+					{lost}
+					{canPause}
+					{campaign}
+					{swapping}
+					{countdown}
+					{breakSeconds}
+					{remainingFraction}
+					{count}
+					{held}
+					{quality}
+					{selectLayout}
+					{toggleCamera}
+					{confirmFinish}
+					{prepare}
+					{togglePause}
+					{makeEasier}
+					{skip}
+					{focusTitle}
+					busy={!!panel || connecting || !!error}
+					coaching={activeId && signal ? feedback(activeId, signal) : ''}
+					change={changeExercise}
+				/>
+			{:else}
+				<div class="preview mirror" hidden={!dual}>
+					{@render feed()}
+					{#if dual && !lost}<span class="pane-label" aria-hidden="true">
+							{m.player_mirror()}
+						</span>{/if}
+					{@render enlarge('mirror')}
 				</div>
-				{#if dual}
-					<ToggleGroup.Root
-						type="single"
-						class="modes"
-						bind:value={() => layout ?? '', selectLayout}
-						aria-label={m.player_layout()}
-					>
-						{#each Object.entries(layouts) as [key, labels] (key)}
-							<ToggleGroup.Item value={key} data-layout={key} aria-label={labels[1]}>
-								{@const Icon = labels[2]}
-								<Icon aria-hidden="true" />{labels[0]}
-							</ToggleGroup.Item>
-						{/each}
-					</ToggleGroup.Root>
-				{/if}
-				<div class="tools">
-					<Button
-						variant="outline"
-						size="icon-lg"
-						aria-label={nl ? 'Cameratracking' : 'Camera tracking'}
-						title={nl ? 'Cameratracking' : 'Camera tracking'}
-						aria-pressed={!timer}
-						disabled={!!panel}
-						onclick={toggleCamera}
-					>
-						{#if timer || error}<CameraOff />{:else}<Camera />{/if}
-					</Button>
-					<AudioModeButton bind:sound {campaign} onmodechange={audio.stop} />
-					<Button variant="outline" aria-label={m.finish()} onclick={confirmFinish}>
-						<Flag data-icon="inline-start" /><span>{m.finish()}</span>
-					</Button>
-				</div>
-				{#if total}<Progress
-						value={(100 * live.elapsed) / total}
-						aria-label={m.active_time()}
-					/>{/if}
-			</header>
+				<header class="pane" data-testid="session-controls">
+					<div class="transport">
+						<img src="{resolve('/')}icons/icon-192.png" alt="" width="32" height="32" />
+						<span class="elapsed" data-testid="workout-clock">
+							{clock(live.elapsed)}{#if total}<span>/{clock(total)}</span>{/if}
+						</span>
+					</div>
+					{#if dual}
+						<ToggleGroup.Root
+							type="single"
+							class="modes"
+							bind:value={() => layout ?? '', selectLayout}
+							aria-label={m.player_layout()}
+						>
+							{#each Object.entries(layouts) as [key, labels] (key)}
+								<ToggleGroup.Item value={key} data-layout={key} aria-label={labels[1]}>
+									{@const Icon = labels[2]}
+									<Icon aria-hidden="true" />{labels[0]}
+								</ToggleGroup.Item>
+							{/each}
+						</ToggleGroup.Root>
+					{/if}
+					<div class="tools">
+						<Button
+							variant="outline"
+							size="icon-lg"
+							aria-label={nl ? 'Cameratracking' : 'Camera tracking'}
+							title={nl ? 'Cameratracking' : 'Camera tracking'}
+							aria-pressed={!timer}
+							disabled={!!panel}
+							onclick={toggleCamera}
+						>
+							{#if timer || error}<CameraOff />{:else}<Camera />{/if}
+						</Button>
+						{@render audioControl()}
+						<Button variant="outline" aria-label={m.finish()} onclick={confirmFinish}>
+							<Flag data-icon="inline-start" /><span>{m.finish()}</span>
+						</Button>
+					</div>
+					{#if total}<Progress
+							value={(100 * live.elapsed) / total}
+							aria-label={m.active_time()}
+						/>{/if}
+				</header>
+			{/if}
 			{#snippet circuit()}
 				{#if !quick && !prep && panel !== 'end'}
 					<details class="pane circuit">
@@ -1652,7 +1707,7 @@
 					</details>
 				{/if}
 			{/snippet}
-			{#if activeId}
+			{#if !Player && activeId}
 				<div class="demonstration">
 					<Demo
 						exercise={activeId}
@@ -1720,7 +1775,7 @@
 							</p>{/if}
 					{/if}
 				</ReplacementSheet>
-			{:else}
+			{:else if !Player}
 				<div class="pane identity" data-testid="current-exercise">
 					<div class="min-w-0">
 						<div class="phase">
@@ -1754,14 +1809,7 @@
 				<div class="exercise-actions">
 					{#if stage === 'ready' && activeId && !panel && !connecting && !error}
 						{#if !campaign && !swapping && 'exercise' in live.step}
-							<Button
-								variant="outline"
-								onclick={() => {
-									audio.stop();
-									choices = alternatives();
-									panel = 'swap';
-								}}
-							>
+							<Button variant="outline" onclick={changeExercise}>
 								<ArrowLeftRight data-icon="inline-start" />{m.player_change()}
 							</Button>
 						{/if}
@@ -1807,61 +1855,63 @@
 					</p>
 				{/if}
 			{/if}
-			{#if stage === 'ready' && 'exercise' in live.step}
-				<div class="telemetry">
-					<strong class="digits target">
-						{'reps' in live.step
-							? reps(live.step.reps)
-							: clock('hold' in live.step ? live.step.hold : live.step.duration)}
-					</strong>
-				</div>
-			{:else if stage !== 'ready' && stage !== 'loading'}
-				<div class="pane telemetry" data-testid="exercise-progress">
-					<strong
-						class="digits"
-						class:target={!timer &&
-							stage === 'exercise' &&
-							!live.current?.adjusted &&
-							!('duration' in live.step)}
-						data-testid="counter"
-					>
-						{#if breakSeconds !== undefined}{clock(breakSeconds)}
-						{:else if prep}{Math.ceil(countdown)}
-						{:else if stage === 'rest'}<span data-testid="rest-clock">
-								{clock(live.remaining)}
-							</span>
-						{:else if timer || live.current?.adjusted || 'duration' in live.step}{clock(
-								live.remaining
-							)}
-						{:else if 'reps' in live.step}{m.rep_target({ now: count, target: live.step.reps })}
-						{:else if 'hold' in live.step}{m.hold_target({
-								now: Math.floor(live.current?.continuous ?? 0),
-								target: live.step.hold
-							})}{/if}
-					</strong>
-					{#if stage === 'exercise' && timer && !live.current?.adjusted && 'reps' in live.step}<p>
-							{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
-						</p>{/if}
-					{#if !timer && stage === 'exercise'}
-						{#if stage === 'exercise' && 'duration' in live.step && activeId}<strong>
-								{staticExercise(activeId) ? m.held_s({ n: Math.floor(held) }) : reps(count)}
-							</strong>{/if}
-						<div class="quality" data-testid="quality-score" title={m.form_quality()}>
-							<span>{m.form_quality()}: </span>
-							{quality === null ? m.not_scored() : `${quality}/100`}
-						</div>
-						{#if activeId && signal}<p data-testid="feedback" class="coaching" role="status">
-								<span class:sr-only={lost}>{feedback(activeId, signal)}</span>
+			{#if !Player}
+				{#if stage === 'ready' && 'exercise' in live.step}
+					<div class="telemetry">
+						<strong class="digits target">
+							{'reps' in live.step
+								? reps(live.step.reps)
+								: clock('hold' in live.step ? live.step.hold : live.step.duration)}
+						</strong>
+					</div>
+				{:else if stage !== 'ready' && stage !== 'loading'}
+					<div class="pane telemetry" data-testid="exercise-progress">
+						<strong
+							class="digits"
+							class:target={!timer &&
+								stage === 'exercise' &&
+								!live.current?.adjusted &&
+								!('duration' in live.step)}
+							data-testid="counter"
+						>
+							{#if breakSeconds !== undefined}{clock(breakSeconds)}
+							{:else if prep}{Math.ceil(countdown)}
+							{:else if stage === 'rest'}<span data-testid="rest-clock">
+									{clock(live.remaining)}
+								</span>
+							{:else if timer || live.current?.adjusted || 'duration' in live.step}{clock(
+									live.remaining
+								)}
+							{:else if 'reps' in live.step}{m.rep_target({ now: count, target: live.step.reps })}
+							{:else if 'hold' in live.step}{m.hold_target({
+									now: Math.floor(live.current?.continuous ?? 0),
+									target: live.step.hold
+								})}{/if}
+						</strong>
+						{#if stage === 'exercise' && timer && !live.current?.adjusted && 'reps' in live.step}<p>
+								{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
 							</p>{/if}
-					{/if}
-					{#if remainingFraction !== undefined}
-						<div class="remaining" aria-hidden="true">
-							<i style:transform={`scaleX(${Math.max(0, Math.min(1, remainingFraction))})`}></i>
-						</div>
-					{/if}
-				</div>
+						{#if !timer && stage === 'exercise'}
+							{#if stage === 'exercise' && 'duration' in live.step && activeId}<strong>
+									{staticExercise(activeId) ? m.held_s({ n: Math.floor(held) }) : reps(count)}
+								</strong>{/if}
+							<div class="quality" data-testid="quality-score" title={m.form_quality()}>
+								<span>{m.form_quality()}: </span>
+								{quality === null ? m.not_scored() : `${quality}/100`}
+							</div>
+							{#if activeId && signal}<p data-testid="feedback" class="coaching" role="status">
+									<span class:sr-only={lost}>{feedback(activeId, signal)}</span>
+								</p>{/if}
+						{/if}
+						{#if remainingFraction !== undefined}
+							<div class="remaining" aria-hidden="true">
+								<i style:transform={`scaleX(${Math.max(0, Math.min(1, remainingFraction))})`}></i>
+							</div>
+						{/if}
+					</div>
+				{/if}
 			{/if}
-			{#if panel !== 'swap'}
+			{#if panel !== 'swap' && (!Player || panel === 'end' || breakSeconds !== undefined)}
 				<div class="pane options">
 					{#if panel === 'end'}
 						<Dialog.Root
@@ -1980,7 +2030,7 @@
 				{#if connecting}
 					<p role="status">{m.loading()}</p>
 				{:else if stage !== 'loading' && stage !== 'ready'}
-					{#if stage === 'rest' && !campaign}
+					{#if !Player && stage === 'rest' && !campaign}
 						<Button variant="outline" onclick={() => skip()}>
 							{nl ? 'Rust overslaan' : 'Skip rest'}
 						</Button>
@@ -1998,7 +2048,7 @@
 								? 'Zonder camera geen geverifieerd GameBus-resultaat.'
 								: 'Timer mode cannot earn verified GameBus credit.'}
 						</p>{/if}
-				{:else if stage === 'ready'}<p>
+				{:else if !Player && stage === 'ready'}<p>
 						{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}
 					</p>{/if}
 			{/snippet}
@@ -2057,7 +2107,7 @@
 	.actions :global(button) {
 		flex: 1;
 	}
-	.player :global(button),
+	.player :global(button:not(.workout-surface button)),
 	summary {
 		min-height: 2.75rem;
 		height: auto;
@@ -2089,6 +2139,15 @@
 		padding: 0;
 		background: #101719;
 		container: player / size;
+	}
+	.reference-shell {
+		height: 100%;
+		display: flex;
+		flex-direction: column;
+	}
+	.reference-shell .options {
+		flex: none;
+		padding: 6px;
 	}
 	/* Browser chrome changes the fit, not the remembered category. */
 	.stable-size {

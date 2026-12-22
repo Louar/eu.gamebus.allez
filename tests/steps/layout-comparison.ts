@@ -100,9 +100,27 @@ async function run(page: Page, routine: string, switching: boolean, studio = fal
 			await frame.evaluate(() => ({
 				now: (window as Player).__alez.now(),
 				stage: document.querySelector('[data-stage]')?.getAttribute('data-stage'),
-				text: ['workout-clock', 'current-exercise', 'counter', 'rest-clock', 'next'].map((id) =>
-					document.querySelector(`[data-testid=${id}]`)?.textContent?.trim()
-				)
+				// The two designs use different phase labels, units and leading zeros.
+				exercise: document
+					.querySelector(
+						'[data-stage=rest] [data-testid=next] :is(b,.truncate), [data-stage]:not([data-stage=rest]) [data-testid=current-exercise] h1'
+					)
+					?.textContent?.trim(),
+				values: ['workout-clock', 'counter', 'rest-clock'].map((id) =>
+					document
+						.querySelector(
+							id === 'counter'
+								? '[data-testid=counter], [data-stage=ready] .telemetry .digits'
+								: `[data-testid=${id}]`
+						)
+						?.textContent?.match(/\d+/g)
+						?.map(Number)
+				),
+				next:
+					document
+						.querySelector('[data-stage=exercise] [data-testid=next] :is(b,.truncate)')
+						?.textContent?.trim()
+						.replace(/^Finish workout$/, '') || null
 			}))
 		);
 	}

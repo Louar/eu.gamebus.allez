@@ -1,5 +1,6 @@
 <script lang="ts">
 	import WorkoutLaunch from '#lib/WorkoutLaunch.svelte';
+	import ReferencePlayer from '#lib/ReferencePlayer.svelte';
 	import SetupCircuit from '#lib/SetupCircuit.svelte';
 	import Demo from '#lib/Demo.svelte';
 	import { clock, name, reps } from '#lib/words.js';
@@ -64,7 +65,7 @@
 {/snippet}
 
 <div class="studio">
-	<WorkoutLaunch {preview} />
+	<WorkoutLaunch {preview} player={ReferencePlayer} />
 </div>
 
 <style>
@@ -363,68 +364,6 @@
 				grid-template-columns: minmax(0, 1fr) minmax(8rem, 0.65fr) auto;
 				gap: 4px 8px;
 			}
-		}
-	}
-	.studio :global(.hud) {
-		--primary: #ff9453;
-		--primary-foreground: #171a1c;
-		font-variant-numeric: tabular-nums;
-		letter-spacing: -0.025em;
-		color: #f7f9f9;
-	}
-	.studio :global(.mirror),
-	.studio :global(.hud .demonstration) {
-		outline: 1px solid #ffffff10;
-		outline-offset: -1px;
-	}
-	.studio :global(.hud .demonstration) {
-		background: radial-gradient(ellipse at 50% 52%, #2c3a3f 0%, #202c30 68%, #1d282c);
-	}
-	.studio :global(.hud .demonstration)::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: radial-gradient(#9fb0b440 1px, transparent 1.15px) center / clamp(13px, 3cqh, 22px)
-			clamp(13px, 3cqh, 22px);
-		mask-image: radial-gradient(ellipse 75% 73%, black 25%, #0002 96%);
-	}
-	.studio :global(.hud .digits) {
-		letter-spacing: -0.052em;
-		line-height: 0.98;
-	}
-	.studio :global(.exercise-actions button) {
-		font-weight: 700;
-		letter-spacing: -0.025em;
-	}
-	.studio :global(.hud .coaching) {
-		min-height: 2.6em;
-	}
-	@container player (width < 760px) or (height <= 570px) {
-		.studio :global(.exercise-actions button) {
-			flex: 1 1 auto;
-			padding-inline: 3px;
-		}
-	}
-	@container player (width < 420px) {
-		.studio :global([data-stage='exercise'] .exercise-actions button:not(.primary) svg) {
-			display: none;
-		}
-	}
-	@container player (orientation:portrait) and (height > 700px) {
-		.studio :global(.hud) {
-			row-gap: clamp(9px, 1.58cqh, 20px);
-		}
-		.studio :global([data-view='equal'] .hud) {
-			row-gap: clamp(14px, 2.4cqh, 26px);
-		}
-	}
-	@container player (orientation:landscape) and (height > 570px) {
-		.studio :global(.hud) {
-			gap: clamp(10px, 1.8cqh, 24px) clamp(18px, 2.4cqw, 56px);
-		}
-		.studio :global(.identity h1) {
-			margin-top: 8px;
-			letter-spacing: -0.058em;
 		}
 	}
 </style>

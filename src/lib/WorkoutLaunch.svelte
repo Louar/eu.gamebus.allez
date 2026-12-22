@@ -3,6 +3,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Live from '#lib/Live.svelte';
+	import type ReferencePlayer from '#lib/ReferencePlayer.svelte';
 	import { quickChoices } from '#lib/goal-launch.js';
 	import { getEmbed, launchSettings } from '#lib/embed.js';
 	import { onDestroy } from 'svelte';
@@ -30,8 +31,13 @@
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import type { Snippet } from 'svelte';
 
-	let { preview }: { preview?: Snippet<[Workout, boolean, 'mediapipe' | 'movenet', boolean]> } =
-		$props();
+	let {
+		preview,
+		player
+	}: {
+		player?: typeof ReferencePlayer;
+		preview?: Snippet<[Workout, boolean, 'mediapipe' | 'movenet', boolean]>;
+	} = $props();
 
 	let workout = $state.raw<Workout | null>(null);
 	let planId = $state<string>();
@@ -229,6 +235,7 @@
 	{#if workout && entered}
 		{#key workout}
 			<Live
+				{player}
 				{planId}
 				launchIntent={intent}
 				onretry={(next: Workout) => {

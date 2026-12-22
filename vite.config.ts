@@ -4,9 +4,48 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
 	plugins: [
+		{
+			name: 'workout-reference',
+			resolveId(id) {
+				if (id === 'virtual:workout-reference') return '\0workout-reference';
+			},
+			load(id) {
+				if (id !== '\0workout-reference') return;
+				const file = fileURLToPath(new URL('./Alez-Workout-Layouts.html', import.meta.url));
+				this.addWatchFile(file);
+				const html = readFileSync(file, 'utf8');
+				function section(start: string, end: string) {
+					const i = html.indexOf(start);
+					const j = html.indexOf(end, i);
+					if (i < 0 || j < 0) throw new Error(`Missing workout reference section: ${start}`);
+					return html.slice(i, j);
+				}
+				// Only the visual primitives. Never ship the sample feed, lab or mock session.
+				const fonts = section('@font-face', ':root{').replaceAll(
+					'font-family:Inter',
+					'font-family:AlezReference'
+				);
+				const css = section(':root{', '#lab{')
+					.replace(/^.*--photo:.*$/m, '')
+					.replace(':root', '.reference-stage')
+					.replace('font-family:Inter', 'font-family:AlezReference')
+					.replace('body{height:100vh;height:100dvh;overflow:hidden}', '');
+				const rules =
+					section('.player{', '/* Sheets and dialogs */') +
+					section('.state-label{width:fit-content', 'dialog.inFrame') +
+					section(
+						'@container display (height <= 570px) and (width <= 740px)',
+						'@media (max-width:600px) {'
+					);
+				return `export const styles = ${JSON.stringify(`${fonts}\n.workout-surface {${css}\n${rules}}`)};
+					export ${section('const glyphs={', 'function icon(')}
+					export ${section('function drawGuide(', 'let lastFrame=')}`;
+			}
+		},
 		{
 			name: 'offline-provider-inventory',
 			resolveId(id) {
