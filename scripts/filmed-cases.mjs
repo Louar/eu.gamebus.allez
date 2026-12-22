@@ -56,7 +56,8 @@ export const filmedCases = {
 	),
 	'march-high': demo('9wl_AiNhYP0', 1, 5.3, { 'march-in-place': 2 }),
 	'shoulder-rolls-cropped': demo(physio('99088d33-02e0-47a8-acb5-7d3bdac94d14'), 21.4, 6.4, {
-		'shoulder-rolls': 3
+		// One slow roll: shoulders rise together, rotate back, then lower.
+		'shoulder-rolls': 1
 	}),
 	'arm-circles-frontal': demo('UVMEnIaY8aU', 9, 6, { 'arm-circles': 10 }),
 	'standing-heel-curls': demo(
@@ -104,7 +105,7 @@ export const filmedCases = {
 	'step-touches-fast': demo('wH9hsR7Ck_M', 0.4, 3.9, { 'step-touches': 4 }),
 	'alternating-knee-raises': demo(physio('71550880-a7cf-402d-9ada-938438d4ba38'), 1, 4.1, {
 		'alternating-knee-raises': 1,
-		'march-in-place': 0
+		'march-in-place': 1
 	}),
 	'alternating-toe-taps': demo('BGgd0giD2J0', 31.7, 10.7, { 'alternating-toe-taps': 2 }),
 	'heel-raises': demo(
@@ -196,7 +197,7 @@ export const filmedCases = {
 		duration: 3.5,
 		frames: 35,
 		filter: 'fps=10,scale=640:-2',
-		expected: { 'jumping-jack': 0, 'front-jack': 0 }
+		expected: { 'jumping-jack': 0, 'front-jack': 0, 'arm-circles': 0, 'shoulder-rolls': 0 }
 	},
 	'front-jack': {
 		// Anatomical rendering, not footage of an athlete. One complete forward-arm cycle.

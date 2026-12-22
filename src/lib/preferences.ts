@@ -66,7 +66,7 @@ export function rememberModel(model: Model) {
 }
 
 export async function preferredModel(): Promise<Model> {
-	let model: Model = typeof WebAssembly === 'undefined' ? 'movenet' : 'mediapipe';
+	let model: Model = 'mediapipe';
 	try {
 		const choice = temporaryModel ?? localStorage.getItem(storageKey('alez.model'));
 		if (choice === 'mediapipe' || choice === 'movenet') model = choice;

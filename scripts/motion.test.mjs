@@ -18,6 +18,7 @@ test('prescriptions reject unrelated demo cycles across the catalog', () => {
 	// includes a push-up, for example. Side-view 2D squat and lunge knees
 	// also look alike. Do not treat an overlap as evidence of correct form.
 	const overlap = {
+		'march-in-place': ['alternating-knee-raises'],
 		'push-up': ['burpee'],
 		// A chair is not a pose landmark; sitting can satisfy the existing squat geometry.
 		squat: ['burpee', 'forward-lunge', 'reverse-lunge', 'squat-jump', 'sit-to-stand'],

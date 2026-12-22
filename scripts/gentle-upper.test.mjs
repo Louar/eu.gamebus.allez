@@ -14,7 +14,7 @@ for (const id of ['arm-circles', 'shoulder-rolls']) {
 		const frames = demoFrames(id);
 		assert.equal(count(id, frames, 1), 1);
 		assert.equal(count(id, frames.slice(1), 1), 0);
-		frames[2].points.left_ankle.y = frames[2].height + 1;
+		frames[2].points.left_elbow.y = frames[2].height + 1;
 		assert.equal(count(id, frames), 0);
 	});
 }

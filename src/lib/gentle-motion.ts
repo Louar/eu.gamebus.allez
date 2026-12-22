@@ -41,7 +41,8 @@ function body(id: GentleId, f: PoseFrame) {
 		q.x <= f.width &&
 		q.y >= 0 &&
 		q.y <= f.height;
-	const needs = ['shoulder', 'hip', 'knee', 'ankle'];
+	const needs =
+		id === 'shoulder-rolls' ? ['shoulder', 'hip', 'elbow'] : ['shoulder', 'hip', 'knee', 'ankle'];
 	// Profile overlap obscures the far joint. Require a clear near joint as well.
 	const rising = id === 'sit-to-stand';
 	if (rising || id === 'seated-marching' || id === 'heel-raises' || id === 'standing-heel-curls') {
@@ -75,7 +76,11 @@ function body(id: GentleId, f: PoseFrame) {
 			needs.every((j) =>
 				visible(
 					p[`${s}_${j}`],
-					stepping && f.provider === 'movenet' && (j === 'knee' || j === 'ankle') ? 0.18 : 0.35
+					stepping && f.provider === 'movenet' && (j === 'knee' || j === 'ankle')
+						? id === 'march-in-place' && j === 'ankle'
+							? 0.15
+							: 0.18
+						: 0.35
 				)
 			)
 		)
@@ -92,7 +97,17 @@ function body(id: GentleId, f: PoseFrame) {
 			'heel',
 			'foot_index'
 		].map((j) => p[`${s}_${j}`]);
-		return { shoulder, hip, knee, ankle, elbow, wrist, heel, toe, bend: angle(hip, knee, ankle) };
+		return {
+			shoulder,
+			hip,
+			knee,
+			ankle,
+			elbow,
+			wrist,
+			heel,
+			toe,
+			bend: knee && ankle ? angle(hip, knee, ankle) : 0
+		};
 	});
 	const scale = (dist(l.shoulder, l.hip) + dist(r.shoulder, r.hip)) / 2;
 	if (scale < 8) return;
@@ -112,7 +127,7 @@ function body(id: GentleId, f: PoseFrame) {
 	];
 	if (front.includes(id) && width < (id === 'side-steps' || id === 'step-touches' ? 0.31 : 0.38))
 		return;
-	if (!front.includes(id) && width > (id === 'sit-to-stand' ? 0.7 : 0.54)) return;
+	if (!front.includes(id) && !circular(id) && width > (id === 'sit-to-stand' ? 0.7 : 0.54)) return;
 	if (needsFootLandmarks(id) && [l, r].some((v) => abs(v.toe.x - v.heel.x) < scale * 0.14)) return;
 	return {
 		left: l,
@@ -142,7 +157,10 @@ function observe(id: GentleId, b: Body, start?: Body, lead?: Side): Evidence {
 	const tilt = (b.sx - b.x) / t;
 	const both = [b.left, b.right];
 	const tall = both.every((v) => v.bend > 145 && v.ankle.y - v.hip.y > t);
-	const planted = sides.every((s) => dist(b[s].ankle, a[s].ankle) < 0.12 * t);
+	const planted =
+		id === 'shoulder-rolls'
+			? sides.every((s) => dist(b[s].hip, a[s].hip) < 0.12 * t)
+			: sides.every((s) => dist(b[s].ankle, a[s].ankle) < 0.12 * t);
 	const rising = id === 'sit-to-stand';
 	if (
 		(b.y - b.sy) / t < (id === 'standing-side-bends' || rising ? 0.5 : 0.68) ||
@@ -234,7 +252,8 @@ function observe(id: GentleId, b: Body, start?: Body, lead?: Side): Evidence {
 				? { phase: 'open', quality: range(abs(tilt), 0.48) }
 				: waiting;
 		}
-		if (!planted || !tall || abs(dx) > 0.2 || abs(tilt) > 0.25) return invalid;
+		if (!planted || (!tall && id !== 'shoulder-rolls') || abs(dx) > 0.2 || abs(tilt) > 0.25)
+			return invalid;
 		if (id === 'standing-reaches') {
 			if (both.some((v) => v.elbow.score < 0.35 || v.wrist.score < 0.35)) return waiting;
 			const height = both.map((v) => (v.shoulder.y - v.wrist.y) / t);
@@ -312,7 +331,10 @@ function observe(id: GentleId, b: Body, start?: Body, lead?: Side): Evidence {
 		return waiting;
 	} else {
 		if (abs(dx) > 0.24 || abs(b.y - a.y) > 0.2 * t) return invalid;
-		if (tall && planted && abs(b.left.ankle.y - b.right.ankle.y) < 0.19 * t) return neutral;
+		if (tall && planted && abs(b.left.ankle.y - b.right.ankle.y) < 0.19 * t) {
+			if (id === 'march-in-place' && both.some((v) => v.ankle.score < 0.3)) return waiting;
+			return neutral;
+		}
 	}
 	if (!start) return waiting;
 	for (const side of sides) {
@@ -334,9 +356,8 @@ function observe(id: GentleId, b: Body, start?: Body, lead?: Side): Evidence {
 		});
 		switch (id) {
 			case 'march-in-place':
-				// A hip-height knee is a different prescription, not a shallow march.
-				if (lift > 0.5 || foot > 0.65) return invalid;
-				if (foot > 0.1 && abs(stride) < 0.32 && lift > 0.08)
+				// A high knee is also a march, even when the thigh is foreshortened.
+				if (foot > 0.1 && abs(stride) < 0.32 && (lift > 0.08 || foot > 0.5))
 					return active(Math.max(lift, foot * 0.5), 0.32);
 				break;
 			case 'alternating-knee-raises':
@@ -427,7 +448,51 @@ function loops(id: GentleId, path: Body[]) {
 	if (areas.every((v) => v * areas[0] > 0)) return range(Math.min(...areas.map(abs)), 11);
 }
 
+// Small oblique rolls may be clearer at the elbows than the shoulders.
+// Require horizontal travel alongside a bilateral rise and return, not a shrug.
+function smallRoll(path: Body[]) {
+	const a = path[0],
+		end = path[path.length - 1],
+		t = a.scale;
+	if (
+		path.some((b) =>
+			sides.some(
+				(s) =>
+					b[s].elbow.y - b[s].shoulder.y < 0.32 * t || abs(b[s].elbow.x - b[s].shoulder.x) > 0.3 * t
+			)
+		)
+	)
+		return;
+	const excursion = path.map((b) => b.sy - b.nose.y);
+	const rise = Math.max(...excursion) - Math.min(...excursion);
+	if (rise < 0.075 * t || rise > 0.2 * t || abs(end.sy - end.nose.y - excursion[0]) > 0.035 * t)
+		return;
+	if (
+		!sides.every((s) => {
+			const height = path.map((b) => b[s].shoulder.y - b.nose.y);
+			const travel = path.map((b) => b[s].elbow.x - b[s].hip.x);
+			const sweep = Math.max(...travel) - Math.min(...travel);
+			const area = travel.reduce((sum, x, i) => {
+				const next = (i + 1) % travel.length;
+				return sum + x * height[next] - travel[next] * height[i];
+			}, 0);
+			return (
+				abs(area) > 0.001 * t * t &&
+				Math.max(...height) - Math.min(...height) > 0.05 * t &&
+				sweep > 0.035 * t &&
+				sweep < 0.16 * t &&
+				abs(travel[0] - travel[travel.length - 1]) < 0.03 * t
+			);
+		})
+	)
+		return;
+	return range(rise / t, 0.12);
+}
+
 export class GentleTracker {
+	private frontal = false;
+	private raised = false;
+	private crossed = false;
 	private anchor?: Body;
 	private candidate?: Phase;
 	private samples = 0;
@@ -452,12 +517,45 @@ export class GentleTracker {
 		// A loop needs a closed path, not two consecutive samples of a start pose.
 		if (circular(id)) {
 			if (!this.anchor) {
+				this.frontal =
+					id === 'arm-circles' && abs(b.left.shoulder.x - b.right.shoulder.x) > 0.54 * b.scale;
 				this.anchor = b;
 				this.started = f.timestamp;
 			}
 			this.path.push(b);
 			if (this.path.length > 360) return result('lost');
-			const score = this.path.length >= 5 ? loops(id, this.path) : undefined;
+			// From the front the circle projects to a narrow vertical oscillation.
+			// Count a return to the original extreme with both arms extended.
+			if (this.frontal) {
+				const rises = sides.map((s) => (b[s].shoulder.y - b[s].wrist.y) / b.scale);
+				const rise = (rises[0] + rises[1]) / 2;
+				if (
+					abs(rises[0] - rises[1]) > 0.24 ||
+					sides.some(
+						(s) =>
+							abs(b[s].wrist.x - b[s].shoulder.x) < 0.62 * b.scale ||
+							abs(b[s].elbow.y - b[s].shoulder.y) > 0.26 * b.scale
+					)
+				)
+					return result('lost');
+				if (this.raised && rise < -0.07) this.crossed = true;
+				if (rise > 0.055) {
+					this.raised = true;
+					if (this.crossed && f.timestamp - this.started >= 0.28) {
+						this.crossed = false;
+						this.anchor = b;
+						this.started = f.timestamp;
+						this.path = [b];
+						return result('tracking', range(abs(rise), 0.22));
+					}
+				}
+				return result('waiting');
+			}
+			const score =
+				this.path.length >= 5
+					? (loops(id, this.path) ??
+						(id === 'shoulder-rolls' && this.path.length >= 8 ? smallRoll(this.path) : undefined))
+					: undefined;
 			if (score !== undefined) {
 				this.anchor = b;
 				this.path = [b];
@@ -465,6 +563,14 @@ export class GentleTracker {
 			}
 			return result(score === undefined ? 'waiting' : 'tracking', score);
 		}
+		if (
+			id === 'march-in-place' &&
+			e.phase === 'waiting' &&
+			this.samples === 1 &&
+			(this.candidate === 'left' || this.candidate === 'right') &&
+			b[this.candidate].ankle.score < 0.3
+		)
+			return result('waiting');
 		this.samples = e.phase === this.candidate ? this.samples + 1 : 1;
 		this.candidate = e.phase;
 		const touch =

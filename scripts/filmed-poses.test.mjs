@@ -9,9 +9,7 @@ import { paths, validate } from './pose-fixtures.mjs';
 // Known shortfalls on the primary movement only, in MediaPipe / MoveNet order.
 // Keep visual targets in filmedCases. Never relax unrelated-movement negatives.
 const missed = {
-	'march-high': [2, 2],
-	'shoulder-rolls-cropped': [3, 3],
-	'arm-circles-frontal': [10, 10],
+	'arm-circles-frontal': [1, 1],
 	'standing-heel-curls': [0, 1],
 	'dead-bug-male': [0, 1],
 	'dead-bug-female': [0, 1],
