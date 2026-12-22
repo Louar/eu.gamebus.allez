@@ -222,19 +222,34 @@ export function compoundPosture(
 			// as the occluded side's shoulder independently advances over its hip.
 			// A visible stationary opposite hand vetoes the proxy.
 			const far = `${other}_shoulder`;
+			const recent =
+				heelReach?.side === s && f.timestamp - heelReach.frame.timestamp < 1.5
+					? heelReach.frame.points
+					: undefined;
+			const reversed =
+				recent && travel(wrist, foot, recent) < -0.2 && travel(wrist, hip, recent) < -0.14;
+			// With the arms superimposed, both estimates can follow the same hand.
+			// Require a confirmed reversal and a shoulder switch beyond center.
+			const advance = travel(far, `${other}_hip`);
+			const shift = travel(far, shoulder);
+			const overlap =
+				reversed &&
+				seen[1 - i] &&
+				distance(legs[i].w, legs[1 - i].w) < 0.15 * unit &&
+				advance > 0.15 &&
+				travel(far, shoulder, recent) > 0.08 &&
+				usable(recent[`${other}_wrist`]) &&
+				travel(`${other}_wrist`, foot, recent) < -0.15;
 			const retracted =
-				(travel(wrist, foot) < -0.15 && travel(wrist, hip) < -0.1) ||
-				(heelReach?.side === s &&
-					f.timestamp - heelReach.frame.timestamp < 1.5 &&
-					travel(wrist, foot, heelReach.frame.points) < -0.2 &&
-					travel(wrist, hip, heelReach.frame.points) < -0.14);
+				travel(wrist, foot) < -0.15 &&
+				(travel(wrist, hip) < -0.1 || (advance > 0.2 && travel(wrist, shoulder) < -0.2));
 			if (
-				!usable(legs[1 - i].w) &&
+				(!usable(legs[1 - i].w) || overlap) &&
 				distance(legs[i].a, legs[1 - i].a) < 0.3 * unit &&
-				retracted &&
-				travel(far, `${other}_hip`) > 0.08 &&
+				(reversed || retracted) &&
 				travel(far, foot) > 0.06 &&
-				travel(far, shoulder) > 0.11
+				((advance > 0.08 && shift > 0.11) ||
+					(reversed && advance > 0.05 && shift > 0.05 && travel(far, shoulder, recent) > 0.25))
 			)
 				return { ...observation(other, 0.5), proxy: 'lateral-bend' as const };
 		}
@@ -245,10 +260,6 @@ export function compoundPosture(
 			return observation('waiting', 0, id === 'bicycle-crunch');
 		const tabletop = (v: typeof l) =>
 			v.k.y < v.h.y - 0.35 * v.scale && v.knee < 125 && v.a.y < v.h.y - 0.18 * v.scale;
-		const longLeg = (v: typeof l) =>
-			v.knee > 135 &&
-			(v.a.x - v.h.x) * v.direction > 0.72 * v.scale &&
-			v.a.y < v.h.y + 0.25 * v.scale;
 		const armsUp = (v: typeof l) =>
 			v.s.y - v.w.y > 0.48 * v.scale && Math.abs(v.s.x - v.w.x) < 0.6 * v.scale;
 		if (id === 'bicycle-crunch') {
@@ -301,12 +312,26 @@ export function compoundPosture(
 				}
 				return observation(sides[i], reach);
 			}
-			return legs.every((v) => tabletop(v) && handAtHead(v)) ? observation('neutral', 1) : waiting;
+			// The far hand can disappear behind the head at center. A visible
+			// lowered hand still vetoes neutral, and twists require the crossing arm.
+			return legs.every((v) => tabletop(v) && (!(v.w?.score >= 0.25) || handAtHead(v)))
+				? observation('neutral', 1)
+				: waiting;
 		}
 		const evidence = legs.map((v, i) => {
 			const other = legs[1 - i];
+			// In an oblique view the far leg can look bent even at extension.
+			// Require both joints to drop and separate from the tabletop leg.
+			const projected =
+				Math.abs(v.s.x - other.s.x) > 0.15 * v.scale &&
+				other.a.y > other.h.y - 0.35 * other.scale &&
+				other.a.y - v.a.y > 0.2 * v.scale &&
+				other.k.y - v.k.y > 0.15 * v.scale &&
+				(other.k.x - other.h.x - (v.k.x - v.h.x)) * other.direction > 0.4 * v.scale;
 			return tabletop(v) &&
-				longLeg(other) &&
+				(other.knee > 135 || projected) &&
+				(other.a.x - other.h.x) * other.direction > 0.72 * other.scale &&
+				other.a.y < other.h.y + 0.25 * other.scale &&
 				armsUp(other) &&
 				Math.abs(v.s.y - v.w.y) < 0.7 * v.scale
 				? ((v.s.x - v.w.x) * v.direction) / v.scale

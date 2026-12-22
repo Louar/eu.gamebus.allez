@@ -83,6 +83,13 @@ function countAt10Hz(frames) {
 	return frames.filter((frame, i) => tracker.update({ ...frame, timestamp: i / 10 }).rep).length;
 }
 
+test('a press without a tuck cannot carry through standing or flight into a later jump', () => {
+	const [stand, entry, low, exit, tuck, jump, land] = demoFrames('burpee');
+	for (const upright of [stand, jump]) {
+		assert.equal(countAt10Hz([stand, stand, entry, low, low, exit, upright, tuck, jump, land]), 0);
+	}
+});
+
 test('piked entry and mat-level chest still need a separate push back up', () => {
 	const [stand, entry, low, exit, tuck, jump, land] = demoFrames('burpee');
 	for (const side of ['left', 'right']) {

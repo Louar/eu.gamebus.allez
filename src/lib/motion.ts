@@ -159,7 +159,7 @@ function classify(
 	ground: number | undefined,
 	side: ReturnType<typeof trackedSide>,
 	enteringBurpee = false,
-	lying?: PoseFrame
+	anchor?: PoseFrame
 ): Phase {
 	if (!side) return 'lost';
 	const p = f.points;
@@ -243,8 +243,8 @@ function classify(
 		// A seated hip stays near ankle height, with either bent or extended legs.
 		if (Math.abs(h.y - a.y) < scale * 0.65 && Math.abs(a.x - h.x) > scale * 0.35) {
 			const rise = (h.y - s.y) / scale;
-			const start = lying?.points[`${side}_shoulder`],
-				hip = lying?.points[`${side}_hip`];
+			const start = anchor?.points[`${side}_shoulder`],
+				hip = anchor?.points[`${side}_hip`];
 			if (
 				start &&
 				hip &&
@@ -259,36 +259,72 @@ function classify(
 		}
 		return 'waiting';
 	}
-	if (id === 'push-up' && floor && angle(s, h, a) > 148) {
+	if (id === 'push-up' && floor && angle(s, h, a) > 145) {
 		// Looking along the mat shortens the torso and places the hands well below
 		// the feet in the image. Use the projected near arm as the scale here.
 		const arm = dist(s, e) + dist(e, w);
 		const far = side === 'left' ? 'right' : 'left';
 		const farArm = ['shoulder', 'elbow', 'wrist'].map((j) => p[`${far}_${j}`]);
+		const elbow = angle(s, e, w),
+			hip = angle(s, h, a);
+		const farElbow = farArm.every(usable) ? angle(farArm[0], farArm[1], farArm[2]) : 0;
+		// In profile the two elbows can straddle the lockout threshold.
 		if (
-			farArm.every(
-				(q) =>
-					q &&
-					Number.isFinite(q.score) &&
-					q.score >= 0.25 &&
-					Number.isFinite(q.x) &&
-					Number.isFinite(q.y)
-			) &&
+			farElbow > 149 &&
+			elbow > 145 &&
+			knee > 155 &&
+			hip > 155 &&
+			w.y - s.y > 0.9 * arm &&
+			Math.abs(w.y - a.y) < 0.6 * scale &&
+			farArm[2].y - farArm[0].y > 0.8 * scale &&
+			Math.abs(farArm[0].x - s.x) < 0.3 * scale
+		)
+			return 'support';
+		// In a foreshortened descent the near knee can overlap the other leg.
+		// Require a real drop over the same planted hand, even if side labels swap.
+		if (
+			anchor &&
+			scale < 0.5 * arm &&
+			knee > 95 &&
+			hip > 155 &&
+			elbow < 95 &&
+			w.y - e.y > 0.4 * arm &&
+			w.y > s.y &&
+			w.y - s.y < 0.6 * arm &&
+			w.y - a.y > 0.7 * arm &&
+			w.y - a.y < 1.15 * arm &&
+			usable(p[`${far}_ankle`]) &&
+			(p[`${far}_ankle`].x - s.x) * Math.sign(h.x - s.x) > arm &&
+			sides.some((v) => {
+				const hand = anchor.points[`${v}_wrist`],
+					shoulder = anchor.points[`${v}_shoulder`];
+				return (
+					usable(hand) &&
+					usable(shoulder) &&
+					dist(hand, w) < 0.1 * arm &&
+					s.y - shoulder.y > 0.3 * arm
+				);
+			})
+		)
+			return 'lowered';
+		if (
+			farArm.every(usable) &&
 			scale < 0.7 * arm &&
 			w.y - a.y > 0.55 * arm &&
 			w.y - a.y < 1.15 * arm &&
 			Math.abs(a.x - h.x) > 0.45 * arm &&
 			w.y - e.y > 0.35 * arm
 		) {
-			const elbow = angle(s, e, w);
 			const broadView = Math.abs(farArm[0].x - s.x) > 0.4 * arm;
-			if (broadView && knee > 135 && elbow < 105 && w.y > s.y && w.y - s.y < 0.7 * arm)
+			if (hip > 148 && broadView && knee > 135 && elbow < 105 && w.y > s.y && w.y - s.y < 0.7 * arm)
 				return 'lowered';
+			const aligned = (knee > 120 && hip > 148) || (knee > 100 && hip > 165);
+			const straight = elbow > 149 && ((broadView && knee > 120) || (knee > 150 && hip > 148));
 			if (
-				((broadView && knee > 120 && elbow > 128) || (knee > 150 && elbow > 149)) &&
+				((broadView && aligned && elbow > 128) || straight) &&
 				w.y - s.y > 0.82 * arm &&
 				farArm[2].y - farArm[0].y > 0.75 * dist(farArm[0], farArm[2]) &&
-				angle(farArm[0], farArm[1], farArm[2]) > 155
+				farElbow > 155
 			)
 				return 'support';
 		}
@@ -506,10 +542,19 @@ export class Tracker implements ExerciseTracker {
 				f.width > 0 &&
 				f.height > 0 &&
 				this.index > 0 &&
-				(this.id.endsWith('lunge') || this.id === 'dead-bug' || this.id === 'burpee') &&
+				(this.id.endsWith('lunge') ||
+					this.id === 'dead-bug' ||
+					this.id === 'burpee' ||
+					(this.id === 'push-up' && this.index === 1)) &&
 				dt <= 0.15 &&
 				this.candidate !== 'lost' &&
-				sides.every((s) => usable(f.points[`${s}_shoulder`]) && usable(f.points[`${s}_hip`]))
+				sides.every(
+					(s) =>
+						usable(f.points[`${s}_hip`]) &&
+						(this.id === 'push-up'
+							? usable(f.points[`${s}_wrist`]) && usable(f.points[`${s}_ankle`])
+							: usable(f.points[`${s}_shoulder`]))
+				)
 			) {
 				this.candidate = 'lost';
 				this.samples = 0;
@@ -595,8 +640,8 @@ export class Tracker implements ExerciseTracker {
 		if (this.id === 'burpee') {
 			// Neither an unfinished press nor an unobserved landing carries into the next attempt.
 			const leftFloor =
-				(this.index === 2 || this.index === 3) &&
-				(phase === 'jump' || (phase === 'tuck' && this.samples >= 2));
+				((this.index === 2 || this.index === 3) && phase === 'tuck' && this.samples >= 2) ||
+				(this.index >= 2 && this.index <= 4 && (phase === 'jump' || phase === 'standing'));
 			const missedLanding =
 				this.index === sequence.length - 1 && f.timestamp - this.burpeeTakeoff > 1;
 			if (leftFloor || missedLanding) {
@@ -646,6 +691,7 @@ export class Tracker implements ExerciseTracker {
 				this.anchor = f;
 			if (phase === 'tuck') this.lastTuck = f.timestamp;
 			if (this.id === 'burpee' && this.index === 0) this.anchor = f;
+			if (this.id === 'push-up' && phase === 'support') this.anchor = f;
 			if (this.id === 'sit-up' && phase === 'lying') this.anchor = f;
 			if (++this.index === sequence.length) {
 				rep = true;

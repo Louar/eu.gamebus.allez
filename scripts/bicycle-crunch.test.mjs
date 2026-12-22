@@ -10,6 +10,15 @@ function replay(frames) {
 	);
 }
 
+test('one hidden hand at center is allowed but a visible lowered hand is not', () => {
+	const [center, a, , b] = demoFrames(id);
+	const frames = [center, center, a, a, b, b, center, center];
+	delete center.points.right_wrist;
+	assert.deepEqual(replay(frames), [7]);
+	center.points.right_wrist = center.points.right_hip;
+	assert.deepEqual(replay(frames), []);
+});
+
 test('a twisted start needs the observed opposite twist and a confirmed return', () => {
 	const [neutral, left, , right] = demoFrames(id);
 	for (const [a, b] of [

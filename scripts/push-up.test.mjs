@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { posture, Tracker } from '../src/lib/motion.ts';
+import { demoFrames, posture, Tracker } from '../src/lib/motion.ts';
 
 // Oblique floor projection: the nearer hand is well below the toes in image y.
 function oblique(low = false) {
@@ -38,6 +38,37 @@ function run(...frames) {
 	for (const [i, f] of frames.entries()) reps += +tracker.update({ ...f, timestamp: i / 10 }).rep;
 	return reps;
 }
+
+test('a borderline profile lockout needs the opposite arm extended too', () => {
+	const [up, down, finish] = demoFrames('push-up');
+	up.points.left_elbow.x += 8;
+	assert.equal(run(up, up, down, down, finish, finish), 1);
+	up.points.right_elbow.x += 8;
+	assert.equal(run(up, up, down, down, finish, finish), 0);
+});
+
+test('overlapping legs require a sustained shoulder drop over a planted hand', () => {
+	const up = oblique(),
+		down = oblique(true);
+	for (const [j, x, y] of [
+		['shoulder', 359, 198],
+		['elbow', 262, 204],
+		['wrist', 274, 280],
+		['hip', 289, 175],
+		['knee', 256, 182],
+		['ankle', 213, 124]
+	])
+		Object.assign(down.points[`left_${j}`], { x, y });
+	down.points.right_ankle.x = 156;
+	const hidden = structuredClone(down);
+	for (const side of ['left', 'right']) hidden.points[`${side}_shoulder`].score = 0.1;
+	assert.equal(run(up, up, hidden, down, down, up, up), 1);
+	assert.equal(run(up, up, hidden, hidden, down, down, up, up), 0);
+	assert.equal(run(up, up, hidden, down, up, up), 0);
+	assert.equal(run(up, up, { ...hidden, missing: true }, down, down, up, up), 0);
+	up.points.left_wrist.x += 30;
+	assert.equal(run(up, up, down, down, up, up), 0);
+});
 
 test('oblique push-ups need full supported excursions, not the last descent', () => {
 	const up = oblique(),

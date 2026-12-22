@@ -1,7 +1,7 @@
 import './assets.mjs';
 import { build, preview } from 'vite';
 import { chromium } from '@playwright/test';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -10,6 +10,9 @@ import { filmedCases } from './filmed-cases.mjs';
 
 // A compiled static harness, not a dev server, replay fixture or mocked SDK.
 const [input, name, ...flags] = process.argv.slice(2);
+const exportIndex = flags.indexOf('--export-poses');
+const prefix = exportIndex < 0 ? undefined : flags[exportIndex + 1];
+if (exportIndex >= 0 && !prefix) throw new Error('Expected --export-poses PATH_PREFIX');
 const labeled = input === '--case';
 if (labeled && !Object.hasOwn(filmedCases, name))
 	throw new Error(`Choose a filmed case: ${Object.keys(filmedCases).join(', ')}`);
@@ -98,9 +101,15 @@ try {
 		await page.goto(origin + base + (backend === 'cpu' ? '?tfjsflags=HAS_WEBGL:false' : ''));
 		await page.waitForFunction(() => typeof window.check === 'function');
 		const result = await page.evaluate(
-			([id, prescriptions]) => window.check(id, prescriptions),
-			[id, exercises]
+			([id, prescriptions, capture]) => window.check(id, prescriptions, capture),
+			[id, exercises, Boolean(prefix)]
 		);
+		if (prefix) {
+			await writeFile(`${prefix}.${id}.${backend}.json`, JSON.stringify(result.poses), {
+				flag: 'wx'
+			});
+			delete result.poses;
+		}
 		assert.deepEqual(violations, []);
 		assert.equal(result.backend, backend);
 		const assets = requests.filter((p) => p.startsWith('models/'));

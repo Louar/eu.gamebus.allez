@@ -17,9 +17,61 @@ const holdWindow = (athlete, start, duration, seconds) => ({
 	expected: { 'squat-hold': { seconds, tolerance: seconds ? 0.1 : 0 } }
 });
 
+// Count full cycles (both legs for alternating movements). These are labels,
+// not the current model outputs. Never redistribute third-party clips.
+function demo(url, start, duration, expected, width = 640) {
+	const youtube = !url.startsWith('https:');
+	return {
+		url: youtube ? `https://www.youtube.com/watch?v=${url}` : url,
+		...(youtube ? { format: '18/bv[height<=480]' } : {}),
+		start,
+		duration,
+		frames: Math.round(duration * 10),
+		filter: `fps=10,scale=${width}:-2`,
+		expected
+	};
+}
+const physio = (id, resolution = '720p') =>
+	`https://media.physitrack.com/exercises/${id}/en/video_${resolution}.mp4`;
 const independentJacks =
 	'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_jumping_jack.mp4';
 export const filmedCases = {
+	'side-steps': demo('UNuhcy1eGjc', 0, 8, { 'side-steps': 7, 'step-touches': 0 }),
+	'step-touches': demo('kdvD6ybN8HA', 1, 5.9, { 'step-touches': 5, 'side-steps': 0 }),
+	'step-touches-fast': demo('wH9hsR7Ck_M', 0.4, 3.9, { 'step-touches': 4 }),
+	'alternating-knee-raises': demo(physio('71550880-a7cf-402d-9ada-938438d4ba38'), 1, 4.1, {
+		'alternating-knee-raises': 1,
+		'march-in-place': 0
+	}),
+	'alternating-toe-taps': demo('BGgd0giD2J0', 31.7, 10.7, { 'alternating-toe-taps': 2 }),
+	'heel-raises': demo(
+		physio('08491652-c2ac-4e81-a3f5-3567d95f5abf'),
+		32.2,
+		9,
+		{ 'heel-raises': 11 },
+		768
+	),
+	'standing-side-leg-raises': demo(
+		physio('671603ea-d67b-4917-9758-4acc4f11ac37', '1280x720'),
+		0.9,
+		7.4,
+		{ 'standing-side-leg-raises': 1 },
+		768
+	),
+	'sit-to-stand': demo(
+		physio('47848dc8-ed99-4eee-8988-8c6bf6f10306', '1280x720'),
+		0.8,
+		19.6,
+		{ 'sit-to-stand': 4 },
+		768
+	),
+	'sit-to-stand-side': demo('4q5QkoLbnrs', 6.5, 11, { 'sit-to-stand': 2 }),
+	'seated-marching': demo('gJDLj4z25Xo', 25, 12.3, { 'seated-marching': 4 }, 768),
+	'standing-reaches': demo('_JGWt2BDCl4', 0, 10, { 'standing-reaches': 1 }),
+	'standing-side-bends': demo('ed8Af51FKR4', 22, 17, { 'standing-side-bends': 2 }),
+	'wall-push-up': demo(physio('535a0c13-7a1f-4c26-970c-5e63005cd6c5'), 11, 10.8, {
+		'wall-push-up': 1
+	}),
 	'sit-up-partial': {
 		url: 'https://www.strengthlog.com/wp-content/uploads/2020/03/Crunch.gif',
 		frames: 28,

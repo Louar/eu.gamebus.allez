@@ -45,6 +45,24 @@ test('alternating projected bends count with a hidden far hand, mirrored or unmi
 	}
 });
 
+test('a smaller opposite bend needs a confirmed reversal beyond center', () => {
+	const far = pose('left');
+	far.points.left_shoulder.x = pose().points.left_shoulder.x + 7;
+	assert.equal(reps(replay([pose(), pose('right'), far, pose()])), 1);
+	assert.equal(reps(replay([pose(), far, pose('right'), pose()])), 0);
+});
+
+test('overlapping wrists must retract together for an opposite bend', () => {
+	const frames = ['center', 'right', 'left', 'center'].map(pose);
+	for (const { points: p } of frames) {
+		p.left_wrist = { ...p.right_wrist };
+		p.left_elbow = { ...p.right_elbow };
+	}
+	assert.equal(reps(replay(frames)), 1);
+	frames[1].points.left_wrist = frames[2].points.left_wrist;
+	assert.equal(reps(replay(frames)), 0);
+});
+
 test('single-arm reaches and retractions do not supply the opposite shoulder bend', () => {
 	const far = pose('left');
 	far.points.left_shoulder = pose().points.left_shoulder;

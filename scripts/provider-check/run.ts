@@ -1,7 +1,8 @@
 import { loadDetector } from '../../src/lib/providers';
-import { Tracker, type ExerciseId } from '../../src/lib/motion';
+import { Tracker, type ExerciseId, type PoseFrame } from '../../src/lib/motion';
 
-async function check(id: 'mediapipe' | 'movenet', exercises: ExerciseId[]) {
+async function check(id: 'mediapipe' | 'movenet', exercises: ExerciseId[], capture = false) {
+	const poses: PoseFrame[] | undefined = capture ? [] : undefined;
 	const video = document.createElement('video');
 	video.muted = true;
 	video.preload = 'auto';
@@ -40,6 +41,7 @@ async function check(id: 'mediapipe' | 'movenet', exercises: ExerciseId[]) {
 				const start = performance.now();
 				const pose = await model.estimate(frame, timestamp);
 				latency.push(performance.now() - start);
+				poses?.push(pose);
 				if (!pose.missing) firstPoseMs ??= Math.round(performance.now() - startLoad);
 				if (
 					pose.width !== video.videoWidth ||
@@ -82,6 +84,7 @@ async function check(id: 'mediapipe' | 'movenet', exercises: ExerciseId[]) {
 		loadMs,
 		firstPoseMs,
 		frames: latency.length + 1,
+		poses,
 		missing,
 		trials: trials.map(
 			({ exercise, tracker, repTimes, trackerLost, held, longestHold, phases }) => ({

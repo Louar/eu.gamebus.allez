@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { isGentle } from './gentle-motion';
+	import { isGentle, needsFootLandmarks } from './gentle-motion';
 	import { onMount, untrack, tick } from 'svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import Expand from '@lucide/svelte/icons/expand';
@@ -89,7 +89,7 @@
 		workout,
 		launchIntent,
 		onretry,
-		model,
+		model: preferredModel,
 		cameraId = $bindable(''),
 		sound = $bindable(),
 		onexit,
@@ -200,6 +200,13 @@
 		return next;
 	};
 	let session = $state.raw(create(untrack(() => workout)));
+	// Keep one detector per session. MoveNet has ankles but no heels or toes.
+	const model = $derived(
+		session.workout.steps.some((step) => 'exercise' in step && needsFootLandmarks(step.exercise))
+			? 'mediapipe'
+			: preferredModel
+	);
+	const compatible = (id: ExerciseId) => model === 'mediapipe' || !needsFootLandmarks(id);
 	let sessionId: string = randomId(),
 		origin = 0,
 		startClock = 0,
@@ -478,6 +485,7 @@
 			.slice(-3)
 			.map((r) => r.exercise);
 		const allowed = (id: ExerciseId) =>
+			compatible(id) &&
 			(!('group' in s && s.group) || members[s.group].includes(id)) &&
 			(!('reps' in s) || !staticExercise(id)) &&
 			(!('hold' in s) || staticExercise(id));
@@ -769,7 +777,9 @@
 					standing: true,
 					easy: true,
 					quiet: true
-				}).filter(isGentle);
+				})
+					.filter(isGentle)
+					.filter(compatible);
 				if (activeId)
 					gentle = reliefOptions(
 						activeId,

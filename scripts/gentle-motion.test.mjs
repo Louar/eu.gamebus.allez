@@ -124,6 +124,30 @@ test('weight transfer is not sway, and the trailing foot distinguishes a touch',
 	for (const id of ['side-steps', 'march-in-place']) assert.deepEqual(replay(id, steps), none);
 });
 
+test('sit-to-stand tolerates temporary profile overlap, not a step away from the chair', () => {
+	const [seat, stand] = demoFrames('sit-to-stand');
+	const overlap = structuredClone(stand);
+	overlap.points.left_ankle = { ...overlap.points.right_ankle };
+	const sequence = [seat, stand, overlap, seat];
+	assert.equal(replay('sit-to-stand', sequence).reps, 1);
+	for (const side of ['left', 'right']) overlap.points[`${side}_ankle`].x += 30;
+	assert.deepEqual(replay('sit-to-stand', sequence), none);
+});
+
+test('toe taps accept a low target without crediting a knee lift', () => {
+	const frames = demoFrames('alternating-toe-taps');
+	for (const [i, side] of [
+		[1, 'left'],
+		[3, 'right']
+	]) {
+		for (const joint of ['ankle', 'heel', 'foot_index'])
+			frames[i].points[`${side}_${joint}`].y -= 9;
+	}
+	assert.equal(replay('alternating-toe-taps', frames).reps, 1);
+	frames[1].points.left_ankle.y -= 20;
+	assert.deepEqual(replay('alternating-toe-taps', frames), none);
+});
+
 test('reach quality measures bilateral wrist height, and airborne reaches are excluded', () => {
 	const frames = demoFrames('standing-reaches');
 	const full = replay('standing-reaches', frames);
