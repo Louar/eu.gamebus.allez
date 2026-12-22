@@ -36,6 +36,69 @@ const physio = (id, resolution = '720p') =>
 const independentJacks =
 	'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_jumping_jack.mp4';
 export const filmedCases = {
+	'squat-front': demo(
+		'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_squat.mp4',
+		0,
+		8.4,
+		{ squat: 2 }
+	),
+	'plank-side': demo(
+		'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_plank.mp4',
+		3.1,
+		2.9,
+		{ plank: { seconds: 2.8, tolerance: 0.3 } }
+	),
+	'glute-bridge-side': demo(
+		'https://media.musclewiki.com/media/uploads/videos/branded/male-Bodyweight-glute-bridge-side.mp4',
+		0,
+		9.3,
+		{ 'glute-bridge': 3 }
+	),
+	'march-high': demo('9wl_AiNhYP0', 1, 5.3, { 'march-in-place': 2 }),
+	'shoulder-rolls-cropped': demo(physio('99088d33-02e0-47a8-acb5-7d3bdac94d14'), 21.4, 6.4, {
+		'shoulder-rolls': 3
+	}),
+	'arm-circles-frontal': demo('UVMEnIaY8aU', 9, 6, { 'arm-circles': 10 }),
+	'standing-heel-curls': demo(
+		'https://stream.mux.com/2Cpcl00qi12qxYY00V7rPjzMEca1TLzC024Co02KxA02BuE8.m3u8',
+		7.5,
+		7.4,
+		{ 'standing-heel-curls': 1 },
+		768
+	),
+	'sit-to-stand-profile': demo(
+		'https://stream.mux.com/gUOQEwuq5b3YrZWLHKSTDXkkTZoaBmw8TNu2XgemhAc.m3u8',
+		8,
+		9,
+		{ 'sit-to-stand': 1 },
+		768
+	),
+	'dead-bug-male': demo(
+		'https://media.musclewiki.com/media/uploads/videos/branded/male-Bodyweight-dead-bug-side.mp4',
+		0,
+		5.4,
+		{ 'dead-bug': 1 }
+	),
+	'dead-bug-female': demo(
+		'https://media.musclewiki.com/media/uploads/videos/branded/female-Bodyweight-dead-bug-side.mp4',
+		0,
+		5.5,
+		{ 'dead-bug': 1 }
+	),
+	'push-up-front': demo(
+		'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_push_up.mp4',
+		0,
+		5.5,
+		{ 'push-up': 2 }
+	),
+	'push-up-profile': demo(
+		'https://copilot-exercise-media.s3.us-east-2.amazonaws.com/1280_28crf2/bodyweight_push_up.mp4',
+		5.6,
+		5.8,
+		{ 'push-up': 2 }
+	),
+	'step-touches-small': demo('uFo8UTtfNQI', 1.1, 8.2, { 'step-touches': 5 }),
+	'walk-forward': demo('jgmwEuteZp8', 30, 8, { 'march-in-place': 0 }),
 	'side-steps': demo('UNuhcy1eGjc', 0, 8, { 'side-steps': 7, 'step-touches': 0 }),
 	'step-touches': demo('kdvD6ybN8HA', 1, 5.9, { 'step-touches': 5, 'side-steps': 0 }),
 	'step-touches-fast': demo('wH9hsR7Ck_M', 0.4, 3.9, { 'step-touches': 4 }),

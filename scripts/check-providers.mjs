@@ -1,7 +1,9 @@
 import './assets.mjs';
 import { build, preview } from 'vite';
 import { chromium } from '@playwright/test';
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { paths, saveFixture } from './pose-fixtures.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -17,6 +19,11 @@ const labeled = input === '--case';
 if (labeled && !Object.hasOwn(filmedCases, name))
 	throw new Error(`Choose a filmed case: ${Object.keys(filmedCases).join(', ')}`);
 const clip = filmedCases[labeled ? name : 'push-up'];
+const capture = flags.includes('--save-fixture');
+if (capture && !labeled) throw new Error('--save-fixture requires --case NAME');
+const poses = {};
+const cached = labeled && paths(name).video;
+const reuse = cached && !flags.includes('--refresh-video') && existsSync(cached);
 // Let a manually labeled local recording use the same paired-provider check as a named clip.
 let expected = labeled ? clip.expected : null;
 if (flags.includes('--expect-reps')) {
@@ -43,6 +50,7 @@ try {
 	await build(config);
 	await cp('static/models', join(outDir, 'models'), { recursive: true });
 	if (input && !labeled) await cp(input, join(outDir, 'clip.webm'));
+	else if (reuse) await cp(cached, join(outDir, 'clip.webm'));
 	else {
 		// Test input acquisition is host-side only; do not redistribute the source video.
 		let source = clip.url;
@@ -102,14 +110,15 @@ try {
 		await page.waitForFunction(() => typeof window.check === 'function');
 		const result = await page.evaluate(
 			([id, prescriptions, capture]) => window.check(id, prescriptions, capture),
-			[id, exercises, Boolean(prefix)]
+			[id, exercises, Boolean(prefix) || capture]
 		);
 		if (prefix) {
 			await writeFile(`${prefix}.${id}.${backend}.json`, JSON.stringify(result.poses), {
 				flag: 'wx'
 			});
-			delete result.poses;
 		}
+		if (capture) poses[id] = result.poses;
+		delete result.poses;
 		assert.deepEqual(violations, []);
 		assert.equal(result.backend, backend);
 		const assets = requests.filter((p) => p.startsWith('models/'));
@@ -139,6 +148,11 @@ try {
 		console.log(JSON.stringify({ ...result, assets }));
 		await page.close();
 	}
+	if (cached && !reuse) {
+		await mkdir('.workout-footage', { recursive: true });
+		await cp(join(outDir, 'clip.webm'), cached);
+	}
+	if (capture) saveFixture(name, poses);
 } finally {
 	await browser?.close();
 	await server?.close();

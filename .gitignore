@@ -1,4 +1,5 @@
 node_modules
+/.workout-footage/
 
 # Output
 .output

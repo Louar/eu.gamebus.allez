@@ -16,6 +16,7 @@
 		"prebuild": "npm run assets",
 		"predev": "npm run assets",
 		"test:providers": "node scripts/check-providers.mjs",
+		"test:poses": "node --test scripts/filmed-poses.test.mjs",
 		"test:unit": "node --experimental-strip-types --experimental-test-module-mocks --test tests/*.test.ts scripts/*.test.mjs",
 		"dev": "vite dev",
 		"build": "vite build",
