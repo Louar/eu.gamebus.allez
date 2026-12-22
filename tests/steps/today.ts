@@ -175,19 +175,20 @@ async function completePrivateWorkout(page: Page, seconds: number) {
 Then('I can change the classification model and keep it after reloading', async ({ page }) => {
 	const settings = page.getByRole('button', { name: 'Settings', exact: true });
 	const advanced = page.getByRole('button', { name: 'Advanced' });
-	const moveNet = page.getByRole('radio', { name: 'MoveNet', exact: true });
+	const model = page.getByRole('combobox', { name: 'Classification model' });
 	await settings.click();
-	await expect(moveNet).toBeHidden();
+	await expect(model).toBeHidden();
 	await advanced.click();
 	await expect(page.getByRole('heading', { name: 'Exercise recognition' })).toBeVisible();
-	await expect(page.getByRole('radio', { name: 'MediaPipe', exact: true })).toBeChecked();
-	await moveNet.click();
-	await expect(moveNet).toBeChecked();
+	await expect(model).toHaveText('MediaPipe');
+	await model.click();
+	await page.getByRole('option', { name: /MoveNet/ }).click();
+	await expect(model).toHaveText('MoveNet');
 	await fits(page);
 	await page.reload();
 	await settings.click();
 	await advanced.click();
-	await expect(moveNet).toBeChecked();
+	await expect(model).toHaveText('MoveNet');
 });
 
 Then('I can enable local saving from empty workout history', async ({ page }) => {
@@ -389,6 +390,15 @@ Then('I can revise my effort response before saving', async ({ page }) => {
 	await expect(card.getByTestId('next')).toContainText('Next:');
 	await card.getByRole('button', { name: 'Make it easier' }).click();
 	await expect(card.getByText('What would work better?')).toBeVisible();
+	await card.getByRole('button', { name: 'Choose from all exercises' }).click();
+	const search = card.getByPlaceholder('Search exercises');
+	await expect(search).toBeFocused();
+	await search.fill('zzzzzz');
+	await expect(card.getByText('No matching exercises')).toBeVisible();
+	await search.clear();
+	await card.getByRole('combobox', { name: 'Tag or muscle group' }).click();
+	await page.getByRole('option', { name: 'Standing', exact: true }).click();
+	await expect(card.getByRole('option').first()).toContainText(/standing/i);
 	await expect(page.getByTestId('exercise-progress')).toBeVisible();
 	await expect(page.locator('.demonstration')).toBeVisible();
 	await advance(page, 30);

@@ -6,6 +6,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 	import { page } from '$app/state';
@@ -272,7 +273,6 @@
 					{/snippet}
 				</Collapsible.Trigger>
 				<Collapsible.Content class="flex flex-col gap-4 pt-4">
-					<Offline {model} />
 					<AlertDialog.Root bind:open={confirming}>
 						<AlertDialog.Trigger disabled={busy}>
 							{#snippet child({ props })}
@@ -326,27 +326,42 @@
 					<p role="status" class="text-sm empty:hidden">{notice}</p>
 					<Field.Group class="gap-2">
 						<h3 class="font-semibold">{nl ? 'Oefeningsherkenning' : 'Exercise recognition'}</h3>
-						<Field.Field>
-							<Field.Title id="classification-model-label">
+						<Field.Field orientation="horizontal">
+							<Field.Label for="classification-model" class="flex-1">
 								{nl ? 'Classificatiemodel' : 'Classification model'}
-							</Field.Title>
-							<ToggleGroup.Root
-								type="single"
-								variant="outline"
-								class="w-full"
-								aria-labelledby="classification-model-label"
-								disabled={busy}
-								bind:value={() => model, selectModel}
-							>
-								<ToggleGroup.Item class="min-h-11 flex-1" value="mediapipe">
-									MediaPipe
-								</ToggleGroup.Item>
-								<ToggleGroup.Item class="min-h-11 flex-1" value="movenet">MoveNet</ToggleGroup.Item>
-							</ToggleGroup.Root>
-							{#if modelTemporary}<Field.Error role="alert">
-									{m.settings_temporary()}
-								</Field.Error>{/if}
+							</Field.Label>
+							<Select.Root type="single" disabled={busy} bind:value={() => model, selectModel}>
+								<Select.Trigger id="classification-model" class="min-h-11">
+									{model === 'mediapipe' ? 'MediaPipe' : 'MoveNet'}
+								</Select.Trigger>
+								<Select.Content align="end" class="w-72 max-w-[90vw]">
+									<Select.Group>
+										<Select.Item value="mediapipe" label="MediaPipe">
+											<span>
+												MediaPipe<span class="block text-sm text-muted-foreground">
+													{nl
+														? 'Volgt 33 lichaamspunten, inclusief handen en voeten.'
+														: 'Tracks 33 body points, including hands and feet.'}
+												</span>
+											</span>
+										</Select.Item>
+										<Select.Item value="movenet" label="MoveNet">
+											<span>
+												MoveNet<span class="block text-sm text-muted-foreground">
+													{nl
+														? 'Volgt 17 belangrijke lichaamspunten.'
+														: 'Tracks 17 key body points.'}
+												</span>
+											</span>
+										</Select.Item>
+									</Select.Group>
+								</Select.Content>
+							</Select.Root>
 						</Field.Field>
+						{#if modelTemporary}<Field.Error role="alert">
+								{m.settings_temporary()}
+							</Field.Error>{/if}
+						<Offline {model} />
 					</Field.Group>
 					<Field.Group class="gap-2">
 						<h3 class="font-semibold">{nl ? 'Prototypescenario’s' : 'Prototype scenarios'}</h3>

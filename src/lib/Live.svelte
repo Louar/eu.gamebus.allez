@@ -68,6 +68,7 @@
 	import { members } from './exercise-categories';
 	import Skeleton from './Skeleton.svelte';
 	import Demo from './Demo.svelte';
+	import ReplacementSheet from './ReplacementSheet.svelte';
 	import Plan from '#lib/Plan.svelte';
 
 	let {
@@ -109,7 +110,6 @@
 		connecting = $state(false);
 	let panel = $state<'end' | 'swap' | ''>('');
 	let swapping = $state(false),
-		skipped = $state<ExerciseId>(),
 		exclusion = $state('');
 	let setupSeconds = $state(5);
 	let countdown = $state(5),
@@ -159,7 +159,6 @@
 		startClock = 0,
 		endClock = 0;
 	let canSave = $state(false),
-		storageFailed = $state(false),
 		eligible = $state(true),
 		finalized = $state(false);
 	let lastSaved = -1,
@@ -244,17 +243,15 @@
 			.then(async () => {
 				await saveDraft(id, draft);
 			})
-			.catch(() => {
-				storageFailed = true;
-			});
+			.catch((error) => console.warn('Could not save workout draft', error));
 	}
 	async function initialize() {
 		canSave = recording();
 		if (canSave) {
 			try {
 				recovery = await loadDraft<Draft>();
-			} catch {
-				storageFailed = true;
+			} catch (error) {
+				console.warn('Could not load workout draft', error);
 			}
 			if (gone) return;
 			if (recovery) {
@@ -274,8 +271,8 @@
 				if (hasEffort(d.snapshot))
 					await saveWorkout(d.snapshot, d.origin, d.clock, d.end, model, d.effort, d.planId);
 				else await discardDraft(id);
-			} catch {
-				storageFailed = true;
+			} catch (error) {
+				console.warn('Could not finalize workout draft', error);
 			}
 			if (!gone) begin();
 			return;
@@ -560,7 +557,6 @@
 		if (stage === 'exercise') {
 			eligible = false;
 			if (!manual && !campaign && activeId) {
-				skipped = activeId;
 				exclusion = '';
 			}
 		}
@@ -571,7 +567,6 @@
 	}
 	function avoid(id: ExerciseId) {
 		const result = avoidExercise(id);
-		skipped = undefined;
 		exclusion =
 			result === 'unavailable'
 				? nl
@@ -659,8 +654,8 @@
 			const dates = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' });
 			const range = dates.formatRange(new Date(row.start + 'T12:00'), new Date(row.end + 'T12:00'));
 			period = `${meets(entry, goal) ? (nl ? 'Telt mee voor je doel' : 'Counts toward your goal') : nl ? 'Activiteit, nog niet op doel' : 'Activity only'} · ${row.count}/${goal.minimumNrOfWorkouts} · ${range}`;
-		} catch {
-			storageFailed = true;
+		} catch (error) {
+			console.warn('Could not load workout progress', error);
 		} finally {
 			if (summary === data && decision && !gone) {
 				extra = generateExtra(
@@ -733,7 +728,6 @@
 			if (!(await enableAndSave(...payload(summary)))) throw new Error('workout-not-saved');
 			failedTracking = false;
 			$saving = recording();
-			storageFailed = false;
 			canSave = saved = true;
 			finalized = true;
 			trackingOpen = false;
@@ -792,9 +786,7 @@
 				.then(async () => {
 					await updateEffort(sessionId, answer);
 				})
-				.catch(() => {
-					storageFailed = true;
-				});
+				.catch((error) => console.warn('Could not update workout effort', error));
 		else checkpoint(true);
 	}
 	async function finalize(exit = true) {
@@ -817,8 +809,8 @@
 					Math.floor(result.elapsed + 1e-8)
 				);
 				acknowledged = true;
-			} catch {
-				storageFailed = true;
+			} catch (error) {
+				console.warn('Could not finalize workout', error);
 				stage = 'summary';
 				return;
 			}
@@ -832,9 +824,8 @@
 					return;
 				}
 				saved = true;
-				storageFailed = false;
-			} catch {
-				storageFailed = true;
+			} catch (error) {
+				console.warn('Could not save workout', error);
 				stage = 'summary';
 				return;
 			}
@@ -1094,7 +1085,6 @@
 					{#if stored?.goals.some((g) => !g.end || g.end >= today)}
 						<Plan workout={session.workout} />
 					{/if}
-					{#if skipped}{@render avoidAction(skipped)}{/if}
 					{#if exclusion}<p role="status">{exclusion}</p>{/if}
 				{/if}
 				<Collapsible.Root>
@@ -1310,10 +1300,31 @@
 					<Demo exercise={activeId} />
 				</div>
 			{/if}
-			<div class="pane identity" class:choosing={panel === 'swap'} data-testid="current-exercise">
-				{#if panel === 'swap' && choices && activeId}
-					{@render replacements()}
-				{:else}
+			{#if panel === 'swap' && choices && activeId}
+				<ReplacementSheet
+					{choices}
+					{nl}
+					{replace}
+					cancel={stage === 'ready' ? () => (panel = '') : play}
+					cancelLabel={stage === 'ready'
+						? nl
+							? 'Annuleren'
+							: 'Cancel'
+						: nl
+							? 'Oorspronkelijke oefening hervatten'
+							: 'Resume original exercise'}
+				>
+					{#if stage !== 'ready'}
+						{#if !choices.suggestions.length}<Button variant="outline" onclick={() => skip()}>
+								{nl ? 'Overslaan' : 'Skip'}
+							</Button>{/if}
+						{#if !exclusion}{@render avoidAction(activeId)}{:else}<p role="status">
+								{exclusion}
+							</p>{/if}
+					{/if}
+				</ReplacementSheet>
+			{:else}
+				<div class="pane identity" data-testid="current-exercise">
 					<div class="min-w-0">
 						{#if prep}<small>
 								{stage === 'ready' && !swapping
@@ -1370,13 +1381,18 @@
 						</div>
 					{/if}
 					{#if !prep && live.nextExercise}
-						<p class="mt-1" data-testid="next">
-							<span class="text-slate-400">{nl ? 'Hierna:' : 'Next:'}</span>
-							{name(live.nextExercise)}
+						<p
+							class="mt-1 flex min-w-0 items-center gap-2 border-t border-white/10 pt-2"
+							data-testid="next"
+						>
+							<span class="shrink-0 text-xs font-semibold tracking-wider text-primary uppercase">
+								{nl ? 'Hierna:' : 'Next:'}
+							</span>
+							<span class="truncate text-sm font-medium">{name(live.nextExercise)}</span>
 						</p>
 					{/if}
-				{/if}
-			</div>
+				</div>
+			{/if}
 			{#if stage !== 'ready' && stage !== 'loading'}
 				<div class="pane telemetry" data-testid="exercise-progress">
 					<strong class="digits" data-testid="counter">
@@ -1433,67 +1449,6 @@
 					{/if}
 				</div>
 			{/if}
-			{#snippet replacements()}
-				{#if choices && activeId}
-					<strong tabindex="-1" {@attach focusTitle}>
-						{m.player_better()}
-					</strong>
-					{#if stage === 'ready'}
-						<Button variant="outline" onclick={() => (panel = '')}>
-							{nl ? 'Annuleren' : 'Cancel'}
-						</Button>
-					{:else}
-						<Button onclick={play}>
-							{nl ? 'Oorspronkelijke oefening hervatten' : 'Resume original exercise'}
-						</Button>
-						{#if !exclusion}{@render avoidAction(activeId)}{:else}<p role="status">
-								{exclusion}
-							</p>{/if}
-					{/if}
-					{#each choices.suggestions as { id, kind } (id)}
-						<div class="alternative">
-							<Demo exercise={id} />
-							<Button variant="outline" onclick={() => replace(id)}>
-								<span>
-									{name(id)}<br /><small>
-										{kind === 'easier'
-											? nl
-												? 'Makkelijker alternatief'
-												: 'Easier alternative'
-											: kind === 'standing'
-												? nl
-													? 'Staand alternatief'
-													: 'Standing alternative'
-												: nl
-													? 'Andere oefening'
-													: 'Different exercise'}
-									</small>
-								</span>
-							</Button>
-						</div>
-					{:else}<p>
-							{nl
-								? 'Geen alternatief binnen je voorkeuren.'
-								: 'No alternative matches your preferences.'}
-						</p>
-						{#if stage !== 'ready'}<Button variant="outline" onclick={() => skip()}>
-								{nl ? 'Overslaan' : 'Skip'}
-							</Button>{/if}{/each}
-					{#if choices.more.length}
-						<details>
-							<summary>{nl ? 'Kies uit alle oefeningen' : 'Choose from all exercises'}</summary>
-							<div class="grid gap-1">
-								{#each choices.more as id (id)}<Button
-										variant="outline"
-										onclick={() => replace(id)}
-									>
-										{name(id)}
-									</Button>{/each}
-							</div>
-						</details>
-					{/if}
-				{/if}
-			{/snippet}
 			{#snippet instructions(exercise: ExerciseId)}
 				{@const info = nl ? 'Oefeninstructies' : 'Exercise instructions'}
 				<Dialog.Root
@@ -1562,8 +1517,6 @@
 						>
 							{nl ? 'Oefening voltooid' : 'Mark complete'}
 						</Button>{/if}
-					{#if skipped}{@render avoidAction(skipped)}{/if}
-					{#if exclusion}<p role="status">{exclusion}</p>{/if}
 				{/if}
 				{#if !timer}
 					{#if campaign}<p>
@@ -1576,7 +1529,6 @@
 					</p>{/if}
 			{/snippet}
 		{/if}
-		{#if storageFailed}<p role="alert">{m.goal_storage_error()}</p>{/if}
 	</div>
 </section>
 
@@ -1702,8 +1654,7 @@
 	:global(body:has(#prototype-action)) .hud {
 		padding-top: calc(1.5rem + max(var(--gutter), env(safe-area-inset-top)));
 	}
-	.pane,
-	.hud [role='alert'] {
+	.pane {
 		border: 1px solid rgb(205 224 238 / 12%);
 		width: min(100%, var(--deck));
 		border-radius: 1rem;
@@ -1757,9 +1708,11 @@
 		height: 0.25rem;
 	}
 	@container (max-width: 23rem) {
-		.transport,
-		.tools {
+		.transport {
 			gap: 0;
+		}
+		.tools {
+			gap: 0.375rem;
 		}
 		.tools :global(button:last-child) {
 			padding-inline: 0.5rem;
@@ -1772,6 +1725,9 @@
 		}
 		.tools :global(button:last-child) {
 			padding-inline: 0.25rem;
+		}
+		.tools :global(button:last-child svg) {
+			display: none;
 		}
 	}
 	.circuit {
@@ -1805,11 +1761,6 @@
 	.identity {
 		margin-top: auto;
 		gap: 0.35rem;
-	}
-	.identity.choosing {
-		max-height: 58dvh;
-		overflow-y: auto;
-		text-align: center;
 	}
 	.exercise-actions {
 		grid-column: 1 / -1;
@@ -1864,14 +1815,6 @@
 		max-height: 58dvh;
 		overflow-y: auto;
 	}
-	.alternative {
-		display: grid;
-		grid-template-columns: 30% minmax(0, 1fr);
-		gap: 0.5rem;
-	}
-	.alternative :global(.docked .poses) {
-		height: 4.5rem;
-	}
 	.options p {
 		font-size: 0.8rem;
 		padding: 0.2rem;
@@ -1909,7 +1852,7 @@
 		.circuit {
 			order: -1;
 		}
-		.identity:not(.choosing) :global(.docked) {
+		.identity :global(.docked) {
 			grid-area: 1 / 1;
 			width: 27vw;
 		}
@@ -1936,7 +1879,7 @@
 		.hud:has(.expanded):has(.identity) .demonstration {
 			display: none;
 		}
-		.hud:not(.timer) .identity:not(.choosing) {
+		.hud:not(.timer) .identity {
 			grid-template-columns: auto minmax(0, 1fr);
 		}
 	}

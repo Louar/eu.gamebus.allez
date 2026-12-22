@@ -35,6 +35,40 @@
 	const open = $derived(focused && matches.length > 0);
 	const invalid = $derived(restrictToSuggestions && !!query.trim() && !matches.length);
 
+	function floatList(list: HTMLElement) {
+		if (!open) return;
+		const input = document.getElementById(id)!;
+		const field = input.parentElement!;
+		const viewport = window.visualViewport;
+		function position() {
+			const { left, width } = field.getBoundingClientRect();
+			const { top, bottom } = input.getBoundingClientRect();
+			const start = viewport?.offsetTop ?? 0;
+			const below = start + (viewport?.height ?? innerHeight) - bottom;
+			const above = top - start;
+			const flip = below < 180 && above > below;
+			list.style.left = `${left}px`;
+			list.style.width = `${width}px`;
+			list.style.maxHeight = `${Math.max(0, Math.min(220, (flip ? above : below) - 16))}px`;
+			list.style.top = `${flip ? top - list.offsetHeight - 8 : bottom + 8}px`;
+		}
+		list.showPopover();
+		position();
+		const observer = new ResizeObserver(position);
+		observer.observe(field);
+		observer.observe(list);
+		const controller = new AbortController();
+		const options = { capture: true, signal: controller.signal };
+		window.addEventListener('scroll', position, options);
+		viewport?.addEventListener('resize', position, options);
+		viewport?.addEventListener('scroll', position, options);
+		return () => {
+			controller.abort();
+			observer.disconnect();
+			list.hidePopover();
+		};
+	}
+
 	async function reveal() {
 		await tick();
 		if (open)
@@ -82,7 +116,7 @@
 		<Badge variant="secondary" class="h-auto max-w-full py-1">
 			<button
 				type="button"
-				class="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-sm whitespace-normal focus-visible:outline-ring"
+				class="inline-flex min-h-8 min-w-0 cursor-pointer items-center gap-2 rounded-sm text-base whitespace-normal focus-visible:outline-ring"
 				aria-label={removeLabel(tag)}
 				onclick={() => {
 					value = value.filter((t) => t !== tag);
@@ -90,7 +124,7 @@
 					void reveal();
 				}}
 			>
-				{tag}<X size={12} aria-hidden="true" />
+				{tag}<X size={20} aria-hidden="true" />
 			</button>
 		</Badge>
 	{/each}
@@ -115,7 +149,7 @@
 			focused = false;
 			query = '';
 		}}
-		class="h-7 min-w-0 flex-[1_1_9rem] bg-transparent px-1.5 text-base outline-none placeholder:text-muted-foreground md:text-sm"
+		class="h-10 min-w-0 flex-[1_1_9rem] appearance-none border-0! bg-transparent px-1.5 text-base shadow-none! ring-0! outline-none! placeholder:text-muted-foreground"
 	/>
 </div>
 {#if invalid}<span role="status" class="text-sm text-muted-foreground">{invalidLabel}</span>{/if}
@@ -124,8 +158,9 @@
 	role="listbox"
 	aria-multiselectable="true"
 	aria-label={placeholder}
-	hidden={!open}
-	class="max-h-40 w-full overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+	popover="manual"
+	{@attach floatList}
+	class="fixed inset-auto m-0 overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-base text-popover-foreground shadow-md"
 >
 	{#each matches as match, i (match)}
 		<button

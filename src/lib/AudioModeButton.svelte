@@ -60,7 +60,8 @@
 		<Field.Label for={id} class="flex-1">{m.audio_mode()}</Field.Label>
 		<Select.Root type="single" {items} value={mode} onValueChange={select}>
 			<Select.Trigger {id} aria-label={m.audio_mode()} class="min-h-11 max-w-[68%] min-w-0">
-				<Select.Value />
+				<ModeIcon aria-hidden="true" />
+				<span class="sr-only">{labels[mode]}</span>
 			</Select.Trigger>
 			<Select.Content align="end" class="w-72 max-w-[90vw]">
 				<Select.Group>
