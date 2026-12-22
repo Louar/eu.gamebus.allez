@@ -13,14 +13,14 @@ Feature: Portable minimal workout paths on a static Pages site
     When I reload the shared workout path
     Then I can preview the timed squat before enabling the camera
 
-  Scenario: An omitted prescription generates a shareable workout
+  Scenario: An omitted prescription generates a previewable workout
     Given I open minimal workouts without a prescription
-    Then I get a shareable circuit with three exercises
+    Then I get a preview with three exercises
     When I reload the shared workout path
-    Then the generated circuit remains available for practice
+    Then the generated circuit remains available
 
-  Scenario: The bare workout path draws exercises rather than using the fixed planner circuit
-    Then different random draws at the bare workout path produce different exercise lists
+  Scenario: The bare workout path offers the recommendation preview
+    Then the bare workout path offers the standing recommendation
 
   Scenario: A malformed prescription does not silently start a random workout
     Given I visit a minimal workout path with invalid encoding
@@ -39,11 +39,11 @@ Feature: Portable minimal workout paths on a static Pages site
       | 844   | 390    |
       | 1440  | 900    |
 
-  Scenario Outline: Practice uses the same uncluttered layout
+  Scenario Outline: The ready stage uses the same uncluttered layout
     Given my screen is <width> by <height> and I prefer reduced motion
     And I open a minimal timed squat link as a new visitor
-    When I enable the camera for practice
-    Then the practice cards and controls fit the viewport
+    When I enter the workout without starting the countdown
+    Then the ready stage cards and controls fit the viewport
 
     Examples:
       | width | height |

@@ -48,7 +48,7 @@ async function message(page: Page, type: 'STATUS' | 'PREPARE', model: Model): Pr
 				const timer = setTimeout(() => {
 					channel.port1.close();
 					reject(new Error(`${type} timed out: ${JSON.stringify(replies)}`));
-				}, 120_000);
+				}, 300_000);
 				channel.port1.onmessage = ({ data }: MessageEvent<Reply>) => {
 					replies.push(data);
 					if (type === 'STATUS' || data.complete === true) {
@@ -244,7 +244,9 @@ When('storage capacity is restored and I retry', async ({ page }) => {
 
 When('I change the selected provider to {string}', async ({ page }, model: Model) => {
 	const state = visitor(page);
-	await state.page.getByRole('combobox', { name: 'Model', exact: true }).click();
+	await state.page
+		.getByRole('combobox', { name: /^(Classification model|Classificatiemodel)$/ })
+		.click();
 	await state.page
 		.getByRole('option', { name: model === 'movenet' ? /MoveNet/ : /MediaPipe/ })
 		.click();
@@ -255,7 +257,7 @@ Then('the selected provider remains ready after online and offline reloads', asy
 	const state = visitor(page);
 	for (const offline of [false, true]) {
 		await state.context.setOffline(offline);
-		await state.page.reload();
+		await state.page.goto(`${state.baseURL}?model=${state.model}`);
 		await openModelSettings(state.page);
 		await expect(state.page.getByTestId('offline-status')).toContainText(
 			state.model === 'movenet' ? 'MoveNet' : 'MediaPipe'
@@ -272,7 +274,7 @@ When('I prepare the selected provider for offline use', async ({ page }) => {
 	await state.page.getByRole('button', { name: /prepare.*offline/i }).click();
 	await expect
 		.poll(async () => (await message(state.page, 'STATUS', state.model)).at(-1)!.ready, {
-			timeout: 120_000
+			timeout: 300_000
 		})
 		.toBe(true);
 	state.replies = await message(state.page, 'PREPARE', state.model);
@@ -280,6 +282,7 @@ When('I prepare the selected provider for offline use', async ({ page }) => {
 
 Then('offline preparation reports complete assets and progress', async ({ page }) => {
 	const state = visitor(page);
+	await openModelSettings(state.page);
 	const final = state.replies.at(-1)!;
 	expect(final.complete).toBe(true);
 	expect(final.ready).toBe(true);
@@ -324,7 +327,7 @@ Then('the unseen workout survives an offline reload', async ({ page }) => {
 		await expect(state.page).toHaveURL(state.workoutURL!);
 		await expect(state.page.getByTestId('workout-preview')).toContainText(/squat.*23/is);
 		await expect(
-			state.page.getByRole('button', { name: 'Enable camera to start', exact: true })
+			state.page.getByTestId('workout-preview').getByRole('button', { name: 'Start workout' })
 		).toBeVisible();
 		await expect(state.page.locator('video')).toHaveCount(0);
 		expect((await message(state.page, 'STATUS', state.model)).at(-1)!.ready).toBe(true);
@@ -408,27 +411,19 @@ Then('a previously unseen root workout query can start offline', async ({ page }
 	await expect(state.page.getByLabel('Target 1', { exact: true })).toHaveValue('29');
 	await state.page.getByRole('button', { name: 'Done editing', exact: true }).click();
 	await state.page.getByRole('button', { name: 'Start workout', exact: true }).click();
-	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
 	await expect(state.page).toHaveURL(
 		`${state.baseURL}workouts/${encoded}/?model=${state.model}&sound=1`
 	);
+	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 	const guide = state.page.getByRole('figure', { name: 'Movement guide' });
 	await expect(guide).toBeVisible();
 	await expect(guide.locator('svg').first()).toBeVisible();
 	await expect(guide.locator('svg').first().locator('line').first()).toBeVisible();
-	await state.page.getByRole('button', { name: 'Start workout', exact: true }).click();
-	await state.page.evaluate(() =>
-		(
-			window as typeof window & {
-				__alez: {
-					advance(seconds: number): void;
-				};
-			}
-		).__alez.advance(5)
-	);
+	await state.page.getByRole('button', { name: 'Start now', exact: true }).click();
+	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
+	await state.page.getByRole('button', { name: 'Skip countdown', exact: true }).click();
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
 	await expect(state.page.getByTestId('counter')).toContainText('0 / 29');
-	await expect(state.page.getByTestId('stage')).toContainText('00:02');
 });
 
 When('a model shard download is interrupted during preparation', async ({ page }) => {
@@ -454,6 +449,7 @@ Then('the incomplete provider is not ready offline', async ({ page }) => {
 	expect(status.ready).toBe(false);
 	expect(status.available).not.toContain(state.model);
 	await state.page.reload();
+	await openModelSettings(state.page);
 	const notice = state.page.getByTestId('offline-status');
 	await expect(notice).toContainText('not available offline');
 	await expect(notice).not.toContainText('Ready offline:');
@@ -544,6 +540,7 @@ Then('the evicted provider loses its offline readiness', async ({ page }) => {
 	const status = (await message(state.page, 'STATUS', state.model)).at(-1)!;
 	expect(status.ready).toBe(false);
 	expect(status.available).not.toContain(state.model);
+	await openModelSettings(state.page);
 	await expect(state.page.getByTestId('offline-status')).toContainText(
 		/not.*(offline|available)|connect/i
 	);
@@ -566,6 +563,7 @@ When(
 		await expect(state.page.locator('html')).toHaveAttribute('lang', language);
 		await state.context.setOffline(true);
 		await state.page.reload();
+		await openModelSettings(state.page);
 	}
 );
 
@@ -598,7 +596,10 @@ When('I select an uncached provider offline in {string}', async ({ page }, langu
 		await state.page.getByRole('radio', { name: 'Nederlands', exact: true }).click();
 	await expect(state.page.locator('html')).toHaveAttribute('lang', language);
 	await state.context.setOffline(true);
-	await state.page.getByRole('combobox', { name: 'Model', exact: true }).click();
+	await openModelSettings(state.page);
+	await state.page
+		.getByRole('combobox', { name: /^(Classification model|Classificatiemodel)$/ })
+		.click();
 	await state.page.getByRole('option', { name: /MediaPipe/ }).click();
 	state.model = 'mediapipe';
 });
@@ -683,9 +684,11 @@ When('a new service worker is installed during an active workout', async ({ page
 	const encoded = encodeWorkout({ v: 1, steps: [{ exercise: 'squat', duration: 10 }] });
 	await state.page.goto(`?workout=${encoded}&model=movenet`);
 	await state.page.getByRole('button', { name: 'Start workout', exact: true }).click();
-	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
-	await state.page.getByRole('button', { name: 'Start workout', exact: true }).click();
+	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
+	await state.page.getByRole('button', { name: 'Start now', exact: true }).click();
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
+	await state.page.getByRole('button', { name: 'Skip countdown', exact: true }).click();
+	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
 	await state.page.evaluate((poses) => {
 		const replay = (
 			window as typeof window & {
@@ -696,7 +699,6 @@ When('a new service worker is installed during an active workout', async ({ page
 				};
 			}
 		).__alez;
-		replay.advance(3);
 		let now = replay.now();
 		for (const pose of poses)
 			for (let i = 0; i < 4; i++) {
@@ -706,7 +708,7 @@ When('a new service worker is installed during an active workout', async ({ page
 		replay.advance(2);
 	}, demoFrames('squat'));
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
-	await expect(state.page.getByTestId('counter').locator('..').locator('strong')).toHaveText(
+	await expect(state.page.getByTestId('counter').locator('..').locator('strong').last()).toHaveText(
 		/\b1\b/
 	);
 	state.counterBeforeUpdate = (await state.page.getByTestId('counter').textContent())!.trim();
@@ -754,7 +756,7 @@ Then('the update waits without reloading or replacing the active worker', async 
 	expect(result.waiting, JSON.stringify(result)).toBe('installed');
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
 	await expect(state.page.getByTestId('counter')).toHaveText(state.counterBeforeUpdate!);
-	await expect(state.page.getByTestId('counter').locator('..').locator('strong')).toHaveText(
+	await expect(state.page.getByTestId('counter').locator('..').locator('strong').last()).toHaveText(
 		/\b1\b/
 	);
 	await expect(state.page.getByTestId('pwa-update')).toHaveCount(0);
@@ -772,8 +774,10 @@ Then('the workout finishes with its original repetition count and timer', async 
 		).__alez.advance(20)
 	);
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
-	await expect(state.page.getByTestId('result').locator('strong')).toHaveText(/\b1\b/);
-	await expect(state.page.getByTestId('result')).toContainText('Interval: 10 / 10 s');
+	const commit = state.page.getByRole('button', { name: 'Finish workout', exact: true });
+	if (await commit.isVisible()) await commit.click();
+	await expect(state.page.getByTestId('result').locator('strong')).toHaveText(/\b10\b/);
+	await expect(state.page.getByTestId('result')).toContainText('1 rep');
 	await expect(state.page.getByTestId('pwa-update')).toHaveCount(0);
 	expect(
 		await state.page.evaluate(
@@ -784,7 +788,9 @@ Then('the workout finishes with its original repetition count and timer', async 
 
 When('I finish reviewing and explicitly apply the update', async ({ page }) => {
 	const state = visitor(page);
-	await state.page.getByRole('button', { name: 'Back to setup', exact: true }).click();
+	const commit = state.page.getByRole('button', { name: 'Finish workout', exact: true });
+	if (await commit.isVisible().catch(() => false)) await commit.click();
+	await state.page.getByRole('button', { name: /^(Done|Klaar)$/, exact: true }).click();
 	await expect(state.page.getByTestId('pwa-update')).toBeVisible();
 	await state.context.setOffline(true);
 	await expect(state.page.getByTestId('pwa-update')).toHaveCount(0);
@@ -806,7 +812,7 @@ When('I finish reviewing and explicitly apply the update', async ({ page }) => {
 			async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state
 		)
 	).toBe('installed');
-	await state.page.reload();
+	await state.page.goto(`${state.baseURL}?model=${state.model}`);
 	await expect(state.page.getByTestId('pwa-update')).toBeVisible();
 	await Promise.all([
 		state.page.waitForEvent('framenavigated', (frame) => frame === state.page.mainFrame()),

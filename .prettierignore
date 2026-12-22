@@ -11,6 +11,7 @@ bun.lockb
 # Imported research, registry components and tool-managed files
 /_INPUT/
 /.agents/
+/.kilo/
 /.github/skills/
 /project.inlang/
 /skills-lock.json

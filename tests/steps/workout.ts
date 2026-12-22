@@ -20,8 +20,8 @@ const stage = (page: Page, name: string) =>
 	expect(page.getByTestId('stage')).toHaveAttribute('data-stage', name);
 
 Then('the movement guide explains alternating pairs and camera placement', async ({ page }) => {
-	await button(page, 'Movement guide').click();
-	const guide = page.getByRole('dialog', { name: 'Movement guide' });
+	await button(page, 'Exercise instructions').click();
+	const guide = page.getByRole('dialog');
 	await expect(guide).toContainText('both arms and legs are visible');
 	await expect(guide).toContainText('One left-and-right pair counts as one rep');
 	await page.keyboard.press('Escape');
@@ -64,16 +64,33 @@ AfterScenario(async ({ page }) => {
 async function openCircuit(page: Page, steps: unknown[], options: Record<string, unknown> = {}) {
 	const link = Buffer.from(JSON.stringify({ v: 1, steps, ...options })).toString('base64url');
 	await page.goto(`?workout=${link}`);
-	await expect(button(page, 'Start workout')).toBeVisible();
+	await expect(page.getByTestId('planner-start').getByRole('button')).toBeVisible();
 }
 async function advance(page: Page, seconds: number) {
 	await page.evaluate((seconds) => (window as ReplayWindow).__alez.advance(seconds), seconds);
 }
-async function start(page: Page, dutch = false) {
+// Planner entries click through the preview only when one is shown before the live stage.
+async function enterLive(page: Page, dutch = false) {
 	await button(page, dutch ? 'Start training' : 'Start workout').click();
+	const previewStart = page
+		.getByTestId('workout-preview')
+		.getByRole('button', { name: dutch ? 'Workout starten' : 'Start workout', exact: true });
+	const direct = await previewStart
+		.waitFor({ state: 'visible', timeout: 3000 })
+		.then(() => true)
+		.catch(() => false);
+	if (direct) await previewStart.click();
+	await stage(page, 'ready');
+}
+async function beginCountdown(page: Page, dutch = false) {
+	await button(page, dutch ? 'Nu starten' : 'Start now').click();
 	await stage(page, 'countdown');
-	await advance(page, 3);
+	await button(page, dutch ? 'Aftellen overslaan' : 'Skip countdown').click();
 	await stage(page, 'exercise');
+}
+async function start(page: Page, dutch = false) {
+	await enterLive(page, dutch);
+	await beginCountdown(page, dutch);
 }
 async function poses(exercise: string) {
 	const { demoFrames } = await import('../../src/lib/motion');
@@ -144,10 +161,14 @@ Given(
 		);
 	}
 );
-When('I start the workout after practice', async ({ page }) => {
-	await button(page, 'Start workout').click();
-	await stage(page, 'practice');
+When('I start the live workout', async ({ page }) => {
 	await start(page);
+});
+When('I disable camera tracking', async ({ page }) => {
+	await page
+		.getByTestId('session-controls')
+		.getByRole('button', { name: 'Camera tracking' })
+		.click();
 });
 When('I perform {int} cycle(s) of {string}', async ({ page }, cycles: number, exercise: string) => {
 	const frames = await poses(exercise);
@@ -182,7 +203,7 @@ Then('the form quality indicator includes {string}', async ({ page }, text: stri
 	await expect(page.getByTestId('quality-score')).toContainText(text);
 });
 Then('the interval repetition count reads {string}', async ({ page }, text: string) => {
-	await expect(page.getByTestId('counter').locator('..').getByRole('strong')).toHaveText(text);
+	await expect(page.getByTestId('counter').locator('..').locator('strong').last()).toHaveText(text);
 });
 Then('I see feedback {string}', async ({ page }, text: string) => {
 	await expect(page.getByTestId('feedback')).toContainText(text);
@@ -200,7 +221,7 @@ Then('the lost tracking overlay is hidden', async ({ page }) => {
 	await expect(page.getByTestId('tracking-warning')).toHaveCount(0);
 });
 Then('the circuit clock shows {string}', async ({ page }, text: string) => {
-	await expect(page.getByTestId('circuit-clock')).toContainText(text);
+	await expect(page.getByTestId('workout-clock')).toContainText(text);
 });
 Then('a {int}-second rest precedes {string}', async ({ page }, seconds: number, next: string) => {
 	await stage(page, 'rest');
@@ -211,6 +232,12 @@ Then('a {int}-second rest precedes {string}', async ({ page }, seconds: number, 
 });
 Then('I see the summary with {int} result(s)', async ({ page }, results: number) => {
 	await stage(page, 'summary');
+	// The recap first asks to finish; the breakdown appears once the workout is committed.
+	const commit = page.getByRole('button', {
+		name: /^(Finish workout|Training afronden)$/,
+		exact: true
+	});
+	if (await commit.isVisible()) await commit.click();
 	await expect(page.getByTestId('result')).toHaveCount(results);
 });
 Then('the result includes {string}', async ({ page }, text: string) => {
@@ -223,16 +250,12 @@ When('I background the page for {int} seconds', async ({ page }, seconds: number
 		replay.advance(seconds);
 		replay.visibility(false);
 	}, seconds);
-	if ((await button(page, 'Pause').getAttribute('aria-pressed')) === 'true') {
-		await button(page, 'Pause').click();
-		await page.getByRole('menuitem', { name: 'Resume', exact: true }).click();
-	}
+	if (await button(page, 'Resume').isVisible()) await button(page, 'Resume').click();
 });
 When('I pause the workout for {int} seconds', async ({ page }, seconds: number) => {
 	await button(page, 'Pause').click();
 	await advance(page, seconds);
-	await button(page, 'Pause').click();
-	await page.getByRole('menuitem', { name: 'Resume', exact: true }).click();
+	await button(page, 'Resume').click();
 });
 When('I remember the current detector request', async ({ page }) => {
 	oldRequest.set(page, await page.evaluate(() => (window as ReplayWindow).__alez.epoch()));
@@ -247,10 +270,12 @@ Given('I open setup without a workout link', async ({ page }) => {
 	await page.goto('./');
 });
 Then('setup offers both local models', async ({ page }) => {
-	const model = page.getByRole('combobox', { name: 'Model', exact: true });
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await page.getByRole('button', { name: 'Advanced' }).click();
+	const model = page.getByRole('combobox', { name: 'Classification model', exact: true });
 	await expect(model).toBeVisible();
 	await model.click();
-	await expect(page.getByRole('option')).toHaveText([/MediaPipe.*Full/i, /MoveNet.*Thunder/i]);
+	await expect(page.getByRole('option')).toHaveText([/MediaPipe/, /MoveNet/]);
 	await page.keyboard.press('Escape');
 	await expect(page.locator('html')).not.toHaveAttribute('data-camera-requested', 'true');
 });
@@ -269,18 +294,11 @@ Then('the model and runtime files are served under the repository path', async (
 		await response.dispose();
 	}
 });
-When('I practise {string}', async ({ page }, exercise: string) => {
-	await button(page, 'Start workout').click();
-	await stage(page, 'practice');
-	await button(page, 'Practice exercise').click();
-	await page
-		.getByRole('option')
-		.and(page.locator(`[data-exercise="${exercise}"]`))
-		.first()
-		.click();
+When('I enter the workout without starting the countdown', async ({ page }) => {
+	await enterLive(page);
 });
-When('I leave practice and start the countdown', async ({ page }) => {
-	await start(page);
+When('I start the countdown', async ({ page }) => {
+	await beginCountdown(page);
 });
 Given(
 	'my screen is {int} by {int} and I prefer reduced motion',
@@ -318,7 +336,7 @@ When(
 		await page.getByLabel('Target 1', { exact: true }).fill(String(target));
 		await button(page, 'Done editing').click();
 		await button(page, 'Start workout').click();
-		await stage(page, 'practice');
+		await expect(page).toHaveURL(/workouts\/[\w-]+\/\?/);
 		const url = new URL(page.url());
 		expect(url.origin).toBe(new URL(baseURL!).origin);
 		expect(url.pathname).toBe(
@@ -333,7 +351,9 @@ When(
 	'I open the address-bar link and return to setup without enabling the camera',
 	async ({ page }) => {
 		await page.goto(shared.get(page)!);
-		await expect(button(page, 'Enable camera to start')).toBeVisible();
+		await expect(
+			page.getByTestId('workout-preview').getByRole('button', { name: 'Start workout' })
+		).toBeVisible();
 		await expect(page.locator('video')).toHaveCount(0);
 		await page.getByRole('link', { name: 'Back to setup', exact: true }).click();
 	}
@@ -341,15 +361,13 @@ When(
 Then(
 	'the editable target is {int} reps of {string}',
 	async ({ page }, target: number, exercise: string) => {
-		await button(page, 'Edit circuit').click();
+		if (await button(page, 'Edit circuit').isVisible()) await button(page, 'Edit circuit').click();
 		await expect(page.getByLabel('Target 1', { exact: true })).toHaveValue(String(target));
-		await expect(button(page, 'Exercise 1')).toHaveAttribute('data-exercise', exercise);
-		await page.getByRole('combobox', { name: 'Target type 1', exact: true }).click();
-		await expect(page.getByRole('option', { selected: true })).toHaveAttribute(
-			'data-value',
-			'reps'
+		const type = page.getByRole('combobox', { name: 'Target type 1', exact: true });
+		await expect(type).toContainText(/repetitions|reps/i);
+		await expect(button(page, 'Exercise 1')).toContainText(
+			new RegExp(exercise.replace(/-/g, ' '), 'i')
 		);
-		await page.keyboard.press('Escape');
 	}
 );
 When('I switch setup to Dutch', async ({ page }) => {
@@ -357,30 +375,19 @@ When('I switch setup to Dutch', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Trainingsschema', exact: true })).toBeVisible();
 	await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
 });
-When('I open Dutch practice for {string}', async ({ page }, exercise: string) => {
-	await button(page, 'Start training').click();
-	await stage(page, 'practice');
-	await button(page, 'Oefening uitproberen').click();
-	await page
-		.getByRole('option')
-		.and(page.locator(`[data-exercise="${exercise}"]`))
-		.first()
-		.click();
+When('I enter the Dutch workout without starting the countdown', async ({ page }) => {
+	await enterLive(page, true);
 });
-Then('the practice counter shows one repetition', async ({ page }) => {
-	await expect(page.getByTestId('counter')).toContainText(/\b1\b/);
-});
-When('I start the Dutch workout', async ({ page }) => {
-	await start(page, true);
+When('I start the Dutch countdown', async ({ page }) => {
+	await beginCountdown(page, true);
 });
 Then('I can pause and resume in Dutch', async ({ page }) => {
 	await button(page, 'Pauzeren').click();
-	await button(page, 'Pauzeren').click();
-	await expect(page.getByRole('menuitem', { name: 'Afronden', exact: true })).toBeVisible();
-	await page.getByRole('menuitem', { name: 'Hervatten', exact: true }).click();
+	await expect(button(page, 'Afronden')).toBeVisible();
+	await button(page, 'Hervatten').click();
 	await expect(button(page, 'Pauzeren')).toBeVisible();
 });
 Then('the Dutch summary reports the squat result', async ({ page }) => {
-	await expect(page.getByTestId('result')).toContainText('2 / 2');
+	await expect(page.getByTestId('result')).toContainText(/2 (reps|herhalingen)/);
 	await expect(page.getByTestId('stage')).toContainText(/ronde/i);
 });

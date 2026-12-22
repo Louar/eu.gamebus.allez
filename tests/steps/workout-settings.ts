@@ -1,31 +1,31 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 import { encodeWorkout } from '../../src/lib/workout';
 
 const { Given, When, Then } = createBdd();
+const advance = (page: Page, seconds: number) =>
+	page.evaluate(
+		(s) => (window as typeof window & { __alez: { advance(s: number): void } }).__alez.advance(s),
+		seconds
+	);
 
 Then('I can mute sound in the preview settings', async ({ page }) => {
 	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	const sound = page.getByRole('menuitemcheckbox', { name: 'Sound cues', exact: true });
-	await expect(sound).toBeChecked();
+	const sound = page.getByRole('combobox', { name: 'Sound mode' });
+	await expect(sound).toContainText(/Cues only|Cues and spoken coaching/);
 	await sound.click();
-	await expect(sound).not.toBeChecked();
+	await page.getByRole('option', { name: 'Silent' }).click();
+	await expect(sound).toContainText('Silent');
 	await page.keyboard.press('Escape');
 });
 
-Then('I can toggle sound from the live settings', async ({ page }) => {
-	await expect(page.getByRole('button', { name: 'Sound cues', exact: true })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	const sound = page.getByRole('menuitemcheckbox', { name: 'Sound cues', exact: true });
-	await expect(sound).toHaveAttribute('aria-checked', 'false');
-	await sound.click();
-	await expect(sound).toBeChecked();
-	await sound.click();
-	await expect(sound).not.toBeChecked();
-	await sound.click();
-	await expect(sound).toBeChecked();
-	await page.keyboard.press('Escape');
-	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
+Then('I can toggle sound from the live controls', async ({ page }) => {
+	const audio = page.getByTestId('session-controls').getByRole('button', { name: /^Sound mode/ });
+	await expect(audio).toHaveAccessibleName('Sound mode: Silent');
+	const before = (await audio.getAttribute('aria-label'))!;
+	await audio.click();
+	await expect(audio).not.toHaveAccessibleName(before);
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 });
 
 Given('a workout with two available cameras', async ({ page }) => {
@@ -46,79 +46,36 @@ Given('a workout with two available cameras', async ({ page }) => {
 	await expect(page.getByTestId('workout-preview')).toBeVisible();
 });
 
-Then('I can select a camera and model from the preview settings', async ({ page }) => {
+Then('I can select the model from the preview settings', async ({ page }) => {
 	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Camera', exact: true }).click();
-	await page.getByRole('menuitemradio', { name: 'USB camera', exact: true }).click();
-	await expect(page.getByRole('button', { name: 'Settings' })).toHaveAttribute(
-		'aria-expanded',
-		'false'
-	);
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Model', exact: true }).click();
-	await page.getByRole('menuitemradio', { name: /MoveNet/ }).click();
+	await page.getByRole('button', { name: 'Advanced' }).click();
+	await page.getByRole('combobox', { name: 'Classification model' }).click();
+	await page.getByRole('option', { name: /MoveNet/ }).click();
+	await page.keyboard.press('Escape');
 	await expect(page).toHaveURL(/model=movenet/);
-	await expect(page.getByRole('button', { name: 'Settings' })).toHaveAttribute(
-		'aria-expanded',
-		'false'
-	);
 	await expect(page.getByTestId('workout-preview')).toBeVisible();
 	await expect(page.locator('video')).toHaveCount(0);
 });
 
-When('I enter practice with the selected settings', async ({ page }) => {
-	await page.getByRole('button', { name: /Enable camera/ }).click();
-	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
+When('I enter the workout', async ({ page }) => {
+	await page.getByTestId('workout-preview').getByRole('button', { name: 'Start workout' }).click();
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 });
 
-Then('I can change settings without leaving practice', async ({ page }) => {
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Camera', exact: true }).click();
-	await expect(page.getByRole('menuitemradio', { name: 'USB camera' })).toHaveAttribute(
-		'aria-checked',
-		'true'
-	);
-	await page.getByRole('menuitemradio', { name: 'Front camera' }).click();
-	await expect(page.getByRole('button', { name: 'Settings' })).toHaveAttribute(
-		'aria-expanded',
-		'false'
-	);
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Model', exact: true }).click();
-	await expect(page.getByRole('menuitemradio', { name: /MoveNet/ })).toHaveAttribute(
-		'aria-checked',
-		'true'
-	);
-	await page.getByRole('menuitemradio', { name: /MediaPipe/ }).click();
-	await expect(page).toHaveURL(/model=mediapipe/);
-	await expect(page.getByRole('button', { name: 'Settings' })).toHaveAttribute(
-		'aria-expanded',
-		'false'
-	);
-	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'practice');
+Then('changing tracking and audio keeps the workout position', async ({ page }) => {
+	await page.getByRole('button', { name: 'Start now' }).click();
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
+	await page.getByRole('button', { name: 'Skip countdown' }).click();
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
+	await advance(page, 5);
+	await expect(page.getByTestId('workout-clock')).toContainText('00:05');
+	await page.getByRole('button', { name: 'Camera tracking' }).click();
+	await advance(page, 5);
+	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
+	await expect(page.getByTestId('workout-clock')).toContainText('00:10');
+	await page
+		.getByTestId('session-controls')
+		.getByRole('button', { name: /^Sound mode/ })
+		.click();
 	await expect(page.getByTestId('session-controls')).toBeInViewport({ ratio: 1 });
-});
-
-Then('changing the model pauses the workout without discarding progress', async ({ page }) => {
-	const advance = (seconds: number) =>
-		page.evaluate((seconds) => {
-			(window as typeof window & { __alez: { advance(seconds: number): void } }).__alez.advance(
-				seconds
-			);
-		}, seconds);
-	await page.getByRole('button', { name: 'Start workout', exact: true }).click();
-	await advance(5);
-	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
-	await expect(page.getByTestId('workout-clock')).toHaveText('00:02');
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Model', exact: true }).click();
-	await page.getByRole('menuitemradio', { name: /MediaPipe/ }).click();
-	await expect(page).toHaveURL(/model=mediapipe/);
-	await advance(5);
-	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
-	await expect(page.getByTestId('workout-clock')).toHaveText('00:02');
-	await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveAttribute(
-		'aria-pressed',
-		'true'
-	);
 });

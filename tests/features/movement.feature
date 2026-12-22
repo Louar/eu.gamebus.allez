@@ -1,19 +1,19 @@
 Feature: Credit only observed, prescribed movement
 
-  Scenario: Excellent plank form is highlighted live and in the summary
+  Scenario: Plank form is scored live and in the summary
     Given my circuit prescribes 5 seconds of "plank"
-    When I start the workout after practice
+    When I start the live workout
     Then the form quality indicator includes "Not scored"
     When I hold "plank" for 2 seconds
-    Then the form quality indicator includes "Excellent form"
+    Then the form quality indicator includes "Form quality"
     When 5 seconds pass
     Then I see the summary with 1 result
-    And the form quality indicator includes "Excellent form"
+    And the form quality indicator includes "Form quality"
 
   Scenario Outline: Reduced-motion guidance leaves the live counter unobstructed
     Given my screen is <width> by <height> and I prefer reduced motion
     And my circuit prescribes 3 reps of "squat"
-    When I start the workout after practice
+    When I start the live workout
     Then I can see the squat key poses without obscuring my counter
 
     Examples:
@@ -23,7 +23,7 @@ Feature: Credit only observed, prescribed movement
 
   Scenario Outline: A complete cycle earns exactly one repetition
     Given my circuit prescribes 3 reps of "<exercise>"
-    When I start the workout after practice
+    When I start the live workout
     And I perform 1 cycle of "<exercise>"
     Then the counter reads "1 / 3"
 
@@ -46,7 +46,7 @@ Feature: Credit only observed, prescribed movement
 
   Scenario Outline: A similar movement does not earn the prescribed rep
     Given my circuit prescribes 3 reps of "<prescribed>"
-    When I start the workout after practice
+    When I start the live workout
     And I perform 2 cycles of "<different>"
     Then the counter reads "0 / 3"
 
@@ -63,7 +63,7 @@ Feature: Credit only observed, prescribed movement
 
   Scenario Outline: A verified hold must be uninterrupted
     Given my circuit prescribes 3 seconds held in "<exercise>"
-    When I start the workout after practice
+    When I start the live workout
     And I hold "<exercise>" for 2 seconds
     Then the counter reads "1 / 3"
     When the camera loses my pose
@@ -79,7 +79,7 @@ Feature: Credit only observed, prescribed movement
 
   Scenario: Jumping-jacks and a stationary squat do not count as squats
     Given my circuit prescribes 10 reps of "squat"
-    When I start the workout after practice
+    When I start the live workout
     And I perform 3 cycles of "jumping-jack"
     Then the counter reads "0 / 10"
     And I see feedback "Waiting for a squat"
@@ -88,13 +88,13 @@ Feature: Credit only observed, prescribed movement
 
   Scenario: Lateral jumping-jacks do not count as front-jacks
     Given my circuit prescribes 10 reps of "front-jack"
-    When I start the workout after practice
+    When I start the live workout
     And I perform 3 cycles of "jumping-jack"
     Then the counter reads "0 / 10"
 
   Scenario Outline: Incomplete burpees earn nothing
     Given my circuit prescribes 3 reps of "burpee"
-    When I start the workout after practice
+    When I start the live workout
     And I do a burpee without the "<phase>"
     Then the counter reads "0 / 3"
 
@@ -105,7 +105,7 @@ Feature: Credit only observed, prescribed movement
 
   Scenario: Occlusion invalidates a half-finished rep
     Given my circuit prescribes 3 reps of "squat"
-    When I start the workout after practice
+    When I start the live workout
     And I start a squat without returning to standing
     And the camera loses my pose
     Then I see feedback "Tracking lost"

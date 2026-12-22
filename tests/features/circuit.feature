@@ -5,12 +5,11 @@ Feature: Follow the prescribed circuit on the static site
     Then setup offers both local models
     And the model and runtime files are served under the repository path
 
-  Scenario: Practising the prescribed exercise does not earn workout reps
+  Scenario: Moving before the countdown does not earn workout reps
     Given my circuit prescribes 3 reps of "squat"
-    When I practise "squat"
+    When I enter the workout without starting the countdown
     And I perform 1 cycle of "squat"
-    Then the practice counter shows one repetition
-    When I leave practice and start the countdown
+    And I start the countdown
     Then the counter reads "0 / 3"
 
   Scenario: Edit a workout and reopen its address-bar link
@@ -21,20 +20,19 @@ Feature: Follow the prescribed circuit on the static site
 
   Scenario: Practice explains camera placement and what counts as a dead bug rep
     Given my circuit prescribes 3 reps of "dead-bug"
-    When I practise "dead-bug"
+    When I enter the workout without starting the countdown
     Then the movement guide explains alternating pairs and camera placement
 
   Scenario: A malformed link opens an actionable setup screen
     Given I open a malformed link
     Then setup shows a link error and an edit action
 
-  Scenario: Practice outside the circuit does not carry into a Dutch workout
+  Scenario: Moving before the countdown does not carry into a Dutch workout
     Given my circuit prescribes 2 reps of "squat"
     When I switch setup to Dutch
-    And I open Dutch practice for "jumping-jack"
+    And I enter the Dutch workout without starting the countdown
     And I perform 1 cycle of "jumping-jack"
-    Then the practice counter shows one repetition
-    When I start the Dutch workout
+    And I start the Dutch countdown
     Then the counter reads "0 / 2"
     And I can pause and resume in Dutch
     When I perform 2 cycles of "squat"
@@ -43,7 +41,7 @@ Feature: Follow the prescribed circuit on the static site
 
   Scenario: Default breaks, explicit breaks and round boundaries
     Given two rounds of one squat, one jumping-jack, a 4-second rest and one sit-up with 2 seconds between exercises
-    When I start the workout after practice
+    When I start the live workout
     And I perform 1 cycle of "squat"
     Then a 2-second rest precedes "Jumping"
     When 2 seconds pass
@@ -62,17 +60,18 @@ Feature: Follow the prescribed circuit on the static site
 
   Scenario: Circuit expiry preserves earned reps and discards an incomplete rep
     Given a 10-second circuit prescribing 5 reps of "squat"
-    When I start the workout after practice
+    When I start the live workout
     Then the circuit clock shows "00:10"
     When I perform 1 cycle of "squat"
     And I start a squat without returning to standing
     And 10 seconds pass
     Then I see the summary with 1 result
-    And the result includes "1 / 5"
+    And the result includes "1 rep"
 
   Scenario: Intervals run without tracking but freeze while backgrounded or paused
     Given my circuit prescribes 10 seconds of "jumping-jack"
-    When I start the workout after practice
+    When I start the live workout
+    And I disable camera tracking
     And the camera loses my pose
     And I background the page for 30 seconds
     Then the counter reads "00:10"
@@ -85,7 +84,7 @@ Feature: Follow the prescribed circuit on the static site
 
   Scenario: Late detector results cannot leak into a repeated exercise
     Given two successive squat intervals of 2 and 10 seconds
-    When I start the workout after practice
+    When I start the live workout
     And I remember the current detector request
     And 2 seconds pass
     And the old request delivers a complete squat
