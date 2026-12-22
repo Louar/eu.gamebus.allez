@@ -9,6 +9,8 @@
 	import Customize from '#lib/Customize.svelte';
 	import { getEmbed } from '#lib/embed.js';
 	import { localDay } from '#lib/goals.js';
+	import { guidance } from '#lib/commitment.js';
+	import { declineReview, reviewPrompt, showReview, type Review } from '#lib/goal-review.js';
 	import {
 		clearAcknowledgements,
 		movedToday,
@@ -67,6 +69,13 @@
 	let tab = $state('today');
 	const tabLabel = $derived(tab === 'today' ? todayLabel : progress);
 	let creatingGoal = $state(false);
+	let upward = $state(false);
+	let review = $state.raw<Review>();
+	function openGoal(open: boolean, increase = false) {
+		upward = increase;
+		creatingGoal = open;
+		review = undefined;
+	}
 	const overview = resolve('goals/#overview');
 	let data = $state.raw<HistoryData>({ workouts: [], goals: [], coverage: [], plans: [] });
 	let now = $state(Date.now());
@@ -330,6 +339,20 @@
 				data = result;
 				saving.set(recording());
 				unavailable = false;
+				const current = goal;
+				const prompt =
+					current && tab === 'today' && !creatingGoal
+						? reviewPrompt(current, today, { tracking: $saving, returning, moved: !!moved }, () =>
+								guidance(current, result, today, undefined, true)
+							)
+						: undefined;
+				// A focus refresh is still the same visible invitation.
+				review =
+					prompt &&
+					((review?.revision === prompt.revision && review.direction === prompt.direction) ||
+						showReview(prompt, today))
+						? prompt
+						: undefined;
 			})
 			.catch(() => (unavailable = true))
 			.finally(() => (ready = true));
@@ -440,7 +463,7 @@
 				{nl ? 'Wil je vaker bewegen?' : 'Want to exercise more regularly?'}
 			</p>
 		{/if}
-		<Dialog.Root bind:open={creatingGoal}>
+		<Dialog.Root bind:open={() => creatingGoal, openGoal}>
 			{#if !goal || tab === 'progress'}<Dialog.Trigger>
 					{#snippet child({ props })}
 						<Button
@@ -468,8 +491,9 @@
 					{data}
 					{today}
 					current={goal}
+					{upward}
 					showSimulation={false}
-					close={() => (creatingGoal = false)}
+					close={() => openGoal(false)}
 					onsaved={() => {
 						duration = undefined;
 						refresh();
@@ -497,7 +521,7 @@
 				}}
 			/>
 		</header>
-		<Tabs.Root bind:value={tab}>
+		<Tabs.Root bind:value={tab} onValueChange={() => (review = undefined)}>
 			<Card.Root
 				class="mx-auto max-w-xl gap-4 rounded-3xl max-sm:py-4"
 				data-testid="stage"
@@ -619,7 +643,7 @@
 											type="button"
 											class="absolute inset-0 cursor-pointer rounded-2xl focus-visible:outline-offset-4 disabled:cursor-not-allowed"
 											aria-label={`${nl ? 'Doel beheren' : 'Manage goal'} · ${requirement(goal)}`}
-											onclick={() => (creatingGoal = true)}
+											onclick={() => openGoal(true)}
 										></button>
 									</div>
 								{/if}
@@ -646,6 +670,47 @@
 										/>
 									</div>
 								</div>
+								{#if review && $saving && !unavailable && !returning && !moved}
+									{@const prompt = review}
+									{@const increase = prompt.direction === 'up'}
+									<Card.Root size="sm">
+										<Card.Header>
+											<Card.Title>
+												{increase
+													? nl
+														? 'Klaar voor een iets hoger doel?'
+														: 'Ready for a slightly bigger goal?'
+													: nl
+														? 'Past een ander doel beter bij je?'
+														: 'Would a different goal fit you better?'}
+											</Card.Title>
+											<Card.Description>
+												{nl
+													? `Je behaalde je doel in ${prompt.met} van de afgelopen 4 weken.`
+													: `You reached your goal in ${prompt.met} of the last 4 weeks.`}
+											</Card.Description>
+										</Card.Header>
+										<Card.Footer class="flex-wrap gap-2">
+											<Button
+												variant="outline"
+												class="h-auto min-h-11 flex-auto whitespace-normal"
+												onclick={() => openGoal(true, increase)}
+											>
+												{nl ? 'Mijn doel bekijken' : 'Review my goal'}
+											</Button>
+											<Button
+												variant="outline"
+												class="h-auto min-h-11 flex-auto whitespace-normal"
+												onclick={() => {
+													declineReview(prompt, today);
+													review = undefined;
+												}}
+											>
+												{nl ? 'Mijn huidige doel behouden' : 'Keep my current goal'}
+											</Button>
+										</Card.Footer>
+									</Card.Root>
+								{/if}
 								{#if !$saving}<Button
 										variant="link"
 										class="h-auto min-h-11 whitespace-normal"

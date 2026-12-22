@@ -20,6 +20,8 @@
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { commitment, date, dateSummary, range } from './edit-labels.js';
 	import TimePerWorkout from './TimePerWorkout.svelte';
+	import Commitment from './Commitment.svelte';
+	import { limits } from '#lib/commitment.js';
 
 	let {
 		data,
@@ -27,6 +29,7 @@
 		editing,
 		current,
 		recapSeconds,
+		upward = false,
 		pending,
 		showSimulation = true,
 		onsaved,
@@ -37,6 +40,7 @@
 		editing?: Goal;
 		current?: Goal;
 		recapSeconds?: number;
+		upward?: boolean;
 		pending?: Parameters<typeof saveWorkout>;
 		showSimulation?: boolean;
 		onsaved?: (included: boolean) => void;
@@ -47,8 +51,8 @@
 	const enable = !recording();
 	// Seed a successor from the current goal without editing its historical dates.
 	const initial = untrack(() => editing ?? current);
-	const maxFrequency = 99;
-	const maxSeconds = 30 * 60;
+	const maxFrequency = limits.frequency;
+	const maxSeconds = limits.seconds;
 	const createdAt = new Date();
 	let start = $state(
 		untrack(() => (current ? today : (editing?.start ?? suggestedStart(data.goals, today))))
@@ -268,11 +272,27 @@
 			</Collapsible.Content>
 		</Collapsible.Root>
 	</Field.Group>
-	<Dialog.Footer class="shrink-0 flex-col border-t px-5 py-4 sm:flex-col">
-		<div class="flex flex-col gap-1 text-center text-sm" aria-live="polite" aria-atomic="true">
-			<strong class="tabular-nums">{commitment(draft)}</strong>
-			{#if change}<span class="text-muted-foreground">{dateSummary(change.goal, today)}</span>{/if}
-		</div>
+	<Dialog.Footer
+		class="max-h-[45dvh] shrink-0 flex-col overflow-y-auto border-t px-5 py-4 sm:flex-col"
+	>
+		{#if change}
+			<Commitment
+				{draft}
+				{data}
+				{today}
+				{recapSeconds}
+				upward={upward &&
+					current?.minimumDuration === draft.minimumDuration &&
+					current?.minimumNrOfExercises === draft.minimumNrOfExercises &&
+					current?.minimumNrOfWorkouts === frequency}
+				dates={dateSummary(change.goal, today)}
+				apply={(target: Goal) => {
+					frequency = target.minimumNrOfWorkouts;
+					if (target.minimumDuration) seconds = target.minimumDuration;
+					else exercises = target.minimumNrOfExercises!;
+				}}
+			/>
+		{/if}
 		{#if error}<Field.Error>{error}</Field.Error>{/if}
 		<Button
 			type="submit"

@@ -12,6 +12,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { timeLabel } from '../routes/goals/edit-labels';
+	import GoalEditor from '../routes/goals/GoalEditor.svelte';
 	import { exercises, form } from '../routes/goals/labels';
 	import { preferences, saving } from './preferences';
 	import { isPrototype, randomId } from './scenarios';
@@ -193,6 +194,7 @@
 		early?: boolean;
 	};
 	let recovery = $state.raw<{ sessionId: string; state: Draft }>();
+	let goalOpen = $state(false);
 	let stored = $state.raw<HistoryData>(),
 		trackingOpen = $state(false);
 	let failedTracking = $state(false);
@@ -1307,6 +1309,34 @@
 							{/snippet}
 						</Collapsible.Trigger>
 						<Collapsible.Content forceMount class="mt-3 text-left data-[state=closed]:hidden">
+							{#if !campaign && finalized && !busy && stored && facts.complete && !facts.simulated && !stored.goals.some((g) => !g.end || g.end >= today)}
+								<Dialog.Root bind:open={goalOpen}>
+									<Dialog.Trigger>
+										{#snippet child({ props })}
+											<Button {...props} variant="outline">
+												{nl ? 'Persoonlijk doel instellen' : 'Set a personal goal'}
+											</Button>
+										{/snippet}
+									</Dialog.Trigger>
+									<Dialog.Content
+										showCloseButton={false}
+										class="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0"
+									>
+										<GoalEditor
+											data={stored}
+											{today}
+											recapSeconds={seconds}
+											pending={!canSave && !$saving ? payload(summary) : undefined}
+											showSimulation={false}
+											close={() => (goalOpen = false)}
+											onsaved={(included) => {
+												if (included) canSave = saved = true;
+												void finalize();
+											}}
+										/>
+									</Dialog.Content>
+								</Dialog.Root>
+							{/if}
 							{#if credit}
 								<p>{periodLabel(credit)}</p>
 								<p>

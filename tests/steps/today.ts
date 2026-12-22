@@ -274,6 +274,23 @@ async function completePrivateWorkout(page: Page, seconds: number) {
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
 }
 
+Then('I can try the duration from my private recap without saving', async ({ page }) => {
+	await completePrivateWorkout(page, 120);
+	await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+	await page.getByRole('button', { name: 'Workout details' }).click();
+	await page.getByRole('button', { name: 'Set a personal goal' }).click();
+	const modal = page.getByRole('dialog', { name: 'Set a personal goal' });
+	await expect(modal).toContainText('You just completed 2 minutes.');
+	await modal.getByRole('radio', { name: '10 min' }).click();
+	await modal.getByRole('button', { name: 'Try 3 × 2 minutes' }).click();
+	await expect(modal.getByRole('slider')).toHaveAttribute('aria-valuenow', '120');
+	await modal.getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(modal).toBeHidden();
+	expect(await savedWorkouts(page)).toHaveLength(0);
+	expect(await savedWorkouts(page, 'goals')).toHaveLength(0);
+	expect(await page.evaluate(() => localStorage.getItem('alez.saveWorkouts'))).not.toBe('on');
+});
+
 Then('I can change the classification model and keep it after reloading', async ({ page }) => {
 	const settings = page.getByRole('button', { name: 'Settings', exact: true });
 	const advanced = page.getByRole('button', { name: 'Advanced' });

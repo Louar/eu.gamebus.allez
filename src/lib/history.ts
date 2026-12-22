@@ -139,13 +139,16 @@ if (seed)
 export async function clearLocalData() {
 	const { clearRecommendations, setDraft } = await import('./today.js');
 	const { clearAcknowledgements } = await import('./activity.js');
+	const { clearReviews } = await import('./goal-review.js');
 	const tables = db.tables;
 	await db.transaction('rw', tables, async () => {
 		await Promise.all(tables.map((table) => table.clear()));
 	});
 	clearAcknowledgements();
 	setDraft();
-	if (!clearRecommendations()) throw new Error('preferences-unavailable');
+	const cleared = clearRecommendations();
+	clearReviews();
+	if (!cleared) throw new Error('preferences-unavailable');
 }
 
 export async function saveDraft<T>(sessionId: string, state: T) {

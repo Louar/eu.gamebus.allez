@@ -17,7 +17,9 @@
 		{#if !compact}<Field.Title>
 				{getLocale() === 'nl' ? 'Duur per training' : 'Time per workout'}
 			</Field.Title>{/if}
-		<strong class="text-lg tabular-nums" aria-live="polite">{timeLabel(seconds)}</strong>
+		<strong class="text-lg tabular-nums" aria-live={compact ? 'polite' : undefined}>
+			{timeLabel(seconds)}
+		</strong>
 	</div>
 	<QuickCounter
 		inline
