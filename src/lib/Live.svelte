@@ -3,6 +3,10 @@
 	import { onMount, untrack, tick } from 'svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import Expand from '@lucide/svelte/icons/expand';
+	import PanelLeft from '@lucide/svelte/icons/panel-left';
+	import PanelRight from '@lucide/svelte/icons/panel-right';
+	import Columns2 from '@lucide/svelte/icons/columns-2';
+	import PersonStanding from '@lucide/svelte/icons/person-standing';
 	import { categoryFor, defaults, type Category, type Layout } from './workout-layout';
 	import { resolve } from '$app/paths';
 	import * as m from '#lib/paraglide/messages.js';
@@ -113,10 +117,10 @@
 	const manual = $state<Partial<Record<Category, Layout>>>({});
 	const layout = $derived(category && (manual[category] ?? defaults[category]));
 	const layouts = {
-		mirror: [m.player_mirror(), m.player_expand_mirror()],
-		guide: [m.player_guide(), m.player_expand_guide()],
-		equal: [m.player_equal(), m.player_split()]
-	};
+		mirror: [m.player_mirror(), m.player_expand_mirror(), PanelLeft],
+		guide: [m.player_guide(), m.player_expand_guide(), PanelRight],
+		equal: [m.player_equal(), m.player_split(), Columns2]
+	} as const;
 	function selectLayout(value: string) {
 		if (category && Object.hasOwn(layouts, value)) manual[category] = value as Layout;
 	}
@@ -406,6 +410,16 @@
 				: live.nextExercise
 	);
 	const total = $derived(live.total);
+	const remainingFraction = $derived.by(() => {
+		if (breakSeconds !== undefined) return breakSeconds / 30;
+		if (stage === 'rest' && 'rest' in live.step) return live.remaining / live.step.rest;
+		if (stage !== 'exercise' || !live.current) return;
+		if (timer || live.current.adjusted || 'duration' in live.step) {
+			return live.remaining / (live.remaining + live.current.elapsed || 1);
+		}
+		if ('reps' in live.step) return 1 - count / live.step.reps;
+		if ('hold' in live.step) return 1 - live.current.continuous / live.step.hold;
+	});
 	const lost = $derived(!timer && !paused && signal?.status === 'lost');
 	const dual = $derived(!!activeId && !timer && !error && !connecting && stage !== 'loading');
 	const canPause = $derived(
@@ -1575,6 +1589,9 @@
 							<span data-testid="tracking-warning">{m.lost()}</span> · {m.player_frame()}
 						</strong>
 					</div>{/if}
+				{#if dual && !lost}<span class="pane-label" aria-hidden="true">
+						{m.player_mirror()}
+					</span>{/if}
 				{@render enlarge('mirror')}
 			</div>
 			<header class="pane" data-testid="session-controls">
@@ -1593,7 +1610,8 @@
 					>
 						{#each Object.entries(layouts) as [key, labels] (key)}
 							<ToggleGroup.Item value={key} data-layout={key} aria-label={labels[1]}>
-								{labels[0]}
+								{@const Icon = labels[2]}
+								<Icon aria-hidden="true" />{labels[0]}
 							</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
@@ -1623,7 +1641,7 @@
 			{#snippet circuit()}
 				{#if !quick && !prep && panel !== 'end'}
 					<details class="pane circuit">
-						<summary>{m.round_progress({ round: live.round, step: live.stepIndex + 1 })}</summary>
+						<summary>{m.player_round({ round: live.round, step: live.stepIndex + 1 })}</summary>
 						{#each live.workout.steps as s, i (i)}<p
 								aria-current={i === live.stepIndex ? 'step' : undefined}
 							>
@@ -1642,6 +1660,7 @@
 						slow={live.current?.slow}
 						small={live.current?.small}
 					/>
+					<span class="pane-label" aria-hidden="true"><PersonStanding />{m.player_guide()}</span>
 					{@render enlarge('guide')}
 				</div>
 			{/if}
@@ -1746,7 +1765,7 @@
 								<ArrowLeftRight data-icon="inline-start" />{m.player_change()}
 							</Button>
 						{/if}
-						<Button onclick={prepare}>
+						<Button class="primary" onclick={prepare}>
 							<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
 						</Button>
 					{:else if canPause && breakSeconds === undefined}
@@ -1760,7 +1779,7 @@
 								{m.player_easier_short()}
 							</Button>
 						{/if}
-						<Button onclick={togglePause}>
+						<Button class="primary" onclick={togglePause}>
 							{#if paused}<Play data-icon="inline-start" />{m.resume()}{:else}<Pause
 									data-icon="inline-start"
 								/>{m.pause()}{/if}
@@ -1781,10 +1800,10 @@
 						<summary>{nl ? 'Hierna' : 'Next'}</summary>{name(live.nextExercise)}
 					</details>
 					<p class="upcoming flex min-w-0 items-center gap-2" data-testid="next">
-						<span class="shrink-0 text-xs font-semibold tracking-wider text-primary uppercase">
+						<span class="shrink-0 text-muted-foreground">
 							{nl ? 'Hierna:' : 'Next:'}
 						</span>
-						<span class="truncate text-sm font-medium">{name(live.nextExercise)}</span>
+						<span class="truncate font-bold">{name(live.nextExercise)}</span>
 					</p>
 				{/if}
 			{/if}
@@ -1828,13 +1847,17 @@
 								{staticExercise(activeId) ? m.held_s({ n: Math.floor(held) }) : reps(count)}
 							</strong>{/if}
 						<div class="quality" data-testid="quality-score" title={m.form_quality()}>
-							{#if quality !== null}<Progress value={quality} aria-label={m.form_quality()} />{/if}
-							<span class="sr-only">{m.form_quality()}: </span>
+							<span>{m.form_quality()}: </span>
 							{quality === null ? m.not_scored() : `${quality}/100`}
 						</div>
 						{#if activeId && signal}<p data-testid="feedback" class="coaching" role="status">
 								<span class:sr-only={lost}>{feedback(activeId, signal)}</span>
 							</p>{/if}
+					{/if}
+					{#if remainingFraction !== undefined}
+						<div class="remaining" aria-hidden="true">
+							<i style:transform={`scaleX(${Math.max(0, Math.min(1, remainingFraction))})`}></i>
+						</div>
 					{/if}
 				</div>
 			{/if}
@@ -2101,10 +2124,72 @@
 	[data-view='solo'] .demonstration {
 		grid-area: big;
 	}
+	.pane-label,
 	.hud :global(.enlarge) {
+		position: absolute;
+		top: clamp(4px, 2.4cqh, 20px);
+		border: 1px solid #ffffff24;
+		backdrop-filter: blur(12px);
 		background: #101719ad;
+	}
+	@container visual (width < 200px) {
+		.hud :global(.enlarge) {
+			background: none;
+			border: none;
+			backdrop-filter: none;
+			top: 0;
+			right: 0;
+			align-items: start;
+			justify-content: end;
+			padding: 8px;
+			filter: drop-shadow(0 1px 3px #0009);
+		}
+	}
+	.pane-label {
+		left: clamp(8px, 2.4cqh, 20px);
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
+		padding-inline: 0.85rem;
+		height: 40px;
+		border-radius: 2rem;
+		font-size: 0.875rem;
+		font-weight: 700;
+		pointer-events: none;
+	}
+	.mirror .pane-label::before {
+		content: '';
+		width: 8px;
+		height: 8px;
+		background: #88e0b5;
+		border-radius: 50%;
+		box-shadow: 0 0 0 3px #88e0b522;
+	}
+	.demonstration .pane-label {
+		padding: 0;
+		background: none;
+		border: none;
+		backdrop-filter: none;
+		color: #d7e0e3;
+	}
+	.pane-label :global(svg) {
+		width: 19px;
+		color: var(--primary);
+	}
+	@container visual (width < 300px) or (height < 180px) {
+		.pane-label {
+			display: none;
+		}
+	}
+	.hud :global(.enlarge) {
+		transition-property: background-color, border-color;
+		right: clamp(4px, 2.4cqh, 20px);
 		border-radius: 50%;
 		width: 44px;
+	}
+	.demonstration :global(.enlarge) {
+		background: #ffffff09;
+		border-color: #ffffff12;
 	}
 	.overlay {
 		pointer-events: none;
@@ -2144,7 +2229,7 @@
 		}
 	}
 	.hud {
-		--gutter: clamp(0.5rem, 1.9cqmin, 2rem);
+		--gutter: clamp(0.5rem, min(2.7cqmin, 1.9cqw), 2rem);
 		--primary: #fc9252;
 		--primary-foreground: #172026;
 		color-scheme: dark;
@@ -2183,6 +2268,45 @@
 		gap: 0.25rem;
 		padding-bottom: 0.45rem;
 	}
+	@container player (width >= 820px) {
+		header.pane {
+			display: grid;
+			grid-template-columns: 1fr auto 1fr;
+		}
+		.tools {
+			grid-column: 3;
+			justify-self: end;
+		}
+		.transport {
+			gap: 1rem;
+		}
+		.elapsed {
+			border-left: 1px solid #384347;
+			padding-left: 1rem;
+		}
+	}
+	.tools :global(button:not(:last-child)) {
+		width: 44px;
+		background: transparent;
+		border-color: transparent;
+		border-radius: 50%;
+		box-shadow: none;
+	}
+	.tools :global(button[aria-pressed='false']) {
+		color: var(--primary);
+	}
+	.tools :global(button:last-child) {
+		border-radius: 0.8rem;
+		border-color: #475257;
+	}
+	.tools :global(button svg) {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+	.tools :global(button:hover),
+	.hud :global(.enlarge:hover) {
+		background: #344147;
+	}
 	.hud :global(.modes) {
 		background: #202a2e;
 		border-radius: 0.85rem;
@@ -2198,9 +2322,19 @@
 		line-height: 1.1;
 	}
 	.hud :global([data-layout][data-state='on']) {
-		background: #46565c;
+		background: #39454a;
 		color: white;
-		box-shadow: inset 0 -3px var(--primary);
+		box-shadow:
+			0 1px 3px #0003,
+			inset 0 1px #ffffff12;
+	}
+	.hud :global([data-layout][data-state='on'] svg) {
+		color: var(--primary);
+	}
+	@container player (width < 820px) {
+		.hud :global([data-layout] svg) {
+			display: none;
+		}
 	}
 	.transport,
 	.tools {
@@ -2233,16 +2367,38 @@
 		font-size: 0.875rem;
 	}
 	.circuit summary {
+		list-style: none;
+		color: var(--primary);
+		font-weight: 700;
+		letter-spacing: 0.045em;
+		text-transform: uppercase;
+		font-size: 0.82rem;
 		padding: 0;
 		min-height: 0;
 		cursor: pointer;
+	}
+	.circuit summary::-webkit-details-marker {
+		display: none;
+	}
+	.circuit summary::after {
+		content: '';
+		display: inline-block;
+		width: 0.44rem;
+		height: 0.44rem;
+		border: solid currentColor;
+		border-width: 0 1.5px 1.5px 0;
+		transform: translateY(-0.2rem) rotate(45deg);
+		margin-left: 0.5rem;
+	}
+	.circuit[open] summary::after {
+		transform: rotate(225deg);
 	}
 	.circuit p {
 		padding-block: 0.35rem;
 	}
 	.circuit [aria-current],
 	small {
-		color: #ffc789;
+		color: #ffa164;
 		font-weight: 750;
 	}
 	small {
@@ -2253,6 +2409,27 @@
 	.identity {
 		grid-area: title;
 		align-self: center;
+		position: relative;
+	}
+	.phase {
+		padding-right: 42px;
+		gap: 0.45rem;
+		line-height: 1.25;
+		min-height: 20px;
+	}
+	.identity :global(button) {
+		position: absolute;
+		top: -10px;
+		right: 0;
+		color: #b0bec3;
+		width: 44px;
+	}
+	.identity :global(button svg) {
+		width: 20px;
+		height: 20px;
+	}
+	[data-stage='rest'] .phase :is(summary, small) {
+		color: #88e0b5;
 	}
 	.compact-next {
 		display: none;
@@ -2275,6 +2452,10 @@
 	.upcoming {
 		grid-area: next;
 	}
+	.hud .upcoming {
+		color: #f7f9f9;
+		font-size: clamp(0.875rem, 1.17cqw, 1.2rem);
+	}
 	.exercise-actions {
 		grid-area: actions;
 		display: flex;
@@ -2289,22 +2470,41 @@
 		padding-inline: 0.375rem;
 		min-width: 0;
 	}
+	.exercise-actions :global(button:not(.primary)) {
+		background: #222d31;
+		border-color: #39454a;
+	}
+	.exercise-actions :global(button:not(.primary):hover) {
+		background: #344147;
+	}
+	@container player (width >= 760px) and (height > 570px) {
+		.exercise-actions {
+			gap: clamp(8px, 0.8cqw, 14px);
+		}
+		[data-stage='exercise'] .exercise-actions :global(button) {
+			flex: 1 1 auto;
+			padding-inline: 0.25rem;
+		}
+	}
 	.options:not(:has(> *)) {
 		display: none;
 	}
 	.identity h1 {
-		font-size: clamp(1.5rem, 3.2vw, 3.75rem);
+		margin-top: 5px;
+		padding-right: 36px;
+		font-size: clamp(1.65rem, 2.95cqw, 3.375rem);
+		letter-spacing: -0.05em;
 	}
 	.telemetry {
 		grid-area: clock;
 		align-self: center;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
-		align-items: center;
+		align-items: baseline;
 		container-type: inline-size;
 	}
 	.telemetry .digits {
-		font-size: min(21cqi, 13cqh, 8rem);
+		font-size: min(20cqi, 13cqh, 8rem);
 		font-weight: 720;
 		overflow-wrap: normal;
 		white-space: nowrap;
@@ -2314,27 +2514,56 @@
 		white-space: normal;
 	}
 	.telemetry > strong + strong {
-		font-size: clamp(1rem, 5cqi, 2rem);
+		font-size: clamp(1.2rem, 6cqi, 2.5rem);
+		letter-spacing: -0.04em;
 		text-align: right;
 	}
 	.telemetry p,
-	.quality {
+	.remaining {
 		grid-column: 1/-1;
 	}
+	.remaining {
+		order: 1;
+		height: clamp(4px, 0.7cqh, 6px);
+		background: #344044;
+		border-radius: 1rem;
+		margin-block: clamp(3px, 0.8cqh, 10px);
+	}
+	.remaining i {
+		display: block;
+		height: 100%;
+		border-radius: inherit;
+		background: var(--primary);
+		transform-origin: left;
+	}
+	[data-stage='rest'] .remaining i {
+		background: #88e0b5;
+	}
 	.telemetry .coaching {
+		align-self: start;
+		order: 2;
+		grid-column: 1;
 		font-size: 0.875rem;
-		min-height: 2.6em;
+		min-height: 1.3em;
 	}
 	.quality {
+		align-self: start;
+		order: 3;
+		grid-column: 2;
+		justify-self: end;
 		display: flex;
 		align-items: center;
 		gap: 0.4rem;
 		font-size: 0.8rem;
 		color: #c4cfd3;
 	}
-	.quality :global([role='progressbar']) {
-		flex: 1;
-		height: 5px;
+	@container (width < 400px) {
+		.quality span {
+			position: absolute;
+			clip-path: inset(50%);
+			width: 1px;
+			overflow: hidden;
+		}
 	}
 	.options {
 		grid-area: options;
@@ -2422,6 +2651,68 @@
 			margin-right: auto;
 		}
 	}
+	@container player (width < 630px) and (orientation:portrait) {
+		.hud {
+			--gutter: clamp(9px, 3cqw, 16px);
+			padding-top: max(4px, env(safe-area-inset-top));
+			column-gap: 3.8cqw;
+		}
+		.hud:has(.mirror:not([hidden])) header {
+			display: grid;
+			grid-template-columns: auto 1fr auto;
+			gap: 2px 6px;
+			padding-bottom: 0;
+		}
+		.hud:has(.mirror:not([hidden])) .transport {
+			display: contents;
+		}
+		.transport img {
+			width: 24px;
+		}
+		.hud:has(.mirror:not([hidden])) .elapsed {
+			grid-area: 2/1/3/-1;
+			justify-self: end;
+			padding: 0;
+		}
+		.hud:has(.mirror:not([hidden])) header :global([role='progressbar']) {
+			width: calc(100% - 7rem);
+			bottom: 7px;
+			border-radius: 6px;
+		}
+		.tools :global(button:last-child) {
+			width: auto;
+			min-width: 44px;
+			background: transparent;
+			border: none;
+		}
+		.tools :global(button:last-child span) {
+			display: inline;
+		}
+		.tools :global(button:last-child svg) {
+			display: none;
+		}
+		.tools :global(button) {
+			font-size: 0.82rem;
+		}
+	}
+	@container player (width < 365px) {
+		.hud:has(.mirror:not([hidden])) header {
+			column-gap: 2px;
+		}
+		.tools :global(button:not(:last-child)) {
+			width: 36px;
+		}
+		.tools :global(button:last-child span) {
+			display: none;
+		}
+		.tools :global(button:last-child svg) {
+			display: block;
+		}
+		.hud :global([data-layout]) {
+			padding-inline: 0.25rem;
+			font-size: 0.75rem;
+		}
+	}
 	@container player (orientation:landscape) and (height <= 570px) and (width >= 540px) {
 		.hud {
 			grid-template:
@@ -2470,6 +2761,7 @@
 			text-align: left;
 		}
 		.telemetry .digits {
+			grid-column: 1/-1;
 			font-size: min(32cqi, 13cqh);
 		}
 	}

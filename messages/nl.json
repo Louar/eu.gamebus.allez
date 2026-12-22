@@ -373,6 +373,7 @@
 	"player_layout": "Trainingsweergave",
 	"player_mirror": "Spiegel",
 	"player_guide": "Gids",
+	"player_round": "Ronde {round} · Stap {step}",
 	"player_equal": "Gelijk",
 	"player_expand_mirror": "Spiegel: vergroot de camera",
 	"player_expand_guide": "Gids: vergroot het voorbeeld",

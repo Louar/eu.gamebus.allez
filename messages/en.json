@@ -360,6 +360,7 @@
 	"player_layout": "Workout view",
 	"player_mirror": "Mirror",
 	"player_guide": "Guide",
+	"player_round": "Round {round} · Step {step}",
 	"player_equal": "Equal",
 	"player_expand_mirror": "Mirror: enlarge camera",
 	"player_expand_guide": "Guide: enlarge demonstration",

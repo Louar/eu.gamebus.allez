@@ -144,12 +144,33 @@
 		position: absolute;
 		inset: 0;
 		margin: 0;
-		background: #182026;
+		background: transparent;
 		container-type: size;
 	}
 	:global(.demonstration) > .docked .poses {
+		background: none;
 		height: 100%;
 		border-radius: inherit;
+	}
+	:global(.demonstration) > .docked .poses:has(:global(svg:only-child))::before {
+		content: '';
+		position: absolute;
+		bottom: 4%;
+		left: 50%;
+		transform: translateX(-50%);
+		width: min(52cqh, 65%);
+		height: 7%;
+		border-radius: 50%;
+		background: radial-gradient(ellipse, #10171999 50%, transparent 55%);
+		border: 1px solid #ffffff24;
+	}
+	:global(.demonstration) .poses :global(svg) {
+		position: relative;
+		filter: drop-shadow(0 3px 6px #17191c55);
+	}
+	:global(.demonstration) .poses :global(line) {
+		stroke: #ff8946;
+		stroke-width: clamp(3px, 2.4cqmin, 13px);
 	}
 	:global(.demonstration) > .docked .poses:has(:global(svg:nth-child(4))) {
 		display: grid;
