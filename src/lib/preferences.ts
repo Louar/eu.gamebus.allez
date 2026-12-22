@@ -2,20 +2,16 @@ import { get, writable } from 'svelte/store';
 import { recording } from './history';
 import { workerRequest, type Model } from './offline';
 import { storageKey } from './scenarios.ts';
+import { readDeviceFlag } from './device-preferences.ts';
 
 type Choices = { sound: boolean; camera: boolean; speech: boolean };
 export const saving = writable(false, (set) => set(recording()));
 
-function read(key: keyof Choices) {
-	try {
-		const value = localStorage.getItem(storageKey(`alez.${key}`));
-		return value !== '0';
-	} catch {
-		return true;
-	}
-}
-
-const stored = { sound: read('sound'), camera: read('camera'), speech: read('speech') };
+const stored = {
+	sound: readDeviceFlag('sound'),
+	camera: readDeviceFlag('camera'),
+	speech: readDeviceFlag('speech')
+};
 export const preferences = writable({ ...stored });
 
 // Keep existing opt-outs and sound=0 links compatible with the three-mode control.
@@ -40,7 +36,7 @@ export function applyOverrides(params: Pick<URLSearchParams, 'has' | 'get'>) {
 	preferences.set({
 		speech: stored.speech,
 		sound: params.has('sound') ? params.get('sound') !== '0' : stored.sound,
-		camera: params.has('camera') ? params.get('camera') !== '0' : stored.camera
+		camera: stored.camera && params.get('camera') !== '0'
 	});
 	return get(preferences);
 }

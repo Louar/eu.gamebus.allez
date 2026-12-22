@@ -3,17 +3,15 @@
 	import { Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from '@lucide/svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Item from '#lib/components/ui/item/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
-	import WorkoutSaving from '#lib/WorkoutSaving.svelte';
 	import { saving } from '#lib/preferences.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
-	import { deleteWorkout, type HistoryData } from '#lib/history.js';
+	import { deleteWorkout, recording, setRecording, type HistoryData } from '#lib/history.js';
 	import { localDay, meets } from '#lib/goals.js';
 	import { exercises } from '#lib/motion.js';
 	import { name } from '#lib/words.js';
-	import { workoutArchive, type ProgressIndex } from '#lib/progress.js';
+	import { firstProgressVisit, workoutArchive, type ProgressIndex } from '#lib/progress.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SessionDetail from './goals/SessionDetail.svelte';
@@ -23,11 +21,13 @@
 		index,
 		data,
 		goalPrompt,
+		upcomingGoalHref,
 		refresh
 	}: {
 		index: ProgressIndex;
 		data: HistoryData;
 		goalPrompt?: Snippet;
+		upcomingGoalHref?: string;
 		refresh: () => void;
 	} = $props();
 	let deleting = $state(false);
@@ -46,6 +46,29 @@
 		}
 	}
 	const nl = getLocale() === 'nl';
+	const firstVisit = $derived(firstProgressVisit(data, $saving));
+	const summary = $derived(index.summary);
+	const period = $derived(
+		(nl
+			? ['week', 'twee weken', 'drie weken', 'vier weken']
+			: ['week', 'two weeks', 'three weeks', 'four weeks'])[summary.weeks - 1]
+	);
+	let enabling = $state(false);
+	let enableFailed = $state(false);
+	async function enableTracking() {
+		if (enabling) return;
+		enabling = true;
+		enableFailed = false;
+		try {
+			await setRecording(true);
+			refresh();
+		} catch {
+			enableFailed = true;
+		} finally {
+			$saving = recording();
+			enabling = false;
+		}
+	}
 	const medium = new Intl.DateTimeFormat(nl ? 'nl-NL' : 'en-GB', {
 		dateStyle: 'medium',
 		timeZone: 'UTC'
@@ -58,7 +81,7 @@
 	};
 	let width = $state(0);
 	let offset = $state(0);
-	const archive = $derived(workoutArchive(data.workouts));
+	const archive = $derived(workoutArchive(data.workouts, index.today));
 	const periods = $derived(index.periods);
 	const size = $derived(Math.max(1, Math.floor(width / 52)));
 	const end = $derived(Math.max(1, periods.length - offset));
@@ -77,29 +100,66 @@
 	);
 </script>
 
-{#if data.workouts.length}
+{#snippet enable()}
+	<Button class="min-h-11 whitespace-normal" disabled={enabling} onclick={enableTracking}>
+		{nl ? 'Voortgang bijhouden inschakelen' : 'Enable progress tracking'}
+	</Button>
+	{#if enableFailed}<p role="alert">{m.goal_storage_error()}</p>{/if}
+{/snippet}
+
+{#snippet goalAction()}
+	{#if upcomingGoalHref}
+		<Button variant="ghost" class="min-h-11" href={upcomingGoalHref}>
+			{nl ? 'Doel bewerken' : 'Edit goal'}
+		</Button>
+	{:else}
+		{@render goalPrompt?.()}
+	{/if}
+{/snippet}
+
+{#if firstVisit}
+	<section class="flex flex-col gap-3 py-3 text-center">
+		<h2 class="text-xl font-semibold tracking-tight">
+			{nl ? 'Volg je voortgang' : 'Follow your progress'}
+		</h2>
+		<p class="mb-2 text-sm text-muted-foreground">
+			{nl
+				? 'Bekijk wanneer je traint en hoe je activiteit zich in de loop van de tijd ontwikkelt.'
+				: 'See when you exercise and how your activity develops over time.'}
+		</p>
+		{@render enable()}
+		{@render goalAction()}
+	</section>
+{:else if archive.recent.length}
 	<div class="rounded-2xl bg-studio-paper p-4">
 		<strong class="text-3xl tracking-tight tabular-nums">
-			{index.activeDays}
+			{summary.count}
 			{nl
-				? index.activeDays === 1
+				? summary.count === 1
 					? 'actieve dag'
 					: 'actieve dagen'
-				: index.activeDays === 1
+				: summary.count === 1
 					? 'active day'
 					: 'active days'}
 		</strong>
 		<p class="text-sm text-muted-foreground">
-			{nl ? 'In de afgelopen 28 dagen, inclusief vandaag' : 'In the last 28 days, including today'}
+			{nl ? `In de afgelopen ${period}` : `In the past ${period}`}
 		</p>
+		{#if summary.more}
+			<p class="mt-1 text-sm font-medium">
+				{nl
+					? `${summary.more} meer dan in de vorige ${period}.`
+					: `${summary.more} more than the previous ${period}.`}
+			</p>
+		{/if}
 	</div>
 {/if}
-{@render goalPrompt?.()}
 {#if visible.length}
 	<section class="timeline flex min-w-0 flex-col gap-4" aria-label={m.timeline_title()}>
-		<header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+		<header class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
 			<h2 class="text-lg font-semibold tracking-tight">{m.timeline_title()}</h2>
-			<p class="text-sm text-muted-foreground" aria-live="polite">
+			{@render goalAction()}
+			<p class="w-full text-sm text-muted-foreground" aria-live="polite">
 				{medium.formatRange(
 					new Date(visible[0].row.start),
 					new Date(visible[visible.length - 1].row.end)
@@ -199,179 +259,183 @@
 			{/if}
 		</footer>
 	</section>
+{:else if !firstVisit}
+	{@render goalAction()}
 {/if}
-{#if !visible.length || !data.workouts.length}<Separator />{/if}
-<section class="flex flex-col gap-3">
-	<h2 class="font-semibold">{nl ? 'Recente trainingen' : 'Recent workouts'}</h2>
-	{#if !data.workouts.length}
-		<p class="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-			{nl ? 'Opgeslagen trainingen verschijnen hier.' : 'Saved workouts will appear here.'}
-		</p>
-	{/if}
-	{#if !$saving}
-		<Field.Group class="gap-2"><WorkoutSaving /></Field.Group>
-	{/if}
-	{#if data.workouts.length}
-		{#snippet rows(entries: HistoryData['workouts'])}
-			<Item.Group class="gap-2">
-				{#each entries as entry (entry.id)}
-					{@const day = localDay(entry.start)}
-					{@const goal = index.days.get(day)?.slot?.goal}
-					{@const rounds = entry.completedRounds}
-					<Item.Root variant="outline" class="overflow-hidden p-0">
-						<Collapsible.Root class="w-full min-w-0">
-							<Collapsible.Trigger
-								class="group flex w-full items-center gap-2 p-3 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-							>
-								<span class="flex-1">
-									<strong>{date(day, { weekday: 'long', month: 'long', day: 'numeric' })}</strong>
-									<span class="block text-muted-foreground">
-										{recap(entry)}{#if rounds !== undefined}
-											{` · ${rounds}`}
-											{nl
-												? rounds === 1
-													? 'ronde'
-													: 'rondes'
-												: rounds === 1
-													? 'round'
-													: 'rounds'}{/if}
-									</span>
-								</span>
-								{#if goal && meets(entry, goal)}<Check aria-hidden="true" class="size-5" /><span
-										class="sr-only"
-									>
-										{m.goal_hit()}
-									</span>{/if}
-								<ChevronDown
-									class="size-4 group-aria-expanded:rotate-180 motion-safe:transition-transform"
-								/>
-							</Collapsible.Trigger>
-							<Collapsible.Content>
-								<div class="flex flex-col gap-3 border-t p-3 text-sm">
-									<SessionDetail {entry} {goal} today={index.today} compact />
-									{#if entry.completedSteps?.length}
-										<ol class="divide-y">
-											{#each entry.completedSteps as step, i (i)}
-												{@const exercise = exercises.find((id) => id === step.exercise)}
-												<li class="py-2">
-													{#if step.round && step.round !== entry.completedSteps[i - 1]?.round}<h4
-															class="mb-1 font-semibold"
-														>
-															{nl ? 'Ronde' : 'Round'}
-															{step.round}
-														</h4>{/if}
-													<span>{exercise ? name(exercise) : step.exercise}</span>
-													<p class="text-muted-foreground">
-														{elapsed(step.duration)}{#if step.repetitions !== undefined}
-															{` · ${step.repetitions}`}
-															{nl
-																? step.repetitions === 1
-																	? 'herhaling'
-																	: 'herhalingen'
-																: step.repetitions === 1
-																	? 'rep'
-																	: 'reps'}{/if}{#if step.quality !== undefined && step.quality >= 0 && step.quality <= 100}
-															{nl ? ' · Techniek' : ' · Technique'}
-															{step.quality.toLocaleString(getLocale())}%{/if}
-													</p>
-												</li>
-											{/each}
-										</ol>
-									{:else if entry.exercises}
-										<p class="text-muted-foreground">
-											{nl
-												? 'Geen oefeningsdetails opgeslagen.'
-												: 'Individual exercises were not recorded.'}
-										</p>
-									{/if}
-									{#if entry.id !== undefined}
-										{@const id = entry.id}
-										{#if failed === id}<p role="alert">
+{#if !firstVisit}
+	{#if !visible.length || !archive.recent.length}<Separator />{/if}
+	<section class="flex flex-col gap-3">
+		<h2 class="font-semibold">{nl ? 'Recente trainingen' : 'Recent workouts'}</h2>
+		{#if !archive.recent.length}
+			<p
+				class="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
+			>
+				{nl ? 'Opgeslagen trainingen verschijnen hier.' : 'Saved workouts will appear here.'}
+			</p>
+		{/if}
+		{#if !$saving}
+			{@render enable()}
+		{/if}
+		{#if archive.recent.length}
+			{#snippet rows(entries: HistoryData['workouts'])}
+				<Item.Group class="gap-2">
+					{#each entries as entry (entry.id)}
+						{@const day = localDay(entry.start)}
+						{@const goal = index.days.get(day)?.slot?.goal}
+						{@const rounds = entry.completedRounds}
+						<Item.Root variant="outline" class="overflow-hidden p-0">
+							<Collapsible.Root class="w-full min-w-0">
+								<Collapsible.Trigger
+									class="group flex w-full items-center gap-2 p-3 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+								>
+									<span class="flex-1">
+										<strong>{date(day, { weekday: 'long', month: 'long', day: 'numeric' })}</strong>
+										<span class="block text-muted-foreground">
+											{recap(entry)}{#if rounds !== undefined}
+												{` · ${rounds}`}
 												{nl
-													? 'Verwijderen mislukt. Probeer het opnieuw.'
-													: 'Could not delete the workout. Try again.'}
-											</p>{/if}
-										<AlertDialog.Root>
-											<AlertDialog.Trigger>
-												{#snippet child({ props })}
-													<Button
-														{...props}
-														variant="destructive"
-														class="min-h-11"
-														disabled={deleting}
-													>
-														<Trash2 data-icon="inline-start" />{nl
-															? 'Training verwijderen'
-															: 'Delete workout'}
-													</Button>
-												{/snippet}
-											</AlertDialog.Trigger>
-											<AlertDialog.Content>
-												<AlertDialog.Header>
-													<AlertDialog.Title>
-														{nl ? 'Training verwijderen?' : 'Delete workout?'}
-													</AlertDialog.Title>
-													<AlertDialog.Description>
-														<strong class="block">
-															{entry.start.toLocaleString(getLocale(), {
-																dateStyle: 'medium',
-																timeStyle: 'short'
-															})} · {elapsed(entry.duration)}
-														</strong>
-														{nl
-															? 'Deze training en de oefenresultaten worden definitief van dit apparaat verwijderd. Je lokale voortgang wordt bijgewerkt.'
-															: 'This permanently removes the workout and its exercise results from this device. Your local progress will be updated.'}
-													</AlertDialog.Description>
-												</AlertDialog.Header>
-												<AlertDialog.Footer>
-													<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
-													<AlertDialog.Action
-														variant="destructive"
-														disabled={deleting}
-														onclick={() => remove(id)}
-													>
-														{nl ? 'Training verwijderen' : 'Delete workout'}
-													</AlertDialog.Action>
-												</AlertDialog.Footer>
-											</AlertDialog.Content>
-										</AlertDialog.Root>
-									{/if}
-								</div>
-							</Collapsible.Content>
-						</Collapsible.Root>
-					</Item.Root>
-				{/each}
-			</Item.Group>
-		{/snippet}
-		{@render rows(archive.recent)}
-		{#if archive.months.size}<h3 class="mt-3 font-semibold">
-				{nl ? 'Eerdere trainingen' : 'Earlier workouts'}
-			</h3>{/if}
-		{#each archive.months as [month, group] (month)}
-			<Collapsible.Root>
-				<Collapsible.Trigger
-					class="group flex min-h-11 w-full items-center gap-2 border-t py-2 text-left text-sm"
-				>
-					<span class="flex flex-1 flex-wrap items-baseline justify-between gap-x-3">
-						<strong>{date(`${month}-01`, { month: 'long', year: 'numeric' })}</strong>
-						<span class="text-muted-foreground">
-							{group.entries.length}
-							{nl
-								? group.entries.length === 1
-									? 'training'
-									: 'trainingen'
-								: group.entries.length === 1
-									? 'workout'
-									: 'workouts'} · {elapsed(group.seconds)}
+													? rounds === 1
+														? 'ronde'
+														: 'rondes'
+													: rounds === 1
+														? 'round'
+														: 'rounds'}{/if}
+										</span>
+									</span>
+									{#if goal && meets(entry, goal)}<Check aria-hidden="true" class="size-5" /><span
+											class="sr-only"
+										>
+											{m.goal_hit()}
+										</span>{/if}
+									<ChevronDown
+										class="size-4 group-aria-expanded:rotate-180 motion-safe:transition-transform"
+									/>
+								</Collapsible.Trigger>
+								<Collapsible.Content>
+									<div class="flex flex-col gap-3 border-t p-3 text-sm">
+										<SessionDetail {entry} {goal} today={index.today} compact />
+										{#if entry.completedSteps?.length}
+											<ol class="divide-y">
+												{#each entry.completedSteps as step, i (i)}
+													{@const exercise = exercises.find((id) => id === step.exercise)}
+													<li class="py-2">
+														{#if step.round && step.round !== entry.completedSteps[i - 1]?.round}<h4
+																class="mb-1 font-semibold"
+															>
+																{nl ? 'Ronde' : 'Round'}
+																{step.round}
+															</h4>{/if}
+														<span>{exercise ? name(exercise) : step.exercise}</span>
+														<p class="text-muted-foreground">
+															{elapsed(step.duration)}{#if step.repetitions !== undefined}
+																{` · ${step.repetitions}`}
+																{nl
+																	? step.repetitions === 1
+																		? 'herhaling'
+																		: 'herhalingen'
+																	: step.repetitions === 1
+																		? 'rep'
+																		: 'reps'}{/if}{#if step.quality !== undefined && step.quality >= 0 && step.quality <= 100}
+																{nl ? ' · Techniek' : ' · Technique'}
+																{step.quality.toLocaleString(getLocale())}%{/if}
+														</p>
+													</li>
+												{/each}
+											</ol>
+										{:else if entry.exercises}
+											<p class="text-muted-foreground">
+												{nl
+													? 'Geen oefeningsdetails opgeslagen.'
+													: 'Individual exercises were not recorded.'}
+											</p>
+										{/if}
+										{#if entry.id !== undefined}
+											{@const id = entry.id}
+											{#if failed === id}<p role="alert">
+													{nl
+														? 'Verwijderen mislukt. Probeer het opnieuw.'
+														: 'Could not delete the workout. Try again.'}
+												</p>{/if}
+											<AlertDialog.Root>
+												<AlertDialog.Trigger>
+													{#snippet child({ props })}
+														<Button
+															{...props}
+															variant="destructive"
+															class="min-h-11"
+															disabled={deleting}
+														>
+															<Trash2 data-icon="inline-start" />{nl
+																? 'Training verwijderen'
+																: 'Delete workout'}
+														</Button>
+													{/snippet}
+												</AlertDialog.Trigger>
+												<AlertDialog.Content>
+													<AlertDialog.Header>
+														<AlertDialog.Title>
+															{nl ? 'Training verwijderen?' : 'Delete workout?'}
+														</AlertDialog.Title>
+														<AlertDialog.Description>
+															<strong class="block">
+																{entry.start.toLocaleString(getLocale(), {
+																	dateStyle: 'medium',
+																	timeStyle: 'short'
+																})} · {elapsed(entry.duration)}
+															</strong>
+															{nl
+																? 'Deze training en de oefenresultaten worden definitief van dit apparaat verwijderd. Je lokale voortgang wordt bijgewerkt.'
+																: 'This permanently removes the workout and its exercise results from this device. Your local progress will be updated.'}
+														</AlertDialog.Description>
+													</AlertDialog.Header>
+													<AlertDialog.Footer>
+														<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
+														<AlertDialog.Action
+															variant="destructive"
+															disabled={deleting}
+															onclick={() => remove(id)}
+														>
+															{nl ? 'Training verwijderen' : 'Delete workout'}
+														</AlertDialog.Action>
+													</AlertDialog.Footer>
+												</AlertDialog.Content>
+											</AlertDialog.Root>
+										{/if}
+									</div>
+								</Collapsible.Content>
+							</Collapsible.Root>
+						</Item.Root>
+					{/each}
+				</Item.Group>
+			{/snippet}
+			{@render rows(archive.recent)}
+			<h2 class="mt-3 font-semibold">{nl ? 'Trainingsgeschiedenis' : 'Workout history'}</h2>
+			{#each archive.months as [month, group] (month)}
+				<Collapsible.Root>
+					<Collapsible.Trigger
+						class="group flex min-h-11 w-full items-center gap-2 border-t py-2 text-left text-sm"
+					>
+						<span class="flex flex-1 flex-wrap items-baseline justify-between gap-x-3">
+							<strong>{date(`${month}-01`, { month: 'long', year: 'numeric' })}</strong>
+							<span class="text-muted-foreground">
+								{group.entries.length}
+								{nl
+									? group.entries.length === 1
+										? 'training'
+										: 'trainingen'
+									: group.entries.length === 1
+										? 'workout'
+										: 'workouts'} · {elapsed(Math.round(group.seconds))}
+							</span>
 						</span>
-					</span>
-					<ChevronDown class="size-4 group-aria-expanded:rotate-180" />
-				</Collapsible.Trigger>
-				<Collapsible.Content>{@render rows(group.entries)}</Collapsible.Content>
-			</Collapsible.Root>
-		{/each}
-	{/if}
-</section>
+						<ChevronDown class="size-4 group-aria-expanded:rotate-180" />
+					</Collapsible.Trigger>
+					<Collapsible.Content>{@render rows(group.entries)}</Collapsible.Content>
+				</Collapsible.Root>
+			{/each}
+		{/if}
+	</section>
+{/if}
 
 <style>
 	.timeline {

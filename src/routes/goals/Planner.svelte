@@ -12,9 +12,10 @@
 	import { removePlan, savePlan, reschedulePlan } from '#lib/history.js';
 	import { currentChoices, prepareToday } from '#lib/today.js';
 	import { preferences } from '#lib/preferences.js';
-	import { futureStart } from '#lib/calendar.js';
-	import { schedule } from '#lib/planning.js';
-	import { full, date, requirement } from './labels';
+	import { futureStart, plannedSeconds } from '#lib/calendar.js';
+	import { schedule, planTitle } from '#lib/planning.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { full } from './labels';
 	let {
 		goal,
 		row,
@@ -40,6 +41,17 @@
 		})
 	);
 	let cue = $state(untrack(() => plan?.cue ?? ''));
+	const draft = untrack(() => {
+		if (plan) return plan;
+		const choices = currentChoices();
+		const { workout } = prepareToday({ goals: [goal], workouts: [] }, day, choices);
+		return schedule(now, workout, $preferences, choices, goal.start, '', {
+			origin: 'goal',
+			goalId: goal.start,
+			target: goal.minimumDuration,
+			seconds: plannedSeconds(workout)
+		});
+	});
 	let failed = $state(false);
 	let busy = $state(false);
 	const time = $derived(clock(Math.max(earliest, minutes)));
@@ -48,16 +60,12 @@
 		if (busy) return;
 		busy = true;
 		try {
-			if (remove && plan) await removePlan(plan);
+			if (remove && plan) await removePlan(draft);
 			else {
 				const start = valid && futureStart(`${day}T${time}`, new Date());
 				if (!start) throw new Error('invalid-plan');
-				if (plan) await reschedulePlan(plan, start, cue.trim());
-				else {
-					const choices = currentChoices();
-					const { workout } = prepareToday({ goals: [goal], workouts: [] }, day, choices);
-					await savePlan(schedule(start, workout, $preferences, choices, goal.start, cue.trim()));
-				}
+				if (plan) await reschedulePlan(draft, start, cue.trim());
+				else await savePlan({ ...draft, scheduledAt: start, cue: cue.trim() });
 			}
 			close();
 		} catch {
@@ -111,14 +119,11 @@
 	</Field.Field>
 </Field.Group>
 <p class="rounded-xl bg-muted p-4 wrap-anywhere" aria-live="polite">
-	{valid
-		? m.dash_commit({
-				day: date(day, { weekday: 'long' }),
-				time,
-				cue: cue.trim() ? `, ${cue.trim()}` : '',
-				target: requirement(goal)
-			})
-		: m.dash_invalid()}
+	{#if valid}
+		{planTitle(draft, getLocale() === 'nl')} · {full(day)} · {time}
+		{#if cue.trim()}
+			· {cue.trim()}{/if}
+	{:else}{m.dash_invalid()}{/if}
 </p>
 <Dialog.Description>
 	{m.dash_note()}

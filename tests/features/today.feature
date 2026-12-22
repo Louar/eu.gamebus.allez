@@ -1,4 +1,16 @@
 Feature: Today and quick sessions
+  Scenario: Repeat a gentle return without replacing a ten-minute goal
+    Given Today is open in "en" at 320 pixels
+    Then I can repeat a two-minute return three times without changing my goal
+
+  Scenario: Stop before and just after the timer begins
+    Given Today is open in "en" at 390 pixels
+    Then setup exits directly and two seconds offers a different exercise
+
+  Scenario: Multiple plans never add another tab
+    Given Today is open in "en" at 1280 pixels
+    Then I can manage multiple plans without enabling tracking
+
   Scenario: Change the prepared duration without creating a goal
     Given Today is open in "en" at 390 pixels
     Then I can cancel and apply the Today duration picker
@@ -40,7 +52,7 @@ Feature: Today and quick sessions
     Given Today is open in "en" at 320 pixels
     Then I can customize a workout or set a goal on either tab
 
-  Scenario: A future workout belongs in Scheduled only
+  Scenario: A future workout stays accessible from Today without a third tab
     Given Today is open in "en" at 320 pixels
     Then I can schedule tomorrow without changing today's workout
 

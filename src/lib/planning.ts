@@ -1,4 +1,12 @@
-import { futureStart, localMinute } from './calendar.ts';
+import {
+	calendarEvent,
+	futureStart,
+	localMinute,
+	plannedSeconds,
+	workoutLink,
+	workoutTitle
+} from './calendar.ts';
+import { routineKey, type WorkoutIntent } from './intent.ts';
 import { dayOffset, localDay, type Entry } from './goals.ts';
 import { parseWorkout, type Workout } from './workout.ts';
 import { randomId } from './scenarios.ts';
@@ -20,10 +28,19 @@ export type Scheduled = {
 	readonly routine: {
 		version: 1;
 		workout: Workout;
+		intent?: WorkoutIntent;
+		timerOnly?: boolean;
 		preferences: Settings &
 			Pick<
 				Choices,
-				'standing' | 'quiet' | 'easy' | 'wall' | 'chair' | 'excludedExercises' | 'excludedGroups'
+				| 'standing'
+				| 'quiet'
+				| 'easy'
+				| 'wall'
+				| 'chair'
+				| 'morePrep'
+				| 'excludedExercises'
+				| 'excludedGroups'
 			>;
 	};
 };
@@ -40,24 +57,38 @@ export function schedule(
 	settings: Settings,
 	choices: Choices,
 	goal?: string,
-	cue = ''
+	cue = '',
+	intent?: WorkoutIntent,
+	timerOnly = false
 ): Scheduled {
 	const now = new Date();
+	const copy = parseWorkout(workout);
+	const seconds = plannedSeconds(copy);
+	for (const step of copy.steps) Object.freeze(step);
+	Object.freeze(copy.steps);
+	if (copy.repeat) Object.freeze(copy.repeat);
 	const { standing, quiet, easy, wall, chair, excludedExercises, excludedGroups } = choices;
 	return {
 		id: randomId(),
 		scheduledAt: new Date(scheduledAt),
 		status: 'planned',
-		goal,
+		goal: goal ?? intent?.goalId,
 		cue,
 		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 		createdAt: now,
 		updatedAt: now,
-		routine: {
+		routine: Object.freeze({
 			version: 1,
-			workout: parseWorkout(workout),
-			preferences: {
-				camera: settings.camera,
+			workout: Object.freeze(copy),
+			intent: Object.freeze({
+				origin: 'unknown' as const,
+				...intent,
+				seconds,
+				routine: routineKey(copy)
+			}),
+			timerOnly,
+			preferences: Object.freeze({
+				camera: settings.camera && !timerOnly,
 				sound: settings.sound,
 				speech: settings.speech,
 				standing,
@@ -65,11 +96,61 @@ export function schedule(
 				easy,
 				wall,
 				chair,
-				excludedExercises: [...(excludedExercises ?? [])],
-				excludedGroups: [...(excludedGroups ?? [])]
-			}
-		}
+				morePrep: choices.morePrep,
+				excludedExercises: frozenCopy(excludedExercises),
+				excludedGroups: frozenCopy(excludedGroups)
+			})
+		})
 	};
+}
+
+function frozenCopy<T>(items: T[] = []) {
+	const copy = [...items];
+	Object.freeze(copy);
+	return copy;
+}
+
+export function scheduledIntent({ id, routine, goal }: Scheduled): WorkoutIntent {
+	const source = routine.intent;
+	return {
+		...source,
+		origin: 'scheduled',
+		planId: id,
+		goalId: source?.goalId ?? goal,
+		returning: source?.returning || source?.origin === 'return',
+		repeat: source?.repeat || source?.origin === 'repeat',
+		shortened: source?.shortened || source?.origin === 'shortened',
+		seconds: source?.seconds ?? plannedSeconds(routine.workout)
+	};
+}
+
+export function planTitle({ routine }: Scheduled, nl: boolean) {
+	const estimated = routine.workout.steps.some((step) => 'reps' in step);
+	return (
+		(estimated ? (nl ? 'Schatting: ' : 'Estimated: ') : '') +
+		workoutTitle(routine.intent?.seconds ?? plannedSeconds(routine.workout), nl)
+	);
+}
+
+export function planEvent(root: URL, plan: Scheduled, nl: boolean, moves: string[]) {
+	const { workout, preferences, timerOnly } = plan.routine;
+	const link = workoutLink(
+		root,
+		workout,
+		{ sound: preferences.sound, camera: preferences.camera && !timerOnly },
+		plan.id
+	);
+	const title = planTitle(plan, nl);
+	const uid = plan.calendarUid ?? `${plan.id}@allez.gamebus.eu`;
+	const ics = calendarEvent(
+		plan.scheduledAt,
+		scheduledIntent(plan).seconds,
+		`Alez · ${title}`,
+		`${title} · ${moves.join(', ')}`,
+		link,
+		uid
+	);
+	return { uid, ics };
 }
 
 export function pendingPlans(plans: Scheduled[], now: Date) {

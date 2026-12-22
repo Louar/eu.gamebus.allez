@@ -15,7 +15,10 @@
 	import { encodeWorkout, type Workout } from '#lib/workout.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
 	import { applyOverrides, preferredModel, remember } from '#lib/preferences.js';
-	import { recommendation } from '#lib/today.js';
+	import { recommendation, readChoices, setDraft } from '#lib/today.js';
+	import { scheduledIntent } from '#lib/planning.js';
+	import { plannedSeconds } from '#lib/calendar.js';
+	import { routineKey, type WorkoutIntent } from '#lib/intent.js';
 	import { getPlan } from '#lib/history.js';
 	import { matchesPlan, reviewPlan } from '#lib/plan-launch.js';
 	import { primeAudio } from '#lib/start.js';
@@ -28,6 +31,7 @@
 
 	let workout = $state.raw<Workout | null>(null);
 	let planId = $state<string>();
+	let intent = $state.raw<WorkoutIntent>();
 	let substitution = $state('');
 	let blocked = $state(false);
 	let entered = $state(false),
@@ -97,6 +101,7 @@
 		}
 		const choices = applyOverrides(overrides);
 		planId = undefined;
+		intent = !embedded && !requested ? page.state.intent : undefined;
 		substitution = '';
 		blocked = false;
 		const encoded = page.params.workout;
@@ -115,6 +120,8 @@
 			const launch = launchSettings(params, fallback, { sound: choices.sound, ...host });
 			invalid = launch.error;
 			workout = invalid ? null : launch.workout;
+			if (workout && fromGoal && !intent)
+				intent = { origin: 'goal', seconds: plannedSeconds(workout), routine: routineKey(workout) };
 			if (workout && requested) {
 				const review = reviewPlan(workout);
 				if (!review) blocked = true;
@@ -153,7 +160,33 @@
 						return;
 					}
 					planId = plan.id;
-					configure({ workout: plan.routine.workout }, fromPlanner);
+					intent = scheduledIntent(plan);
+					const { preferences: options, timerOnly } = plan.routine;
+					const baseline = readChoices();
+					setDraft({
+						...baseline,
+						morePrep: options.morePrep,
+						standing: baseline.standing || options.standing,
+						easy: baseline.easy || options.easy,
+						quiet: baseline.quiet || options.quiet,
+						excludedExercises: [
+							...new Set([
+								...(baseline.excludedExercises ?? []),
+								...(options.excludedExercises ?? [])
+							])
+						],
+						excludedGroups: [
+							...new Set([...(baseline.excludedGroups ?? []), ...(options.excludedGroups ?? [])])
+						]
+					});
+					configure(
+						{
+							workout: plan.routine.workout,
+							camera: choices.camera && options.camera && !timerOnly,
+							sound: choices.sound && options.sound
+						},
+						fromPlanner
+					);
 				})
 				.catch(() => {
 					if (current === generation) invalid = true;
@@ -189,6 +222,13 @@
 		{#key workout}
 			<Live
 				{planId}
+				launchIntent={intent}
+				onretry={(next: Workout) => {
+					planId = undefined;
+					intent = { origin: 'unknown', seconds: plannedSeconds(next), routine: routineKey(next) };
+					workout = next;
+					void replaceState(resolve(`workouts/${encodeWorkout(next)}/?quick=1`), { intent });
+				}}
 				{workout}
 				{model}
 				onactivity={embed.onactivity}

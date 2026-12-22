@@ -12,7 +12,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { timeLabel } from '../routes/goals/edit-labels';
-	import { exercises } from '../routes/goals/labels';
+	import { exercises, form } from '../routes/goals/labels';
 	import { preferences, saving } from './preferences';
 	import { isPrototype, randomId } from './scenarios';
 	import { Portal } from 'bits-ui';
@@ -51,7 +51,8 @@
 		updateEffort,
 		type Effort
 	} from './history';
-	import { localDay, progress, meets } from './goals';
+	import { localDay } from './goals';
+	import { recapFacts, recapGoal, recapHeadline, type RecapGoal } from './recap';
 	import type { ExerciseId, PoseFrame, TrackingUpdate } from './motion';
 	import { camera } from './camera';
 	import { workoutAudio } from './workout-audio';
@@ -59,6 +60,7 @@
 	import { name, feedback, clock, reps, staticExercise, movementGuide } from './words';
 	import {
 		rankedReplacements,
+		replacementOptions,
 		avoidExercise,
 		saveFeedback,
 		currentChoices,
@@ -66,13 +68,17 @@
 		continuation as generateExtra
 	} from './today';
 	import { members } from './exercise-categories';
+	import { reliefOptions, reason, offerRescue, type Rescue } from './relief';
 	import Skeleton from './Skeleton.svelte';
 	import Demo from './Demo.svelte';
 	import ReplacementSheet from './ReplacementSheet.svelte';
 	import Plan from '#lib/Plan.svelte';
 
+	import type { WorkoutIntent } from './intent';
 	let {
 		workout,
+		launchIntent,
+		onretry,
 		model,
 		cameraId = $bindable(''),
 		sound = $bindable(),
@@ -85,6 +91,8 @@
 		quick
 	}: {
 		workout: Workout;
+		launchIntent?: WorkoutIntent;
+		onretry: (next: Workout) => void;
 		model: 'mediapipe' | 'movenet';
 		cameraId?: string;
 		sound: boolean;
@@ -109,12 +117,18 @@
 		error = $state<'' | 'camera' | 'model'>(''),
 		connecting = $state(false);
 	let panel = $state<'end' | 'swap' | ''>('');
+	let rescue = $state<Rescue>();
+	let gentle: ExerciseId | undefined;
+	let breakSeconds = $state<number>();
+	let breakUntil = 0;
+	let permitted = replacementOptions(currentChoices());
 	let swapping = $state(false),
 		exclusion = $state('');
 	let setupSeconds = $state(5);
 	let countdown = $state(5),
 		deadline = 0;
 	let original = untrack(() => plannedSeconds(workout));
+	let intent = $state.raw(untrack(() => launchIntent));
 	let pauses = 0,
 		refusedCamera = false,
 		extended = false;
@@ -164,6 +178,8 @@
 	let lastSaved = -1,
 		writes = Promise.resolve();
 	type Draft = {
+		permitted?: ExerciseId[];
+		breakSeconds?: number;
 		planId?: string;
 		original?: number;
 		effort?: Effort;
@@ -184,10 +200,12 @@
 		early = $state(false),
 		adaptation = $state('');
 	let offer = $state({ seconds: 120, goal: false }),
-		period = $state(''),
+		credit = $state.raw<RecapGoal>(),
+		retryWorkout = $state.raw<Workout>(),
 		rating = $state<Effort>();
 	const effortChoices: Effort[] = ['too-easy', 'just-right', 'too-hard'];
 	let summary = $state.raw<ActivitySnapshot>();
+	let summaryStart = $state.raw<Date>();
 	function snapshot(): ActivitySnapshot {
 		const data = activitySnapshot(session);
 		return {
@@ -195,7 +213,8 @@
 			pauses,
 			refusedCamera,
 			extended,
-			shortened: early && session.elapsed < original,
+			intent,
+			shortened: session.shortened || (early && session.elapsed < original),
 			sessionId,
 			verificationEligible:
 				eligible &&
@@ -203,9 +222,18 @@
 				data.results.every((r) => r.source === 'camera' && !isGentle(r.exercise))
 		};
 	}
-	function movementNames(data: ActivitySnapshot) {
-		const moved = data.results.filter((r) => r.elapsed > 0 || !r.partial);
-		return [...new Set(moved.map((r) => name(r.exercise)))].join(' · ');
+	function periodLabel(row: NonNullable<RecapGoal>) {
+		const dates = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' });
+		const range = dates.formatRange(new Date(row.start + 'T12:00'), new Date(row.end + 'T12:00'));
+		const label =
+			saved && row.qualified
+				? nl
+					? 'Telt mee voor je doel'
+					: 'Counts toward your goal'
+				: nl
+					? 'Activiteit'
+					: 'Activity';
+		return `${label} · ${row.before} → ${saved ? row.after : row.before}/${row.goal.minimumNrOfWorkouts} · ${range}`;
 	}
 	function continueLabel(seconds: number) {
 		if (nl) return `Ga nog ${timeLabel(seconds)} door`;
@@ -220,12 +248,20 @@
 			!canSave ||
 			finalized ||
 			session.state === 'ready' ||
-			(session.elapsed < 1 && !session.current?.held && !session.current?.reps) ||
+			(session.elapsed < 1 &&
+				!session.current?.held &&
+				!session.current?.reps &&
+				!session.rejected.length &&
+				!session.signals.gentle &&
+				!session.signals.offered &&
+				!session.shortened) ||
 			(!force && session.elapsed - lastSaved < 3)
 		)
 			return;
 		lastSaved = session.elapsed;
 		const draft: Draft = {
+			permitted,
+			breakSeconds,
 			planId,
 			original,
 			early,
@@ -278,7 +314,11 @@
 			return;
 		}
 		sessionId = id;
+		permitted = d.permitted ?? permitted;
+		breakSeconds = d.breakSeconds;
+		breakUntil = now() + (breakSeconds ?? 0);
 		original = d.original ?? original;
+		intent = d.snapshot.intent;
 		pauses = d.snapshot.pauses ?? 0;
 		refusedCamera = !!d.snapshot.refusedCamera;
 		extended = !!d.snapshot.extended;
@@ -323,6 +363,8 @@
 			round,
 			stepIndex,
 			elapsed: Math.floor(elapsed),
+			total: circuitRemaining === null ? 0 : Math.ceil(elapsed + circuitRemaining - 1e-8),
+			canShorten: remaining !== null && Math.min(remaining, circuitRemaining ?? Infinity) > 10,
 			remaining: Math.ceil(Math.min(remaining ?? Infinity, circuitRemaining ?? Infinity)),
 			nextExercise,
 			workout
@@ -337,26 +379,57 @@
 				? live.step.exercise
 				: live.nextExercise
 	);
-	const total = $derived(
-		live.workout.repeat && 'duration' in live.workout.repeat ? live.workout.repeat.duration : 0
-	);
+	const total = $derived(live.total);
 	const lost = $derived(!timer && !paused && signal?.status === 'lost');
+	function sessionChoices() {
+		const preferences = currentChoices();
+		const restricted = replacementOptions(preferences).filter((id) => !permitted.includes(id));
+		return {
+			...preferences,
+			exact: undefined,
+			excludedExercises: [
+				...new Set([...(preferences.excludedExercises ?? []), ...restricted, ...session.rejected])
+			]
+		};
+	}
 	function alternatives() {
 		const s = live.step;
 		if (!('exercise' in s)) return;
-		return rankedReplacements(
+		const recent = session.results
+			.filter((r) => r.elapsed || r.reps || r.held)
+			.slice(-3)
+			.map((r) => r.exercise);
+		const allowed = (id: ExerciseId) =>
+			(!('group' in s && s.group) || members[s.group].includes(id)) &&
+			(!('reps' in s) || !staticExercise(id)) &&
+			(!('hold' in s) || staticExercise(id));
+		const prefs = sessionChoices();
+		const ranked = rankedReplacements(
 			s.exercise,
 			live.nextExercise ?? undefined,
-			session.results
-				.filter((r) => !r.partial)
-				.slice(-3)
-				.map((r) => r.exercise),
-			currentChoices(),
-			(id) =>
-				(!('group' in s && s.group) || members[s.group].includes(id)) &&
-				(!('reps' in s) || !staticExercise(id)) &&
-				(!('hold' in s) || staticExercise(id))
+			recent,
+			prefs,
+			allowed
 		);
+		if (stage === 'exercise') {
+			const pool = replacementOptions(prefs).filter(allowed);
+			ranked.suggestions = reliefOptions(
+				s.exercise,
+				pool,
+				session.rejected,
+				recent,
+				live.nextExercise,
+				session.changed
+			).map((id) => ({ id, kind: id === ranked.easier ? 'easier' : 'different' }));
+		}
+		ranked.more = replacementOptions(currentChoices()).filter(
+			(id) =>
+				permitted.includes(id) &&
+				id !== s.exercise &&
+				allowed(id) &&
+				!ranked.suggestions.some((s) => s.id === id)
+		);
+		return ranked;
 	}
 	let choices = $state.raw<ReturnType<typeof alternatives>>();
 	function sync() {
@@ -388,6 +461,7 @@
 		checkpoint();
 	}
 	function run(t: number) {
+		if (breakSeconds !== undefined) breakSeconds = Math.max(0, Math.ceil(breakUntil - t));
 		if (paused || connecting || error) return;
 		if (stage === 'countdown') {
 			countdown = Math.max(0, deadline - t);
@@ -534,6 +608,7 @@
 		}
 	}
 	function play() {
+		breakSeconds = undefined;
 		panel = '';
 		if (error || connecting || document.hidden) return;
 		if (stage === 'countdown') deadline = now() + countdown;
@@ -566,6 +641,8 @@
 		checkpoint(true);
 	}
 	function avoid(id: ExerciseId) {
+		session.reject(id);
+		checkpoint(true);
 		const result = avoidExercise(id);
 		exclusion =
 			result === 'unavailable'
@@ -575,12 +652,68 @@
 				: `${name(id)} · ${result === 'temporary' ? (nl ? 'Tijdelijk uitgesloten' : 'Temporarily excluded') : nl ? 'Uitgesloten' : 'Excluded'}`;
 	}
 	function makeEasier() {
+		if (panel) return;
 		pause();
 		if (session.state !== 'paused' || stage !== 'exercise') return;
+		session.requestRelief();
+		checkpoint(true);
 		choices = alternatives();
 		exclusion = '';
-		if (!session.changed && choices?.easier) replace(choices.easier);
-		else panel = 'swap';
+		panel = 'swap';
+	}
+	function adjust(kind: 'short' | 'slow' | 'small') {
+		if (!session.current || session.state !== 'paused') return;
+		if (kind === 'short') session.shorten();
+		if (kind === 'slow') session.current.slow = true;
+		if (kind === 'small') {
+			if (!timer) useTimer(false);
+			session.current.small = true;
+		}
+		checkpoint(true);
+		play();
+	}
+	function confirmFinish() {
+		if (panel === 'end') return;
+		pause();
+		if (session.state === 'finished') return;
+		rescue = undefined;
+		const signals = session.signals;
+		if (!campaign && !signals.offered && signals.latest && breakSeconds === undefined) {
+			gentle = undefined;
+			if (signals.latest === 'gentle' && (session.circuitRemaining ?? 0) >= 60) {
+				const pool = replacementOptions({
+					...sessionChoices(),
+					standing: true,
+					easy: true,
+					quiet: true
+				}).filter(isGentle);
+				if (activeId)
+					gentle = reliefOptions(
+						activeId,
+						pool,
+						session.rejected,
+						session.results.slice(-3).map((r) => r.exercise),
+						live.nextExercise,
+						true
+					)[0];
+			}
+			rescue = offerRescue(signals, !!gentle);
+			if (rescue) checkpoint(true);
+		}
+		panel = 'end';
+	}
+	function takeBreak() {
+		panel = '';
+		breakSeconds = 30;
+		breakUntil = now() + 30;
+		checkpoint(true);
+	}
+	function gentleMinute() {
+		if (!gentle || rescue !== 'gentle') return;
+		panel = '';
+		session.rescue(gentle, now());
+		sync();
+		checkpoint(true);
 	}
 	function replace(id: ExerciseId) {
 		if (swapping) return;
@@ -596,6 +729,7 @@
 	function simulateCompletion() {
 		if (!isPrototype() || campaign || recovery || summary || simulating) return;
 		simulating = true;
+		session.beginSimulation();
 		audio.stop();
 		disconnect();
 		error = '';
@@ -629,38 +763,26 @@
 		session.finish(now());
 		recap();
 	}
-	async function goalInfo(data: ActivitySnapshot) {
+	async function goalInfo(data: ActivitySnapshot, start: Date) {
 		if (campaign) return;
 		try {
 			const records = await history();
 			if (summary !== data || gone) return;
 			stored = records;
-			const entry = activityEntry(data, new Date(origin + startClock * 1000));
+			const entry = activityEntry(data, start);
 			const day = localDay(entry.start);
 			const goal = records.goals.find((g) => g.start <= day && (!g.end || g.end >= day));
 			if (!goal) return;
-			if (!canSave) {
-				period = nl
-					? 'Deze training telt niet mee voor je doel.'
-					: 'This workout won’t count toward your goal.';
-				return;
-			}
-			const row = progress(
-				goal,
-				[...records.workouts.filter((w) => w.sessionId !== sessionId), entry],
-				day
-			)[0];
-			offer = continuation(entry, goal, original);
-			const dates = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' });
-			const range = dates.formatRange(new Date(row.start + 'T12:00'), new Date(row.end + 'T12:00'));
-			period = `${meets(entry, goal) ? (nl ? 'Telt mee voor je doel' : 'Counts toward your goal') : nl ? 'Activiteit, nog niet op doel' : 'Activity only'} · ${row.count}/${goal.minimumNrOfWorkouts} · ${range}`;
+			credit = recapGoal(goal, records.workouts, { ...entry, sessionId });
+			if (canSave) offer = continuation(entry, goal, original);
 		} catch (error) {
 			console.warn('Could not load workout progress', error);
 		} finally {
 			if (summary === data && decision && !gone) {
 				extra = generateExtra(
 					offer.seconds,
-					data.results.map((r) => r.exercise)
+					data.results.map((r) => r.exercise),
+					sessionChoices()
 				);
 				waiting = false;
 			}
@@ -673,21 +795,39 @@
 		stage = 'summary';
 		paused = false;
 		endClock = finishedAt;
+		summaryStart = new Date(origin + startClock * 1000);
 		summary = snapshot();
-		audio.finish(session.results.at(-1)?.partial ?? true, !early && summary.isCompleted);
-		if (!hasEffort(summary)) {
+		const facts = recapFacts(summary);
+		if (facts.state === 'prepared' && !facts.simulated) {
+			finalized = true;
+			if (canSave) void writes.then(() => discardDraft(sessionId)).catch(console.warn);
 			leave();
 			return;
 		}
+		if (facts.state === 'participated')
+			audio.finish(session.results.at(-1)?.partial ?? true, !early && facts.complete);
+		else audio.stop();
 		checkpoint(true);
-		decision = !early && !campaign;
+		const attempted = facts.state === 'attempted' && !facts.simulated;
+		decision = !early && !campaign && !attempted;
 		waiting = decision;
 		extra = undefined;
 		offer = continuation(activityEntry(summary, new Date()), undefined, original);
 		stored = undefined;
-		period = '';
-		void goalInfo(summary);
-		if (early && !campaign) void finalize(false);
+		credit = undefined;
+		if (attempted && !campaign) {
+			retryWorkout = generateExtra(
+				original,
+				summary.results.map((r) => r.exercise),
+				{
+					...sessionChoices(),
+					standing: true,
+					easy: true,
+					quiet: true
+				}
+			);
+		} else void goalInfo(summary, summaryStart);
+		if ((early || attempted) && !campaign) void finalize(false);
 	}
 	function extend() {
 		if (!summary || stage !== 'summary' || finalized || !decision || !extra) return;
@@ -714,12 +854,6 @@
 	}
 	function payload(result: ActivitySnapshot): Parameters<typeof saveWorkout> {
 		return [result, origin, startClock, endClock, model, rating, planId];
-	}
-	function done() {
-		if (!campaign && !canSave && !$saving) {
-			failedTracking = false;
-			trackingOpen = true;
-		} else void finalize();
 	}
 	async function enableTracking() {
 		if (stage !== 'summary' || !summary || canSave) return;
@@ -755,8 +889,11 @@
 				session.workout
 			);
 			const change = feedbackChange();
-			adaptation =
-				change === 'variation'
+			adaptation = !answer
+				? nl
+					? 'Vorige aanbeveling hersteld.'
+					: 'Previous recommendation restored.'
+				: change === 'variation'
 					? nl
 						? 'Volgende keer een makkelijkere variant.'
 						: 'Next time, an easier variation.'
@@ -777,8 +914,8 @@
 										? 'Je kunt deze training herhalen.'
 										: 'You can repeat this routine.'
 									: nl
-										? 'Je kunt hetzelfde tempo aanhouden of de training inkorten.'
-										: 'Keep this pace or choose a shorter workout.';
+										? 'Je aanbeveling blijft hetzelfde.'
+										: 'Your recommendation stays the same.';
 			if (outcome === 'temporary') adaptation += nl ? ' Alleen tijdelijk.' : ' Temporary only.';
 		}
 		if (saved)
@@ -803,11 +940,13 @@
 		if (!canSave && !campaign && !acknowledged) {
 			try {
 				if (planId) await resolvePlan(planId, result);
-				acknowledge(
-					sessionId,
-					new Date(origin + startClock * 1000),
-					Math.floor(result.elapsed + 1e-8)
-				);
+				const facts = recapFacts(result);
+				if (facts.state === 'participated' && !facts.simulated)
+					acknowledge(
+						sessionId,
+						new Date(origin + startClock * 1000),
+						Math.floor(result.elapsed + 1e-8)
+					);
 				acknowledged = true;
 			} catch (error) {
 				console.warn('Could not finalize workout', error);
@@ -815,7 +954,7 @@
 				return;
 			}
 		}
-		if (canSave && !saved) {
+		if (canSave && !saved && hasEffort(result)) {
 			try {
 				if (!(await saveWorkout(...payload(result))) && !recording()) {
 					canSave = false;
@@ -948,207 +1087,303 @@
 					: 'Save previous workout and start fresh'}
 			</Button>
 		{:else if summary}
-			{@const completed = summary.results.filter((r) => !r.partial)}
+			{@const facts = recapFacts(summary, stored?.workouts, summaryStart)}
+			{@const seconds = Math.floor(summary.elapsed + 1e-8)}
+			{@const duration = seconds ? timeLabel(seconds) : ''}
+			{@const headline = recapHeadline(summary, facts, saved ? credit : undefined, nl, duration)}
 			{@const busy = stage === 'finalizing'}
 			{@const today = localDay(new Date())}
-			<h1 tabindex="-1" {@attach focusTitle}>{nl ? 'Goed bezig!' : 'Nicely done!'}</h1>
-			<div class="soft">
-				<strong class="digits">{clock(Math.floor(summary.elapsed + 1e-8))}</strong>
-				{#if !decision}
-					{#if completed.length}<strong>
-							{exercises(completed.length)}
-							{nl ? 'voltooid' : 'completed'}
-						</strong>{/if}
-					<p>{movementNames(summary)}</p>
-				{/if}
-			</div>
-			{#if decision}
-				{#if waiting || extra}
-					<Button
-						class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
-						disabled={waiting}
-						onclick={extend}
-					>
-						<Play fill="currentColor" data-icon="inline-start" />
-						{#if waiting}{m.loading()}{:else}
-							{offer.goal
-								? nl
-									? `Ga nog ${timeLabel(offer.seconds)} door om je doel te halen`
-									: `Continue for ${timeLabel(offer.seconds)} to reach your goal`
-								: continueLabel(offer.seconds)}
-						{/if}
+			{#if facts.state === 'attempted' && !facts.simulated && !campaign}
+				<h1 tabindex="-1" {@attach focusTitle}>{headline}</h1>
+				{#if retryWorkout}
+					<p>{nl ? 'Wil je iets anders proberen?' : 'Want to try something different?'}</p>
+					<Button disabled={busy} onclick={() => retryWorkout && onretry(retryWorkout)}>
+						{nl ? 'Probeer een makkelijkere oefening' : 'Try an easier exercise'}
 					</Button>
 				{/if}
-				<Button
-					variant="outline"
-					class="min-h-12 w-full gap-2.5"
-					disabled={busy}
-					onclick={() => void finalize(false)}
-				>
-					<Flag data-icon="inline-start" />
-					{nl ? 'Training afronden' : 'Finish workout'}
+				<Button variant="outline" disabled={busy} onclick={() => void finalize()}>
+					{nl ? 'Terug naar Vandaag' : 'Back to Today'}
 				</Button>
 			{:else}
-				{#if period}<p role="status">{period}</p>{/if}
-				{#if campaign && !summary.verificationEligible}<p>
-						{nl ? 'Geen geverifieerd GameBus-resultaat.' : 'No verified GameBus result.'}
-					</p>{/if}
-				{@render difficulty()}
-				{#if canSave}<p role="status">
-						{saved
-							? nl
-								? 'Training opgeslagen.'
-								: 'Workout saved.'
-							: nl
-								? 'Je resultaat wordt bij het afsluiten opgeslagen.'
-								: 'Your result will be saved when you finish.'}
-					</p>{/if}
-				<Button
-					class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
-					disabled={busy}
-					onclick={done}
-				>
-					<Check data-icon="inline-start" />
-					{finalized && canSave && !saved && !busy
-						? m.retry()
-						: campaign
-							? m.close_task()
-							: fromGoal
-								? m.goals()
+				{#key decision}
+					<h1 tabindex="-1" {@attach focusTitle} aria-live="polite">
+						{decision && !facts.simulated
+							? facts.complete
+								? nl
+									? 'Goed bezig!'
+									: 'Nicely done!'
 								: nl
-									? 'Klaar'
-									: 'Done'}
-				</Button>
-				{#if finalized && canSave && !saved && !busy}<Button variant="outline" onclick={leave}>
-						{nl ? 'Afsluiten zonder opslaan' : 'Leave without saving'}
-					</Button>{/if}
-				{#if !campaign}
-					{#if !canSave && !$saving}
-						<AlertDialog.Root bind:open={trackingOpen}>
-							<AlertDialog.Content
-								class="max-h-[90dvh] overflow-y-auto sm:max-w-sm"
-								escapeKeydownBehavior={busy ? 'ignore' : 'close'}
-							>
-								<AlertDialog.Header>
-									<AlertDialog.Title>
-										{nl ? 'Voortgang bijhouden?' : 'Enable progress tracking?'}
-									</AlertDialog.Title>
-									<AlertDialog.Description>{m.goal_local_privacy()}</AlertDialog.Description>
-								</AlertDialog.Header>
-								{#if failedTracking}
-									<Alert.Root
-										variant="destructive"
-										class="text-left"
-										{@attach focusTitle}
-										tabindex={-1}
-									>
-										<Alert.Title>
-											{nl
-												? 'Bijhouden inschakelen is niet gelukt.'
-												: 'Could not enable progress tracking.'}
-										</Alert.Title>
-										<Alert.Description>
-											{nl
-												? 'Probeer opnieuw om deze training op te slaan.'
-												: 'Try again to include this workout.'}
-										</Alert.Description>
-									</Alert.Root>
+									? 'Jouw activiteit'
+									: 'Your activity'
+							: headline}
+					</h1>
+				{/key}
+				<div class="soft">
+					{#if decision || facts.simulated}
+						<strong class="digits">{clock(seconds)}</strong>
+					{:else}
+						{#if duration && !headline.includes(duration)}
+							<strong class="text-xl">
+								{duration}
+								{facts.complete
+									? nl
+										? 'voltooid'
+										: 'completed'
+									: nl
+										? 'trainingstijd'
+										: 'workout time'}
+							</strong>
+						{/if}
+						{#if facts.performed.length}
+							<strong>
+								{exercises(facts.performed.length)}
+								{#if facts.completed.length !== facts.performed.length}
+									{nl ? 'gedaan' : 'performed'} · {facts.completed.length}
 								{/if}
-								<div class="flex flex-col gap-2">
-									<Button
-										class="h-auto min-h-11 whitespace-normal"
-										disabled={busy}
-										onclick={enableTracking}
-									>
-										{failedTracking
-											? m.retry()
-											: nl
-												? 'Bijhouden en deze training opslaan'
-												: 'Enable tracking and include this workout'}
-									</Button>
-									<AlertDialog.Cancel
-										class="h-auto min-h-11 whitespace-normal"
-										disabled={busy}
-										variant="outline"
-										onclick={() => void finalize()}
-									>
-										{nl ? 'Afsluiten zonder opslaan' : 'Leave without saving'}
-									</AlertDialog.Cancel>
-								</div>
-							</AlertDialog.Content>
-						</AlertDialog.Root>
-					{:else if !canSave}<p>
-							{nl
-								? 'Vanaf je volgende training houden we je voortgang bij.'
-								: 'Tracking starts with your next workout.'}
-						</p>{/if}
-					{#if stored?.goals.some((g) => !g.end || g.end >= today)}
-						<Plan workout={session.workout} />
+								{nl ? 'voltooid' : 'completed'}
+							</strong>
+						{/if}
+						{#if facts.returning && facts.state === 'participated' && !(saved && credit?.reached)}
+							<p>{nl ? 'Je eerste training na een pauze.' : 'Your first workout after a break.'}</p>
+						{/if}
 					{/if}
-					{#if exclusion}<p role="status">{exclusion}</p>{/if}
+				</div>
+				{#if decision}
+					{#if waiting || extra}
+						<Button
+							class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
+							disabled={waiting}
+							onclick={extend}
+						>
+							<Play fill="currentColor" data-icon="inline-start" />
+							{#if waiting}{m.loading()}{:else}
+								{offer.goal
+									? nl
+										? `Ga nog ${timeLabel(offer.seconds)} door om je doel te halen`
+										: `Continue for ${timeLabel(offer.seconds)} to reach your goal`
+									: continueLabel(offer.seconds)}
+							{/if}
+						</Button>
+					{/if}
+					<Button
+						variant="outline"
+						class="min-h-12 w-full gap-2.5"
+						disabled={busy}
+						onclick={() => void finalize(false)}
+					>
+						<Flag data-icon="inline-start" />
+						{nl ? 'Training afronden' : 'Finish workout'}
+					</Button>
+				{:else}
+					{#if campaign && !summary.verificationEligible}<p>
+							{nl ? 'Geen geverifieerd GameBus-resultaat.' : 'No verified GameBus result.'}
+						</p>{/if}
+					{#if facts.state === 'participated' || facts.simulated}{@render difficulty()}{/if}
+					{#if canSave && hasEffort(summary)}<p role="status">
+							{saved
+								? nl
+									? 'Training opgeslagen.'
+									: 'Workout saved.'
+								: nl
+									? 'Je resultaat wordt bij het afsluiten opgeslagen.'
+									: 'Your result will be saved when you finish.'}
+						</p>{/if}
+					<Button
+						class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
+						disabled={busy}
+						onclick={() => void finalize()}
+					>
+						<Check data-icon="inline-start" />
+						{finalized && canSave && hasEffort(summary) && !saved && !busy
+							? m.retry()
+							: campaign
+								? m.close_task()
+								: fromGoal
+									? m.goals()
+									: nl
+										? 'Klaar'
+										: 'Done'}
+					</Button>
+					{#if finalized && canSave && hasEffort(summary) && !saved && !busy}<Button
+							variant="outline"
+							onclick={leave}
+						>
+							{nl ? 'Afsluiten zonder opslaan' : 'Leave without saving'}
+						</Button>{/if}
+					{#if !campaign}
+						{#if !canSave && !$saving && hasEffort(summary)}
+							<p>
+								{nl ? 'Wil je je trainingen bijhouden?' : 'Want to keep track of your workouts?'}
+							</p>
+							<AlertDialog.Root
+								bind:open={trackingOpen}
+								onOpenChange={(open) => {
+									if (open) failedTracking = false;
+								}}
+							>
+								<AlertDialog.Trigger>
+									{#snippet child({ props })}
+										<Button {...props} variant="outline" disabled={busy}>
+											{nl ? 'Deze training opslaan' : 'Save this workout'}
+										</Button>
+									{/snippet}
+								</AlertDialog.Trigger>
+								<AlertDialog.Content
+									class="max-h-[90dvh] overflow-y-auto sm:max-w-sm"
+									escapeKeydownBehavior={busy ? 'ignore' : 'close'}
+								>
+									<AlertDialog.Header>
+										<AlertDialog.Title>
+											{nl ? 'Voortgang bijhouden?' : 'Enable progress tracking?'}
+										</AlertDialog.Title>
+										<AlertDialog.Description>{m.goal_local_privacy()}</AlertDialog.Description>
+									</AlertDialog.Header>
+									{#if failedTracking}
+										<Alert.Root
+											variant="destructive"
+											class="text-left"
+											{@attach focusTitle}
+											tabindex={-1}
+										>
+											<Alert.Title>
+												{nl
+													? 'Bijhouden inschakelen is niet gelukt.'
+													: 'Could not enable progress tracking.'}
+											</Alert.Title>
+											<Alert.Description>
+												{nl
+													? 'Probeer opnieuw om deze training op te slaan.'
+													: 'Try again to include this workout.'}
+											</Alert.Description>
+										</Alert.Root>
+									{/if}
+									<div class="flex flex-col gap-2">
+										<Button
+											class="h-auto min-h-11 whitespace-normal"
+											disabled={busy}
+											onclick={enableTracking}
+										>
+											{failedTracking
+												? m.retry()
+												: nl
+													? 'Bijhouden en deze training opslaan'
+													: 'Enable tracking and include this workout'}
+										</Button>
+										<AlertDialog.Cancel
+											class="h-auto min-h-11 whitespace-normal"
+											disabled={busy}
+											variant="outline"
+										>
+											{nl ? 'Annuleren' : 'Cancel'}
+										</AlertDialog.Cancel>
+									</div>
+								</AlertDialog.Content>
+							</AlertDialog.Root>
+						{:else if !canSave && $saving}<p>
+								{nl
+									? 'Vanaf je volgende training houden we je voortgang bij.'
+									: 'Tracking starts with your next workout.'}
+							</p>{/if}
+						{#if stored?.goals.some((g) => !g.end || g.end >= today)}
+							<Plan
+								workout={session.workout}
+								intent={summary.intent}
+								timerOnly={timer}
+								choices={currentChoices()}
+							/>
+						{/if}
+						{#if exclusion}<p role="status">{exclusion}</p>{/if}
+					{/if}
+					<Collapsible.Root>
+						<Collapsible.Trigger>
+							{#snippet child({ props })}
+								<Button {...props} variant="secondary" class="group w-full justify-between">
+									{nl ? 'Trainingsdetails' : 'Workout details'}
+									<ChevronDown
+										data-icon="inline-end"
+										class="transition-transform group-aria-expanded:rotate-180"
+									/>
+								</Button>
+							{/snippet}
+						</Collapsible.Trigger>
+						<Collapsible.Content forceMount class="mt-3 text-left data-[state=closed]:hidden">
+							{#if credit}
+								<p>{periodLabel(credit)}</p>
+								<p>
+									{nl ? 'Doel per training' : 'Target per workout'}:
+									{#if credit.goal.minimumDuration}{timeLabel(credit.goal.minimumDuration)}{/if}
+									{#if credit.goal.minimumNrOfExercises}{exercises(
+											credit.goal.minimumNrOfExercises
+										)}{/if}
+									{#if credit.goal.minimumQuality !== undefined}
+										· {form(credit.goal)}{/if}
+								</p>
+								{#if !saved}
+									<p>{nl ? 'Niet meegeteld zonder opslaan.' : 'Not counted unless saved.'}</p>
+								{/if}
+							{/if}
+							<p>
+								{nl ? 'Trainingstijd' : 'Workout time'}: {clock(seconds)} · {nl
+									? 'Oefenintervallen'
+									: 'Exercise intervals'}: {clock(Math.floor(facts.intervals + 1e-8))} · {nl
+									? 'Rust'
+									: 'Rest'}: {clock(Math.floor(facts.rest + 1e-8))}
+							</p>
+							<p>
+								{nl ? 'Inclusief rust, zonder pauzes.' : 'Includes rest, excludes pauses.'}
+								{m.completed_rounds()}: {summary.completedRounds}
+							</p>
+							<Item.Group class="pt-3">
+								{#each facts.segments as result (result)}
+									<Item.Root variant="outline" size="sm" data-testid="result">
+										<Item.Content class="min-w-0">
+											<Item.Header>
+												<Item.Title class="line-clamp-none">
+													{name(result.exercise)}
+												</Item.Title><strong>
+													{result.elapsed < 1 ? '< 1 s' : clock(Math.floor(result.elapsed + 1e-8))}
+												</strong>
+											</Item.Header>
+											<Item.Description class="line-clamp-none">
+												{result.skipped
+													? nl
+														? 'Overgeslagen'
+														: 'Skipped'
+													: result.adjusted
+														? nl
+															? 'Aangepast'
+															: 'Adjusted'
+														: result.partial
+															? m.partial()
+															: m.complete()} · {result.source === 'manual'
+													? nl
+														? 'Handmatig'
+														: 'Manual'
+													: result.source === 'timer'
+														? 'Timer'
+														: staticExercise(result.exercise)
+															? m.held_s({ n: result.held.toFixed(1) })
+															: reps(result.reps)}
+											</Item.Description>
+											{#if result.source === 'camera'}
+												<Item.Description class="line-clamp-none" data-testid="quality-score">
+													{m.form_quality()}: {result.quality === null
+														? m.not_scored()
+														: `${result.quality}/100`}
+												</Item.Description>
+												<Item.Description class="line-clamp-none">
+													{m.time_lost({
+														n: result.lost.toFixed(1)
+													})}{#if staticExercise(result.exercise)}
+														· {m.longest({ n: result.longest.toFixed(1) })}{/if}
+												</Item.Description>{/if}
+										</Item.Content>
+									</Item.Root>
+								{/each}
+							</Item.Group>
+						</Collapsible.Content>
+					</Collapsible.Root>
 				{/if}
-				<Collapsible.Root>
-					<Collapsible.Trigger>
-						{#snippet child({ props })}
-							<Button {...props} variant="secondary" class="group w-full justify-between">
-								{nl ? 'Trainingsdetails' : 'Workout details'}
-								<ChevronDown
-									data-icon="inline-end"
-									class="transition-transform group-aria-expanded:rotate-180"
-								/>
-							</Button>
-						{/snippet}
-					</Collapsible.Trigger>
-					<Collapsible.Content forceMount class="mt-3 text-left data-[state=closed]:hidden">
-						<p>
-							{nl ? 'Inclusief rust, zonder pauzes.' : 'Includes rest, excludes pauses.'}
-							{m.completed_rounds()}: {summary.completedRounds}
-						</p>
-						<Item.Group class="pt-3">
-							{#each summary.results as result, i (i)}
-								<Item.Root variant="outline" size="sm" data-testid="result">
-									<Item.Content class="min-w-0">
-										<Item.Header>
-											<Item.Title class="line-clamp-none">
-												{name(result.exercise)}
-											</Item.Title><strong>
-												{clock(Math.floor(result.elapsed))}
-											</strong>
-										</Item.Header>
-										<Item.Description class="line-clamp-none">
-											{result.skipped
-												? nl
-													? 'Overgeslagen'
-													: 'Skipped'
-												: result.partial
-													? m.partial()
-													: m.complete()} · {result.source === 'manual'
-												? nl
-													? 'Handmatig'
-													: 'Manual'
-												: result.source === 'timer'
-													? 'Timer'
-													: staticExercise(result.exercise)
-														? m.held_s({ n: result.held.toFixed(1) })
-														: reps(result.reps)}
-										</Item.Description>
-										<Item.Description class="line-clamp-none" data-testid="quality-score">
-											{m.form_quality()}: {result.quality === null
-												? m.not_scored()
-												: `${result.quality}/100`}
-										</Item.Description>
-										{#if result.source === 'camera'}<Item.Description class="line-clamp-none">
-												{m.time_lost({
-													n: result.lost.toFixed(1)
-												})}{#if staticExercise(result.exercise)}
-													· {m.longest({ n: result.longest.toFixed(1) })}{/if}
-											</Item.Description>{/if}
-									</Item.Content>
-								</Item.Root>
-							{/each}
-						</Item.Group>
-					</Collapsible.Content>
-				</Collapsible.Root>
 			{/if}
 			{#snippet difficulty()}
 				<strong>{nl ? 'Hoe voelde het?' : 'How did that feel?'}</strong>
@@ -1164,8 +1399,10 @@
 						</Button>
 					{/each}
 				</div>
-				{#if rating && !campaign}
+				{#if adaptation && !campaign}
 					<p role="status">{adaptation}</p>
+				{/if}
+				{#if rating && !campaign}
 					<Button variant="ghost" disabled={busy} onclick={() => rating && rate(rating)}>
 						{nl ? 'Ongedaan maken' : 'Undo'}
 					</Button>
@@ -1239,7 +1476,9 @@
 								if (paused) play();
 								else {
 									if (stage === 'exercise' || stage === 'rest') pauses++;
+									session.transitionPause();
 									pause();
+									if (swapping) checkpoint(true);
 								}
 							}}
 						>
@@ -1263,13 +1502,7 @@
 						{#if timer || error}<CameraOff />{:else}<Camera />{/if}
 					</Button>
 					<AudioModeButton bind:sound {campaign} onmodechange={audio.stop} />
-					<Button
-						variant="outline"
-						onclick={() => {
-							pause();
-							panel = 'end';
-						}}
-					>
+					<Button variant="outline" onclick={confirmFinish}>
 						<Flag data-icon="inline-start" />{m.finish()}
 					</Button>
 				</div>
@@ -1297,7 +1530,12 @@
 			{/if}
 			{#if timer && activeId}
 				<div class="demonstration">
-					<Demo exercise={activeId} />
+					<Demo
+						exercise={activeId}
+						{paused}
+						slow={live.current?.slow}
+						small={live.current?.small}
+					/>
 				</div>
 			{/if}
 			{#if panel === 'swap' && choices && activeId}
@@ -1305,6 +1543,7 @@
 					{choices}
 					{nl}
 					{replace}
+					reason={stage === 'exercise' ? reason : undefined}
 					cancel={stage === 'ready' ? () => (panel = '') : play}
 					cancelLabel={stage === 'ready'
 						? nl
@@ -1314,6 +1553,37 @@
 							? 'Oorspronkelijke oefening hervatten'
 							: 'Resume original exercise'}
 				>
+					{#snippet relief()}
+						{#if stage === 'exercise'}
+							{#if live.canShorten}
+								<Button
+									class="h-auto min-h-11 shrink-0 whitespace-normal"
+									onclick={() => adjust('short')}
+								>
+									{nl ? 'Nog maar 10 seconden doorgaan' : 'Continue for just 10 seconds'}
+								</Button>
+							{/if}
+							{#if !staticExercise(activeId) && !live.current?.slow}
+								<Button variant="outline" class="min-h-11 shrink-0" onclick={() => adjust('slow')}>
+									{nl ? 'Langzamer tempo' : 'Slower pace'}
+								</Button>
+							{/if}
+							{#if !live.current?.small && !session.rejectedSmall.includes(activeId) && ['march-in-place', 'side-steps', 'standing-side-bends', 'standing-side-leg-raises'].includes(activeId)}
+								<Button
+									variant="outline"
+									class="h-auto min-h-11 shrink-0 whitespace-normal"
+									onclick={() => adjust('small')}
+								>
+									{nl
+										? 'Kleinere beweging · alleen timer, geen camerascore'
+										: 'Smaller movement · timer only, no camera scoring'}
+								</Button>
+							{/if}
+							<Button variant="outline" class="min-h-11 shrink-0" onclick={takeBreak}>
+								{nl ? '30 seconden extra rust' : '30 seconds of extra recovery'}
+							</Button>
+						{/if}
+					{/snippet}
 					{#if stage !== 'ready'}
 						{#if !choices.suggestions.length}<Button variant="outline" onclick={() => skip()}>
 								{nl ? 'Overslaan' : 'Skip'}
@@ -1344,7 +1614,15 @@
 							{/if}
 						</div>
 					</div>
-					{#if !timer && activeId}<Demo exercise={activeId} />{/if}
+					{#if !timer && activeId}<Demo
+							exercise={activeId}
+							{paused}
+							slow={live.current?.slow}
+						/>{/if}
+					{#if live.current?.slow}<p>{nl ? 'Langzamer tempo' : 'Slower pace'}</p>{/if}
+					{#if live.current?.small}<p>
+							{nl ? 'Kleinere beweging · alleen timer' : 'Smaller movement · timer only'}
+						</p>{/if}
 					{#if stage === 'ready' && activeId && !panel && !connecting && !error}
 						<div class="exercise-actions">
 							{#if !campaign && !swapping && 'exercise' in live.step}
@@ -1369,7 +1647,7 @@
 							{feedback(activeId, signal)}
 						</p>
 					{/if}
-					{#if stage === 'exercise' && !campaign && !panel && !error && !connecting}
+					{#if stage === 'exercise' && !campaign && !panel && !error && !connecting && breakSeconds === undefined}
 						<div class="exercise-actions">
 							<Button variant="outline" onclick={makeEasier}>
 								<Feather data-icon="inline-start" />
@@ -1396,26 +1674,29 @@
 			{#if stage !== 'ready' && stage !== 'loading'}
 				<div class="pane telemetry" data-testid="exercise-progress">
 					<strong class="digits" data-testid="counter">
-						{#if paused && !error}{m.paused()}
+						{#if breakSeconds !== undefined}{clock(breakSeconds)}
+						{:else if paused && !error}{m.paused()}
 						{:else if prep}{Math.ceil(countdown)}
 						{:else if stage === 'rest'}<span data-testid="rest-clock">
 								{clock(live.remaining)}
 							</span>
-						{:else if timer || 'duration' in live.step}{clock(live.remaining)}
+						{:else if timer || live.current?.adjusted || 'duration' in live.step}{clock(
+								live.remaining
+							)}
 						{:else if 'reps' in live.step}{m.rep_target({ now: count, target: live.step.reps })}
 						{:else if 'hold' in live.step}{m.hold_target({
 								now: Math.floor(live.current?.continuous ?? 0),
 								target: live.step.hold
 							})}{/if}
 					</strong>
-					{#if stage === 'countdown' && !panel && !error && !connecting}
+					{#if stage === 'countdown' && !panel && !error && !connecting && breakSeconds === undefined}
 						<div class="countdown-action">
 							<Button variant="outline" onclick={() => skip()}>
 								{nl ? 'Aftellen overslaan' : 'Skip countdown'}
 							</Button>
 						</div>
 					{/if}
-					{#if stage === 'exercise' && timer && 'reps' in live.step}<p>
+					{#if stage === 'exercise' && timer && !live.current?.adjusted && 'reps' in live.step}<p>
 							{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
 						</p>{/if}
 					{#if !timer && stage === 'exercise'}
@@ -1436,13 +1717,34 @@
 						<strong tabindex="-1" {@attach focusTitle}>
 							{nl ? 'Training beëindigen?' : 'End workout?'}
 						</strong>
-						<Button class="primary" onclick={play}>{m.resume()}</Button>
+						<Button onclick={finish}>
+							{nl ? 'Training afronden' : 'Finish workout'}
+						</Button>
+						<Button variant="outline" onclick={play}>{m.resume()}</Button>
+						{#if rescue === 'gentle'}
+							<p>
+								{nl
+									? 'Liever wat rustiger? Ga door met 1 minuut staande oefeningen.'
+									: 'Prefer a gentler workout? Continue with 1 minute of standing exercises.'}
+							</p>
+							<Button variant="outline" onclick={gentleMinute}>
+								{nl ? 'Probeer 1 rustige minuut' : 'Try 1 gentle minute'}
+							</Button>
+						{:else if rescue === 'break'}
+							<p>
+								{nl
+									? 'Iets meer tijd nodig? Neem 30 seconden pauze.'
+									: 'Need a little more time? Take a 30-second break.'}
+							</p>
+							<Button variant="outline" onclick={takeBreak}>
+								{nl ? 'Neem pauze' : 'Take a break'}
+							</Button>
+						{/if}
+					{:else if breakSeconds !== undefined}
+						<strong tabindex="-1" {@attach focusTitle}>{m.rest_title()}</strong>
+						<Button onclick={play}>{m.resume()}</Button>
 						<Button variant="outline" onclick={finish}>
-							{live.elapsed
-								? `${m.finish()} · ${clock(live.elapsed)}`
-								: nl
-									? 'Training verlaten'
-									: 'Leave workout'}
+							{nl ? 'Training afronden' : 'Finish workout'}
 						</Button>
 					{:else}
 						{@render workoutOptions()}
@@ -1478,7 +1780,9 @@
 									: m.paused()}
 							</Dialog.Description>
 						</Dialog.Header>
-						<div class="rounded-xl bg-studio-paper p-2"><Demo {exercise} /></div>
+						<div class="rounded-xl bg-studio-paper p-2">
+							<Demo {exercise} slow={live.current?.slow} small={live.current?.small} />
+						</div>
 						<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm marker:font-bold">
 							<li>
 								{timer
@@ -1487,7 +1791,13 @@
 										: 'Put your screen where you can see it and clear space to move.'
 									: movementGuide(exercise).camera}
 							</li>
-							<li>{movementGuide(exercise).movement}</li>
+							<li>
+								{live.current?.small
+									? nl
+										? 'Maak de beweging kleiner, zoals in het voorbeeld.'
+										: 'Use a smaller range, as shown.'
+									: movementGuide(exercise).movement}
+							</li>
 							{#if stage === 'ready'}<li>
 									{nl
 										? 'Tik op Nu starten en neem je positie in. Begin na het aftellen. Met de pauzeknop kun je altijd stoppen.'

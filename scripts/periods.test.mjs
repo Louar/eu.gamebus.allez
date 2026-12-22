@@ -167,7 +167,7 @@ test('28 inclusive local dates include short activity and exclude duplicates and
 	assert.equal(index.days.get('2026-03-30').workouts.length, 0);
 });
 
-test('archive groups only older sessions by local month and year with exact seconds', () => {
+test('archive includes recent sessions by local month and year with exact seconds', () => {
 	const entries = [
 		workout(sunday),
 		workout(sunday),
@@ -182,6 +182,7 @@ test('archive groups only older sessions by local month and year with exact seco
 	assert.deepEqual(
 		[...months].map(([key, group]) => [key, group.entries.length, group.seconds]),
 		[
+			['2026-12', 3, 360],
 			['2026-01', 1, 11],
 			['2025-12', 2, 90],
 			['2025-01', 1, 120]

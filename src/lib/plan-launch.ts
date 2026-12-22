@@ -1,7 +1,7 @@
 import { exactWorkout } from './calendar.ts';
 import type { Scheduled } from './planning.ts';
 import { currentChoices, rankedReplacements, replacementOptions } from './today.ts';
-import { encodeWorkout, type Workout, type Step } from './workout.ts';
+import { encodeWorkout, parseWorkout, type Workout, type Step } from './workout.ts';
 import type { ExerciseId } from './motion.ts';
 
 export function matchesPlan(plan: Scheduled, encoded: string) {
@@ -32,5 +32,6 @@ export function reviewPlan(workout: Workout, choices = currentChoices()) {
 			'duration' in step ? { exercise: to, duration: step.duration } : { ...step, exercise: to }
 		);
 	}
-	return { workout: { ...workout, steps }, changes };
+	// The preview and any accepted substitutions belong to this launch only.
+	return { workout: parseWorkout({ ...workout, steps }), changes };
 }

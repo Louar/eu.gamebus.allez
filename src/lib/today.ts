@@ -6,8 +6,25 @@ import { exercises, type ExerciseId } from './motion.ts';
 import { parseWorkout, type Workout } from './workout.ts';
 import { alternatives, approachability, gentler, progressions } from './variations.ts';
 
-export const maxSeconds = quickLimits.seconds * quickLimits.rounds;
-export const muscleGroups = ['upper', 'lower', 'core', 'full'] as const;
+import {
+	clearPreferences,
+	muscleGroups,
+	rememberPreferences,
+	resolvePreferences,
+	savePreferences,
+	storedPreferences
+} from './today-preferences.ts';
+export {
+	maxSeconds,
+	muscleGroups,
+	rememberPreferences,
+	hasPreferences,
+	resetPreferences,
+	clearRecommendations,
+	dismissSuggestion,
+	suggestionDismissed,
+	type Preference
+} from './today-preferences.ts';
 type MuscleGroup = (typeof muscleGroups)[number];
 type Adjustment = 'variation' | 'different' | 'recovery' | 'repeat' | 'progression' | 'unchanged';
 type Routine = {
@@ -28,7 +45,7 @@ export type Choices = Routine & {
 	excludedGroups?: MuscleGroup[];
 	seconds?: number;
 	fixedRest?: boolean;
-	feedbackBase?: Routine & { session: string };
+	exact?: Workout;
 };
 const intro: ExerciseId[] = ['march-in-place', 'standing-reaches', 'side-steps'];
 const defaults: Choices = {
@@ -38,7 +55,6 @@ const defaults: Choices = {
 	rest: 10,
 	list: intro
 };
-const temporary = new Map<string, Choices>();
 let draft: { key: string; day: string; choices: Choices } | undefined;
 
 export function setDraft(choices?: Choices) {
@@ -55,13 +71,7 @@ export function currentChoices(): Choices {
 
 export function clearChoices() {
 	setDraft();
-	const key = storageKey('alez.today');
-	temporary.delete(key);
-	try {
-		localStorage.removeItem(key);
-	} catch {
-		temporary.set(key, defaults);
-	}
+	clearPreferences();
 }
 
 export function feasibility(workout: Workout) {
@@ -176,6 +186,39 @@ export function rankedReplacements(
 	};
 }
 
+export function occurrenceOptions(choices: Choices, list: ExerciseId[], index: number) {
+	const next = list[index + 1];
+	const previous = list[index - 1];
+	return rankedReplacements(
+		list[index],
+		next,
+		list.slice(0, index),
+		choices,
+		(id) => id !== previous && id !== next
+	);
+}
+
+export function replaceOccurrence(
+	workout: Workout,
+	choices: Choices,
+	index: number,
+	exercise: ExerciseId
+): Choices {
+	const list = workout.steps.flatMap((step) => ('exercise' in step ? [step.exercise] : []));
+	const options = occurrenceOptions(choices, list, index);
+	if (
+		!options.more.includes(exercise) &&
+		!options.suggestions.some((option) => option.id === exercise)
+	)
+		return choices;
+	let position = 0;
+	const steps = workout.steps.map((step) => {
+		if (!('exercise' in step) || position++ !== index) return step;
+		return 'duration' in step ? { exercise, duration: step.duration } : { ...step, exercise };
+	});
+	return { ...choices, list: list.with(index, exercise), exact: { ...workout, steps } };
+}
+
 export function sequence(choices: Choices): ExerciseId[] {
 	const allowed = replacementOptions(choices);
 	if (!allowed.length) return [];
@@ -191,68 +234,24 @@ export function sequence(choices: Choices): ExerciseId[] {
 	return list;
 }
 
-function validRest(value: unknown): value is number {
-	return (
-		typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= quickLimits.rest
-	);
-}
-
 export function readChoices(): Choices {
-	const key = storageKey('alez.today');
-	const fallback = temporary.get(key);
-	if (fallback) return fallback;
-	try {
-		const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as Choices | null;
-		if (saved) {
-			const choices = {
-				wall: saved.wall === true,
-				chair: saved.chair === true,
-				replay: saved.replay,
-				change: saved.change,
-				standing: saved.standing === true,
-				quiet: saved.quiet === true,
-				easy: saved.easy === true,
-				list: Array.isArray(saved.list) ? saved.list : defaults.list,
-				excludedExercises: exercises.filter(
-					(id) => Array.isArray(saved.excludedExercises) && saved.excludedExercises.includes(id)
-				),
-				excludedGroups: muscleGroups.filter(
-					(group) => Array.isArray(saved.excludedGroups) && saved.excludedGroups.includes(group)
-				),
-				rest: validRest(saved.rest) ? saved.rest : defaults.rest,
-				pacingRest: validRest(saved.pacingRest) ? saved.pacingRest : undefined,
-				fixedRest: saved.fixedRest ?? saved.rest !== defaults.rest,
-				feedbackBase:
-					Array.isArray(saved.feedbackBase?.list) && validRest(saved.feedbackBase.rest)
-						? saved.feedbackBase
-						: undefined,
-				seconds:
-					saved.seconds !== undefined &&
-					Number.isInteger(saved.seconds) &&
-					saved.seconds >= 30 &&
-					saved.seconds <= maxSeconds
-						? saved.seconds
-						: undefined
-			};
-			return { ...choices, list: sequence(choices) };
-		}
-	} catch {
-		/* Storage may be unavailable. */
-	}
-	return { ...defaults, list: [...defaults.list] };
+	const choices = resolvePreferences(defaults);
+	return { ...choices, list: sequence(choices) };
 }
 
-export function remember(choices: Choices) {
-	const key = storageKey('alez.today');
-	const lasting = { ...choices, morePrep: undefined };
-	try {
-		localStorage.setItem(key, JSON.stringify(lasting));
-		temporary.delete(key);
-		return true;
-	} catch {
-		temporary.set(key, lasting);
-		return false;
-	}
+export function preferencesDiffer(choices: Choices) {
+	const saved = readChoices();
+	return (
+		(['standing', 'easy', 'quiet', 'chair', 'wall', 'morePrep'] as const).some(
+			(k) => !!choices[k] !== !!saved[k]
+		) ||
+		choices.rest !== saved.rest ||
+		(choices.seconds ?? 120) !== (saved.seconds ?? 120) ||
+		(['excludedExercises', 'excludedGroups'] as const).some(
+			(k) => [...(choices[k] ?? [])].sort().join() !== [...(saved[k] ?? [])].sort().join()
+		) ||
+		choices.list.join() !== saved.list.join()
+	);
 }
 
 export function avoidExercise(id: ExerciseId) {
@@ -273,15 +272,15 @@ export function avoidExercise(id: ExerciseId) {
 		if (!next.list.length) return 'unavailable';
 		setDraft(next);
 	}
-	return remember(updated) ? 'saved' : 'temporary';
+	return rememberPreferences(updated, ['excludedExercises']) ? 'saved' : 'temporary';
 }
 
 export function allowExercise(id: ExerciseId) {
 	const saved = readChoices();
-	return remember({
-		...saved,
-		excludedExercises: saved.excludedExercises?.filter((item) => item !== id)
-	});
+	return rememberPreferences(
+		{ excludedExercises: saved.excludedExercises?.filter((item) => item !== id) },
+		['excludedExercises']
+	);
 }
 
 export function intervalCount(choices: Choices, seconds: number) {
@@ -333,22 +332,18 @@ export function feedbackChange() {
 }
 
 export function saveFeedback(answer: Feedback | undefined, sessionId: string, workout: Workout) {
-	const current = readChoices();
-	const { list, rest, pacingRest, replay, change } = current;
-	// Re-evaluate changed answers against the same starting level, never the previous adaptation.
-	const base =
-		current.feedbackBase?.session === sessionId
-			? current.feedbackBase
-			: { session: sessionId, list, rest, pacingRest, replay, change };
-	const choices: Choices = {
-		...current,
-		rest: base.rest,
-		list: base.list,
-		pacingRest: base.pacingRest,
-		replay: base.replay,
-		change: base.change,
-		feedbackBase: base
-	};
+	const data = storedPreferences();
+	if (!answer) {
+		if (data.before?.session !== sessionId) return 'saved';
+		data.recommendation = data.before.recommendation;
+		delete data.before;
+		return savePreferences(data) ? 'saved' : 'temporary';
+	}
+	// Restore only the prior recommendation; read explicit choices afresh.
+	if (data.before?.session !== sessionId)
+		data.before = { session: sessionId, recommendation: data.recommendation };
+	const base = data.before.recommendation;
+	const choices = resolvePreferences(defaults, { ...data, recommendation: base });
 	choices.list = sequence(choices);
 	const actual = snapshot(workout);
 	if (answer === 'right' && actual) {
@@ -362,7 +357,7 @@ export function saveFeedback(answer: Feedback | undefined, sessionId: string, wo
 				? workout.repeat.duration
 				: (choices.seconds ?? 120);
 		const count = intervalCount(choices, duration);
-		const active = replacementOptions(currentChoices());
+		const active = replacementOptions(draft ? currentChoices() : choices);
 		const pool = replacementOptions(choices).filter((id) => active.includes(id));
 		const ids = actual?.steps.flatMap((step) => ('exercise' in step ? [step.exercise] : [])) ?? [];
 		const source = ids.length ? ids : choices.list.slice(0, count);
@@ -407,12 +402,29 @@ export function saveFeedback(answer: Feedback | undefined, sessionId: string, wo
 			choices.change = 'repeat';
 		}
 	}
-	const saved = remember(choices);
+	data.recommendation = { ...base, replay: choices.replay, change: choices.change };
+	if (choices.change === 'recovery') data.recommendation.rest = choices.rest;
+	if (
+		choices.change === 'variation' ||
+		choices.change === 'different' ||
+		choices.change === 'progression'
+	)
+		data.recommendation.list = choices.list;
+	const saved = savePreferences(data);
 	if (answer === 'easy' && choices.change === 'unchanged') return 'unavailable';
 	return saved ? 'saved' : 'temporary';
 }
 
 export function circuit(choices: Choices, seconds: number, minimum = 1): Workout {
+	const exact = choices.exact;
+	if (
+		exact?.repeat &&
+		'duration' in exact.repeat &&
+		exact.repeat.duration === seconds &&
+		exact.steps.length >= minimum &&
+		compatible(exact, choices)
+	)
+		return exact;
 	const list = sequence(choices);
 	if (!list.length) throw new Error('no-exercises');
 	// Retain the user's compatible prefix, then exhaust fresh options before cycling.
@@ -480,7 +492,7 @@ export function continuation(
 		list.push(next);
 		history.push(next);
 	}
-	return circuit({ ...choices, list }, seconds);
+	return circuit({ ...choices, list, exact: undefined }, seconds);
 }
 
 export function prepareToday(

@@ -11,6 +11,9 @@ import { localPlan, type Scheduled } from './planning.ts';
 import { goalChange } from './goal-edit.ts';
 import { simulateHistory } from './goal-preview.ts';
 import { scenario, storageKey } from './scenarios.ts';
+import type { Participation } from './evidence.ts';
+import { recapFacts } from './recap.ts';
+import { routineKey } from './intent.ts';
 
 const preference = storageKey('alez.saveWorkouts');
 export function recording() {
@@ -64,6 +67,10 @@ type Timing = {
 };
 export type Effort = 'too-easy' | 'just-right' | 'too-hard';
 type Workout = Timing & {
+	intent?: ActivitySnapshot['intent'];
+	participation?: Participation;
+	preciseDuration?: number;
+	completedRoutine?: string;
 	pauses?: number;
 	refusedCamera?: boolean;
 	extended?: boolean;
@@ -130,7 +137,7 @@ if (seed)
 	});
 
 export async function clearLocalData() {
-	const { readChoices, remember, setDraft } = await import('./today.js');
+	const { clearRecommendations, setDraft } = await import('./today.js');
 	const { clearAcknowledgements } = await import('./activity.js');
 	const tables = db.tables;
 	await db.transaction('rw', tables, async () => {
@@ -138,13 +145,7 @@ export async function clearLocalData() {
 	});
 	clearAcknowledgements();
 	setDraft();
-	const choices = readChoices();
-	if (choices.feedbackBase || choices.replay || choices.change) {
-		delete choices.feedbackBase;
-		delete choices.replay;
-		delete choices.change;
-		if (!remember(choices)) throw new Error('preferences-unavailable');
-	}
+	if (!clearRecommendations()) throw new Error('preferences-unavailable');
 }
 
 export async function saveDraft<T>(sessionId: string, state: T) {
@@ -216,7 +217,7 @@ function completePlan(id: string, workoutId?: number) {
 }
 
 export async function resolvePlan(planId: string | undefined, snapshot: ActivitySnapshot) {
-	if (planId && hasEffort(snapshot)) await completePlan(planId);
+	if (planId && recapFacts(snapshot).complete) await completePlan(planId);
 }
 
 export function saveWorkout(...args: Parameters<typeof storeWorkout>) {
@@ -245,6 +246,7 @@ async function storeWorkout(
 	const date = (seconds: number) => new Date(origin + seconds * 1000);
 	const createdAt = date(startClock);
 	const entry = activityEntry(snapshot, createdAt);
+	const facts = recapFacts(snapshot);
 	const { workoutTemplates, workoutStepTemplates, workouts, workoutSteps } = db;
 	return db.transaction(
 		'rw',
@@ -274,6 +276,10 @@ async function storeWorkout(
 			);
 			const workout: Workout = {
 				workoutTemplateId,
+				intent: snapshot.intent,
+				participation: facts.state,
+				preciseDuration: snapshot.elapsed,
+				completedRoutine: facts.complete && !snapshot.extended ? routineKey(plan) : undefined,
 				completedRounds: snapshot.completedRounds,
 				status: isCompleted ? 'completed' : 'aborted',
 				...entry,
@@ -309,7 +315,7 @@ async function storeWorkout(
 					quality: r.source && r.source !== 'camera' ? undefined : (r.quality ?? undefined)
 				}))
 			);
-			if (planId) await completePlan(planId, workoutId);
+			if (planId && facts.complete) await completePlan(planId, workoutId);
 			return true;
 		}
 	);

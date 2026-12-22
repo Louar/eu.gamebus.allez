@@ -1,6 +1,7 @@
 <script lang="ts">
 	import './layout.css';
 	import { ModeWatcher } from 'mode-watcher';
+	import { appearanceCache } from '#lib/device-preferences.ts';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 	import { resolve } from '$app/paths';
@@ -30,6 +31,7 @@
 		});
 	}
 	const nl = getLocale() === 'nl';
+	const modeCache = appearanceCache();
 
 	let { children }: LayoutProps = $props();
 	const settings = writable<HostSettings>({ variables: {}, taskReceived: false });
@@ -84,7 +86,7 @@
 <ModeWatcher
 	defaultMode="system"
 	disableTransitions={false}
-	modeStorageKey={storageKey('alez.mode')}
+	modeStorageKey={modeCache}
 	themeStorageKey={storageKey('alez.theme')}
 />
 <svelte:head>

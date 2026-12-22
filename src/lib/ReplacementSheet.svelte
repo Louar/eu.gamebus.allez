@@ -18,6 +18,8 @@
 		replace,
 		cancel,
 		cancelLabel,
+		relief,
+		reason,
 		children
 	}: {
 		choices: ReturnType<typeof rankedReplacements>;
@@ -25,7 +27,9 @@
 		replace: (id: ExerciseId) => void;
 		cancel: () => void;
 		cancelLabel: string;
-		children: Snippet;
+		relief?: Snippet;
+		reason?: (id: ExerciseId, nl: boolean) => string;
+		children?: Snippet;
 	} = $props();
 
 	let expanded = $state(false);
@@ -121,13 +125,14 @@
 			</Command.Root>
 		{:else}
 			<div class="flex min-h-0 flex-col gap-2 overflow-y-auto p-1">
+				{@render relief?.()}
 				{#each choices.suggestions as { id, kind } (id)}
 					<Button
 						variant="outline"
 						class="h-auto w-full shrink-0 justify-start gap-3 rounded-xl p-2"
 						onclick={() => replace(id)}
 					>
-						{@render preview(id, labels[kind])}
+						{@render preview(id, reason?.(id, nl) ?? labels[kind])}
 					</Button>
 				{:else}
 					<p>
@@ -143,7 +148,7 @@
 							: 'Choose from all exercises'}
 					</Button>
 				{/if}
-				{@render children()}
+				{@render children?.()}
 			</div>
 		{/if}
 		<Dialog.Footer class="shrink-0 border-t pt-2">

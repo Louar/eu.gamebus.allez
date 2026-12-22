@@ -2,6 +2,7 @@ import type { Result, Session, Workout } from './workout';
 import type { Goal, Entry } from './goals.ts';
 import { extensionSeconds } from './today.ts';
 import { isGentle } from './gentle-motion.ts';
+import type { WorkoutIntent } from './intent.ts';
 
 /** An extension buys time, not guaranteed reps or a measured technique score. */
 export function continuation(entry: Entry, goal?: Goal, original = entry.duration) {
@@ -18,6 +19,7 @@ export function continuation(entry: Entry, goal?: Goal, original = entry.duratio
 }
 
 export type ActivitySnapshot = {
+	intent?: WorkoutIntent;
 	pauses?: number;
 	refusedCamera?: boolean;
 	extended?: boolean;

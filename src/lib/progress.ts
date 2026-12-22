@@ -17,7 +17,50 @@ export type Day = {
 	coverage: 'known' | 'unknown' | 'disabled';
 };
 export type Scope = ReturnType<typeof progressScope>;
-type History = { goals: Goal[]; workouts: Entry[]; coverage: { at: number; enabled: boolean }[] };
+type SavedEntry = Entry & {
+	participation?: 'prepared' | 'attempted' | 'participated';
+	preciseDuration?: number;
+};
+type History = {
+	goals: Goal[];
+	workouts: SavedEntry[];
+	coverage: { at: number; enabled: boolean }[];
+};
+
+function participated({ participation }: SavedEntry) {
+	return participation === undefined || participation === 'participated';
+}
+
+export function firstProgressVisit(data: History, saving: boolean) {
+	return (
+		!saving && !data.goals.length && !data.workouts.length && !data.coverage.some((c) => c.enabled)
+	);
+}
+
+// Coverage can predate the first workout or goal by weeks. A gap anywhere in
+// either window rules out the pair, even if saving resumed on the same day.
+function activitySummary(activity: string[], today: string, coverage: History['coverage']) {
+	let since: number | undefined;
+	const tomorrow = Date.parse(`${dayOffset(today, 1)}T00:00`);
+	for (const { at, enabled } of coverage) {
+		if (at >= tomorrow) break;
+		since = enabled ? (since ?? at) : undefined;
+	}
+	for (const weeks of [4, 3, 2, 1] as const) {
+		const start = dayOffset(today, 1 - 14 * weeks);
+		if (since === undefined || since > Date.parse(`${start}T00:00`)) continue;
+		const split = dayOffset(today, 1 - 7 * weeks);
+		const current = activity.filter((day) => day >= split).length;
+		const previous = activity.filter((day) => day >= start && day < split).length;
+		if (current > previous) return { weeks, count: current, more: current - previous };
+	}
+	const start = dayOffset(today, -27);
+	return {
+		weeks: 4 as const,
+		count: activity.filter((day) => day >= start).length,
+		more: undefined
+	};
+}
 
 // Rebuild only on a canonical data change or local date rollover, never on hover.
 export function progressIndex(data: History, today: string) {
@@ -35,8 +78,9 @@ export function progressIndex(data: History, today: string) {
 			for (const e of row.entries) parent.set(e.day, slot);
 		}
 	}
-	const activity = [...indexed.keys()].filter((d) => d <= today).sort();
-	const first = activity[0];
+	const recorded = [...indexed.keys()].filter((d) => d <= today).sort();
+	const activity = recorded.filter((day) => indexed.get(day)!.some(participated));
+	const first = recorded[0];
 	const start = [first, periods[0]?.row.start].filter(Boolean).sort()[0] ?? '';
 	const last = periods.at(-1)?.row.end;
 	const end = start ? (last && last > today ? last : today) : '';
@@ -73,21 +117,26 @@ export function progressIndex(data: History, today: string) {
 		);
 	const since = dayOffset(today, -27);
 	const activeDays = activity.filter((day) => day >= since).length;
-	return { days, reports, periods, today, start, end, returning, activeDays };
+	const summary = activitySummary(activity, today, changes);
+	return { days, reports, periods, today, start, end, returning, activeDays, summary };
 }
 export type ProgressIndex = ReturnType<typeof progressIndex>;
 
-// History is newest first. Only the rows below Recent belong to the archive.
-export function workoutArchive<T extends Entry>(workouts: T[]) {
+// Both views use the same newest-first records and goal-accounting identities.
+export function workoutArchive<T extends SavedEntry>(workouts: T[], today?: string) {
+	const distinct = new Set([...byDay(workouts).values()].flat());
+	const entries = workouts.filter(
+		(entry) => distinct.delete(entry) && (!today || localDay(entry.start) <= today)
+	);
 	const months = new Map<string, { entries: T[]; seconds: number }>();
-	for (const entry of workouts.slice(3)) {
+	for (const entry of entries) {
 		const key = localDay(entry.start).slice(0, 7);
 		const group = months.get(key) ?? { entries: new Array<T>(), seconds: 0 };
 		group.entries.push(entry);
-		group.seconds += entry.duration;
+		group.seconds += entry.preciseDuration ?? entry.duration;
 		months.set(key, group);
 	}
-	return { recent: workouts.slice(0, 3), months };
+	return { recent: entries.slice(0, 3), months };
 }
 
 export function goalHeading(goal: Goal, count: number, returning: boolean, nl: boolean) {
@@ -139,7 +188,7 @@ export function progressScope(index: ProgressIndex, requested = '') {
 	for (const entry of days.values()) {
 		if (entry.day <= today && entry.coverage !== 'known') incomplete = true;
 		if (!entry.workouts.length) continue;
-		activeDays++;
+		if (entry.workouts.some(participated)) activeDays++;
 		counted += entry.hits;
 		workouts.push(...entry.workouts);
 	}

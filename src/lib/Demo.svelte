@@ -7,9 +7,33 @@
 	import Info from '@lucide/svelte/icons/info';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { movementGuide, name } from './words';
-	let { exercise, practice = false }: { exercise: ExerciseId; practice?: boolean } = $props();
+	let {
+		exercise,
+		practice = false,
+		slow = false,
+		small = false,
+		paused = false
+	}: {
+		exercise: ExerciseId;
+		practice?: boolean;
+		slow?: boolean;
+		small?: boolean;
+		paused?: boolean;
+	} = $props();
 	let guide = $derived(practice ? movementGuide(exercise) : undefined);
-	let frames = $derived(demoFrames(exercise));
+	let frames = $derived.by(() => {
+		const poses = demoFrames(exercise);
+		if (small) {
+			for (const pose of poses.slice(1)) {
+				for (const [key, point] of Object.entries(pose.points)) {
+					const base = poses[0].points[key];
+					if (base)
+						pose.points[key] = { ...point, x: (point.x + base.x) / 2, y: (point.y + base.y) / 2 };
+				}
+			}
+		}
+		return poses;
+	});
 	let time = $state(0);
 	let reduced = $state(false);
 	onMount(() => {
@@ -20,8 +44,10 @@
 		change();
 		pref.addEventListener('change', change);
 		let raf = 0;
+		let previous = performance.now();
 		function next(t: number) {
-			if (!pref.matches) time = t / 800;
+			if (!pref.matches && !paused) time += Math.max(0, t - previous) / (slow ? 1400 : 800);
+			previous = t;
 			raf = requestAnimationFrame(next);
 		}
 		raf = requestAnimationFrame(next);

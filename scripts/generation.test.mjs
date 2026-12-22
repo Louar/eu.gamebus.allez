@@ -21,7 +21,7 @@ import {
 	prepareToday,
 	rankedReplacements,
 	readChoices,
-	remember,
+	rememberPreferences,
 	replacementOptions,
 	restLimit,
 	saveFeedback,
@@ -179,14 +179,14 @@ test('explicit avoidance survives reload, Shuffle, feedback and can be undone', 
 	saveFeedback('easy', 'a', circuit(choices, 120));
 	assert.ok(!replacementOptions().includes('squat'));
 	assert.ok(!readChoices().list.includes('squat'));
-	remember(customize(readChoices(), { ...readChoices(), excludedExercises: [] }));
+	allowExercise('squat');
 	assert.ok(replacementOptions().includes('squat'));
 });
 
 test('feedback applies once, rebases edits, respects explicit constraints and reports no variation', (t) => {
 	storage(t);
 	const choices = { ...readChoices(), seconds: 120, standing: true, quiet: true };
-	remember(choices);
+	rememberPreferences(choices, ['standing', 'quiet', 'seconds']);
 	const workout = circuit(choices, 120);
 	const next = () => circuit(readChoices(), readChoices().seconds);
 	const difficulty = (w) => ids(w).reduce((sum, id) => sum + metadata(id).difficulty, 0);
@@ -204,7 +204,10 @@ test('feedback applies once, rebases edits, respects explicit constraints and re
 	assert.equal(next().rest, workout.rest);
 	saveFeedback('right', 's', workout);
 	assert.deepEqual(next(), workout);
-	remember({ ...choices, easy: true, excludedExercises: exercises.filter((id) => id !== 'squat') });
+	rememberPreferences(
+		{ ...choices, easy: true, excludedExercises: exercises.filter((id) => id !== 'squat') },
+		['easy', 'excludedExercises']
+	);
 	assert.equal(saveFeedback('easy', 'other', next()), 'unavailable');
 	assert.ok(ids(next()).every((id) => id === 'squat'));
 	assert.equal(avoidExercise('squat'), 'unavailable');
@@ -276,11 +279,11 @@ test('at the end of the graph use recovery, or repeat with explicit rest', (t) =
 		excludedExercises: exercises.filter((id) => id !== 'shoulder-rolls')
 	};
 	const workout = circuit(c, 120);
-	remember(c);
+	rememberPreferences(c, ['excludedExercises']);
 	assert.equal(saveFeedback('hard', 'one', workout), 'saved');
 	assert.equal(feedbackChange(), 'recovery');
 	assert.equal(readChoices().rest, 15);
-	remember({ ...c, fixedRest: true });
+	rememberPreferences(c, ['rest']);
 	assert.equal(saveFeedback('hard', 'two', workout), 'saved');
 	assert.equal(feedbackChange(), 'repeat');
 	assert.deepEqual(replay(), workout);

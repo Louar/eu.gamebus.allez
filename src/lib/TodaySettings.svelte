@@ -23,6 +23,7 @@
 	import WorkoutSaving from './WorkoutSaving.svelte';
 	import type { Model } from './offline';
 	import { preferences, preferredModel, remember, rememberModel } from './preferences';
+	import { rememberAppearance } from './device-preferences.ts';
 	import {
 		scenario,
 		scenarioLabel,
@@ -193,7 +194,8 @@
 						id="camera"
 						checked={$preferences.camera}
 						onCheckedChange={(value: boolean) => {
-							temporary = !remember('camera', value);
+							if (campaign) preferences.update((current) => ({ ...current, camera: value }));
+							else temporary = !remember('camera', value);
 							onchange?.('camera', value);
 						}}
 					/>
@@ -243,6 +245,8 @@
 							(value: string) => {
 								if (value === 'system') resetMode();
 								else if (value === 'light' || value === 'dark') setMode(value);
+								else return;
+								temporary = !rememberAppearance(value);
 							}
 						}
 					>

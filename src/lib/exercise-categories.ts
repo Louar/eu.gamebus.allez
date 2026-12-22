@@ -182,6 +182,31 @@ const movements = {
 export function metadata(id: ExerciseId) {
 	return {
 		...movements[id],
+		upper: members.upper.includes(id) || members.full.includes(id),
+		lower: members.lower.includes(id) || members.full.includes(id),
+		balance: [
+			'march-in-place',
+			'alternating-knee-raises',
+			'standing-side-leg-raises',
+			'standing-heel-curls',
+			'reverse-lunge',
+			'forward-lunge',
+			'alternating-toe-taps'
+		].includes(id),
+		range: ['heel-raises', 'shoulder-rolls', 'alternating-toe-taps', 'pogo-jump'].includes(id)
+			? 'small'
+			: [
+						'standing-reaches',
+						'burpee',
+						'squat-jump',
+						'jumping-jack',
+						'front-jack',
+						'squat',
+						'reverse-lunge',
+						'forward-lunge'
+				  ].includes(id)
+				? 'large'
+				: 'medium',
 		jumping: ['front-jack', 'jumping-jack', 'pogo-jump', 'squat-jump', 'burpee'].includes(id)
 	};
 }

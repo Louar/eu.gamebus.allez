@@ -6,6 +6,7 @@ import { encodeWorkout, type Workout } from './workout';
 import { exactWorkout } from './calendar';
 import { getLocale } from './paraglide/runtime.js';
 import { coachingVoice } from './workout-audio';
+import type { WorkoutIntent } from './intent';
 
 export function primeAudio() {
 	if (!get(preferences).speech) return;
@@ -22,7 +23,12 @@ export function primeAudio() {
 	}
 }
 
-export function startWorkout(workout: Workout, planId?: string, timerOnly = false) {
+export function startWorkout(
+	workout: Workout,
+	planId?: string,
+	timerOnly = false,
+	intent?: WorkoutIntent
+) {
 	const { sound, camera } = get(preferences);
 	if (sound) primeAudio();
 	const url = new URL(location.href);
@@ -36,6 +42,7 @@ export function startWorkout(workout: Workout, planId?: string, timerOnly = fals
 	void goto(
 		resolve(
 			`workouts/${encodeWorkout(planId ? exactWorkout(workout) : workout)}/${url.search}${url.hash}`
-		)
+		),
+		{ state: { intent } }
 	);
 }

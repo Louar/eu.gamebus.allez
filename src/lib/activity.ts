@@ -2,7 +2,7 @@ import { localDay } from './goals.ts';
 import { members, metadata } from './exercise-categories.ts';
 import { exercises } from './motion.ts';
 
-type Activity = { sessionId?: string; start: Date; duration: number };
+type Activity = { sessionId?: string; start: Date; duration: number; participation?: string };
 // Transient acknowledgements never enter history, qualification or learning.
 const pending = new Map<string, Activity>();
 
@@ -18,6 +18,7 @@ export function movedToday(saved: Activity[], today: string) {
 	const seen = new Set<string>();
 	let seconds = 0;
 	for (const entry of [...saved, ...pending.values()]) {
+		if (entry.participation && entry.participation !== 'participated') continue;
 		if (localDay(entry.start) !== today) continue;
 		if (entry.sessionId) {
 			if (seen.has(entry.sessionId)) continue;
@@ -29,6 +30,7 @@ export function movedToday(saved: Activity[], today: string) {
 }
 
 type Evidence = {
+	participation?: string;
 	sessionId?: string;
 	skipped?: string[];
 	pauses?: number;
@@ -47,6 +49,7 @@ export function suggestions(history: Evidence[], threshold = 3, window = 5) {
 	const seen = new Set<string>();
 	const votes = new Map<Suggestion, number>();
 	for (const entry of history) {
+		if (entry.participation && entry.participation !== 'participated') continue;
 		if (!entry.sessionId || seen.has(entry.sessionId)) continue;
 		seen.add(entry.sessionId);
 		const skipped = exercises.filter((id) => entry.skipped?.includes(id));

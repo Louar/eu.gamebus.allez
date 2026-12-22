@@ -1,5 +1,6 @@
 import { randomWorkout, workoutDefaults } from './minimal-workout.ts';
 import { groups, members, metadata, type Group } from './exercise-categories.ts';
+import { variation, signal, type Signals } from './relief.ts';
 import {
 	exercises,
 	Tracker,
@@ -137,6 +138,12 @@ export function decodeWorkout(encoded: string): Workout {
 }
 
 export interface Result {
+	intended?: number;
+	simulated?: boolean;
+	adjusted?: boolean;
+	adjustmentFinished?: boolean;
+	slow?: boolean;
+	small?: boolean;
 	skipped?: boolean;
 	source?: 'manual' | 'timer' | 'camera';
 	startedAt?: number;
@@ -201,6 +208,13 @@ export class Session {
 	guided = false;
 	morePrep = false;
 	changed = false;
+	shortened = false;
+	rejected: ExerciseId[] = [];
+	rejectedSmall: ExerciseId[] = [];
+	private rescued = false;
+	signals: Signals = {};
+	private limit?: number;
+	private simulated = false;
 	setup?: ReturnType<typeof preparation>;
 	private lastWorkEnd = 0;
 
@@ -215,10 +229,12 @@ export class Session {
 		return seconds === null ? null : Math.max(0, this.entered + seconds - this.elapsed);
 	}
 	get circuitRemaining(): number | null {
+		if (this.limit !== undefined) return Math.max(0, this.limit - this.elapsed);
 		const repeat = this.workout.repeat;
 		return repeat && 'duration' in repeat ? Math.max(0, repeat.duration - this.elapsed) : null;
 	}
 	get nextExercise(): ExerciseId | null {
+		if (this.rescued) return null;
 		const { steps, repeat } = this.workout;
 		let delay = this.remaining ?? 0;
 		let index = this.stepIndex + (this.automaticRest ? 0 : 1);
@@ -268,6 +284,12 @@ export class Session {
 			this.state = 'exercise';
 			this.tracker.reset(step.exercise);
 			this.current = {
+				intended: Math.min(
+					this.intervalLength ??
+						('hold' in step ? step.hold : 'reps' in step ? 3 * step.reps : step.duration),
+					this.circuitRemaining ?? Infinity
+				),
+				...(this.simulated ? { simulated: true } : {}),
 				...(this.timer ? { source: 'timer' as const } : {}),
 				startedAt: this.now,
 				quality: null,
@@ -302,14 +324,22 @@ export class Session {
 			this.lastWorkEnd = this.elapsed;
 			if (skip) this.current.skipped = this.skipped = true;
 		}
-		this.save(skip);
+		const adjusted = this.current?.adjusted;
+		if (this.current && adjusted && !skip) this.current.adjustmentFinished = true;
+		if (adjusted) this.skipped = true;
+		this.save(skip || !!adjusted);
+		if (this.rescued) {
+			if (!skip && !adjusted) this.onExerciseComplete?.(quality);
+			this.end();
+			return;
+		}
 		if (this.automaticRest) {
 			this.automaticRest = false;
 		} else {
 			const last = this.stepIndex + 1 === steps.length;
 			if (last && !this.skipped) this.completedRounds++;
 			if (last) this.skipped = false;
-			if (!skip && 'exercise' in this.step) this.onExerciseComplete?.(quality);
+			if (!skip && !adjusted && 'exercise' in this.step) this.onExerciseComplete?.(quality);
 			if (last) {
 				if (
 					!repeat ||
@@ -363,7 +393,8 @@ export class Session {
 		while (this.state === 'exercise' || this.state === 'rest') {
 			const stepDeadline = this.entered + (this.intervalLength ?? Infinity);
 			const repeat = this.workout.repeat;
-			const circuitDeadline = repeat && 'duration' in repeat ? repeat.duration : Infinity;
+			const circuitDeadline =
+				this.limit ?? (repeat && 'duration' in repeat ? repeat.duration : Infinity);
 			const deadline = Math.min(stepDeadline, circuitDeadline);
 			const until = Math.min(target, deadline);
 			this.now = timestamp - (target - until);
@@ -420,6 +451,7 @@ export class Session {
 			return;
 		this.timer = enabled;
 		if (!this.current) return;
+		const { intended, adjusted, slow } = this.current;
 		const remaining =
 			this.remaining ??
 			('reps' in this.step
@@ -427,9 +459,10 @@ export class Session {
 				: 'hold' in this.step
 					? this.step.hold
 					: 0);
-		if (this.current.elapsed) this.save(true);
+		if (this.current.elapsed || this.current.reps || this.current.held) this.save(true);
 		this.enter(this.step);
-		if (enabled || 'duration' in this.step) this.intervalLength = remaining;
+		Object.assign(this.current, { intended, adjusted, slow });
+		if (enabled || adjusted || 'duration' in this.step) this.intervalLength = remaining;
 		this.state = 'paused';
 	}
 	skip(manual = false, timestamp = this.now) {
@@ -438,22 +471,86 @@ export class Session {
 		if (manual && this.timer && this.current) {
 			this.current.source = 'manual';
 			this.advance();
-		} else this.advance(true);
+		} else {
+			if (this.current) this.rejectOutgoing(this.current.exercise);
+			this.advance(true);
+		}
+	}
+	reject(id: ExerciseId) {
+		if (!this.rejected.includes(id)) this.rejected.push(id);
+	}
+	private rejectOutgoing(id: ExerciseId) {
+		if (!this.current?.small) this.reject(id);
+		else if (!this.rejectedSmall.includes(id)) this.rejectedSmall.push(id);
+	}
+	requestRelief() {
+		if (this.state === 'paused' && this.current)
+			signal(
+				this.signals,
+				'gentle',
+				`${this.round}:${this.stepIndex}:${this.current.exercise}:${this.elapsed}`
+			);
+	}
+	transitionPause() {
+		const previous = this.results.at(-1);
+		if (previous && (this.state === 'rest' || (this.setup && !this.changed)))
+			signal(this.signals, 'break', `${previous.round}:${previous.stepIndex}`);
+	}
+	shorten() {
+		if (this.state !== 'paused' || !this.current || this.remaining === null) return;
+		const remove = Math.min(this.remaining, this.circuitRemaining ?? Infinity) - 10;
+		if (remove <= 0) return;
+		if (this.circuitRemaining !== null) this.limit = this.elapsed + this.circuitRemaining - remove;
+		this.intervalLength = this.current.elapsed + 10;
+		this.current.adjusted = this.shortened = true;
+	}
+	beginSimulation() {
+		this.simulated = true;
+		if (this.current) this.current.simulated = true;
 	}
 	replace(exercise: ExerciseId) {
 		if ((this.state !== 'paused' && this.state !== 'ready') || !('exercise' in this.step)) return;
 		const replacement = parseWorkout({ v: 1, steps: [{ ...this.step, exercise }] }).steps[0];
+		if (exercise === this.step.exercise) return;
+		if (!variation(this.step.exercise, exercise)) this.rejectOutgoing(this.step.exercise);
 		this.workout.steps[this.stepIndex] = replacement;
 		if (this.state === 'ready') {
 			this.step = replacement;
 			return;
 		}
 		const remaining = this.remaining;
-		if (this.current?.elapsed) this.save(true);
+		const adjusted = this.current?.adjusted;
+		if (this.current?.elapsed || this.current?.reps || this.current?.held) this.save(true);
 		this.changed = true;
 		this.setup = preparation(this.step.exercise, exercise, 0, !this.timer, this.morePrep);
 		this.enter(replacement);
+		if (this.current && adjusted) this.current.adjusted = true;
 		this.intervalLength = remaining;
+		this.state = 'paused';
+	}
+	/** Keep previous template indices for history. Only the appended minute runs. */
+	rescue(exercise: ExerciseId, timestamp: number) {
+		if (
+			this.state !== 'paused' ||
+			(this.circuitRemaining ?? 0) < 60 ||
+			this.rejected.includes(exercise) ||
+			!members.standing.includes(exercise) ||
+			metadata(exercise).difficulty !== 1 ||
+			!Number.isFinite(timestamp) ||
+			timestamp < this.now
+		)
+			return;
+		const from = this.current?.exercise ?? this.results.at(-1)?.exercise ?? exercise;
+		if (this.current && from !== exercise) this.rejectOutgoing(from);
+		this.save(true);
+		this.rescued = true;
+		this.shortened = true;
+		this.limit = this.elapsed + 60;
+		this.stepIndex = this.workout.steps.push({ exercise, duration: 60 }) - 1;
+		this.automaticRest = this.changed = false;
+		this.now = timestamp;
+		this.enter(this.workout.steps[this.stepIndex]);
+		this.setup = preparation(from, exercise, 0, !this.timer, this.morePrep);
 		this.state = 'paused';
 	}
 	/** Keep each block's rest prescription, without adding rest at the extension boundary. */
@@ -484,6 +581,8 @@ export class Session {
 			this.workout.rest = 0;
 		} else this.stepIndex = this.workout.steps.findIndex((s) => 'exercise' in s);
 		this.workout.repeat = { duration: total };
+		this.limit = undefined;
+		this.rescued = false;
 		this.round++;
 		this.changed = false;
 		this.automaticRest = this.skipped = false;
@@ -492,6 +591,13 @@ export class Session {
 	}
 	checkpoint() {
 		return {
+			rejected: [...this.rejected],
+			rejectedSmall: [...this.rejectedSmall],
+			rescued: this.rescued,
+			morePrep: this.morePrep,
+			signals: { ...this.signals },
+			limit: this.limit,
+			shortened: this.shortened,
 			changed: this.changed,
 			lastWorkEnd: this.lastWorkEnd,
 			setup: this.setup,
@@ -518,6 +624,13 @@ export class Session {
 		this.automaticRest = saved.automaticRest;
 		this.skipped = saved.skipped;
 		this.changed = saved.changed ?? false;
+		this.rejected = [...(saved.rejected ?? [])];
+		this.rejectedSmall = [...(saved.rejectedSmall ?? [])];
+		this.rescued = !!saved.rescued;
+		this.morePrep ||= !!saved.morePrep;
+		this.signals = { ...saved.signals };
+		this.limit = saved.limit;
+		this.shortened = !!saved.shortened;
 		this.lastWorkEnd = saved.lastWorkEnd ?? 0;
 		this.setup = saved.setup;
 		this.timer = saved.timer;

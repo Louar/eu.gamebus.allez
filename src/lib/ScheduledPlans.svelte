@@ -6,8 +6,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { removePlan } from './history';
-	import type { Plan } from './planning';
-	import { plannedSeconds, workoutTitle } from './calendar';
+	import { planTitle, scheduledIntent, type Plan } from './planning';
+	import { workoutDefaults } from './minimal-workout';
 	import { exportPlan } from './export-plan';
 	import { startWorkout } from './start';
 	import { updateLocked } from './offline';
@@ -19,21 +19,25 @@
 	const month = new Intl.DateTimeFormat(getLocale(), { month: 'short' });
 	const weekday = new Intl.DateTimeFormat(getLocale(), { weekday: 'long' });
 	const removeLabel = nl ? 'Planning verwijderen' : 'Remove plan';
-	let failed = $state(false);
-	async function act(action: () => unknown) {
-		failed = false;
+	let failed = $state('');
+	async function act(action: () => unknown, exporting = false) {
+		failed = '';
 		try {
 			await action();
 		} catch {
-			failed = true;
+			failed = exporting
+				? nl
+					? 'Het exporteren is mislukt. Je planning blijft opgeslagen.'
+					: 'Calendar export failed. Your plan is still saved.'
+				: m.goal_storage_error();
 		}
 	}
 </script>
 
-{#if failed}<p role="alert">{m.goal_storage_error()}</p>{/if}
+{#if failed}<p role="alert">{failed}</p>{/if}
 {#each plans as plan (plan.id)}
 	{@const workout = plan.routine.workout}
-	{@const title = workoutTitle(plannedSeconds(workout), nl)}
+	{@const title = planTitle(plan, nl)}
 	{@const date = plan.scheduledAt.toLocaleDateString(getLocale(), { dateStyle: 'medium' })}
 	<article
 		class="flex min-w-0 flex-col gap-3 rounded-2xl bg-studio-paper p-3 sm:p-4"
@@ -108,7 +112,15 @@
 			<Button
 				class="start-workout h-auto min-h-11 flex-1 whitespace-normal"
 				disabled={$updateLocked}
-				onclick={() => act(() => startWorkout(workout, plan.id))}
+				onclick={() =>
+					act(() =>
+						startWorkout(
+							workout,
+							plan.id,
+							plan.routine.timerOnly || !plan.routine.preferences.camera,
+							scheduledIntent(plan)
+						)
+					)}
 			>
 				<Play fill="currentColor" data-icon="inline-start" />{m.schedule_start()}
 			</Button>
@@ -132,7 +144,7 @@
 						{#if workout.repeat && 'rounds' in workout.repeat}{m.setup_rounds()}: {workout.repeat
 								.rounds} ·
 						{/if}
-						{m.setup_auto_short()}: {m.setup_s({ n: workout.rest ?? 0 })}
+						{m.setup_auto_short()}: {m.setup_s({ n: workout.rest ?? workoutDefaults.rest })}
 					</p>
 					<ol class="max-h-60 divide-y overflow-y-auto tabular-nums">
 						{#each workout.steps as step, i (i)}
@@ -155,12 +167,13 @@
 				<Button
 					variant="outline"
 					class="h-auto min-h-11 whitespace-normal"
-					onclick={() => act(() => exportPlan(plan))}
+					onclick={() => act(() => exportPlan(plan), true)}
 				>
 					<Download data-icon="inline-start" />{nl
 						? 'Download agendabestand'
 						: 'Download calendar event'}
 				</Button>
+				<p class="text-sm text-muted-foreground">{m.schedule_external()}</p>
 			</Collapsible.Content>
 		</Collapsible.Root>
 	</article>
