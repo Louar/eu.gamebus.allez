@@ -88,7 +88,7 @@ export default defineConfig({
 		}),
 
 		paraglideVitePlugin({
-			strategy: ['cookie', 'baseLocale'],
+			strategy: ['cookie', 'preferredLanguage', 'baseLocale'],
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
 			emitTsDeclarations: true
