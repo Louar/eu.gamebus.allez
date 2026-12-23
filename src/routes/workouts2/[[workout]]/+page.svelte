@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import WorkoutLaunch from '#lib/WorkoutLaunch.svelte';
 	import ReferencePlayer from '#lib/ReferencePlayer.svelte';
+	import playerStyles from './player.css?raw';
 	import SetupCircuit from '#lib/SetupCircuit.svelte';
 	import Demo from '#lib/Demo.svelte';
 	import { clock, name, reps } from '#lib/words.js';
@@ -11,6 +12,13 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Workout } from '#lib/workout.js';
+
+	function stylesheet(node: HTMLElement) {
+		const style = node.ownerDocument.createElement('style');
+		style.textContent = playerStyles;
+		node.ownerDocument.head.append(style);
+		return () => style.remove();
+	}
 </script>
 
 {#snippet preview(
@@ -113,12 +121,14 @@
 							{/snippet}
 						</Dialog.Trigger>
 						<Dialog.Content
-							class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto p-3 sm:max-w-3xl sm:p-5"
+							class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 p-4 sm:max-w-3xl"
 						>
-							<Dialog.Header class="p-2">
+							<Dialog.Header class="min-h-8 justify-center pr-10">
 								<Dialog.Title>{m.setup_edit()}</Dialog.Title>
 							</Dialog.Header>
-							<SetupCircuit studio {workout} planner={{ model, sound }} />
+							<div class="overflow-y-auto overscroll-contain">
+								<SetupCircuit studio {workout} planner={{ model, sound }} />
+							</div>
 						</Dialog.Content>
 					</Dialog.Root>
 				{/key}
@@ -127,7 +137,7 @@
 	</details>
 {/snippet}
 
-<div class="studio dark text-foreground">
+<div class="studio dark text-foreground" {@attach stylesheet}>
 	<div id="studio-portals"></div>
 	<BitsConfig defaultPortalTo="#studio-portals">
 		<WorkoutLaunch {preview} player={ReferencePlayer} />

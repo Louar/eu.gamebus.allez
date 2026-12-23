@@ -49,6 +49,31 @@ Then(
 	}
 );
 
+Then(
+	'the circuit editor title and close button stay visible at {int} by {int}',
+	async ({ page }, width: number, height: number) => {
+		await page.setViewportSize({ width, height });
+		await page.goto('workouts2/');
+		await page.locator('summary').filter({ hasText: 'Workout details' }).click();
+		const edit = page.getByRole('button', { name: 'Edit circuit', exact: true });
+		await edit.click();
+		const dialog = page.getByRole('dialog', { name: 'Edit circuit' });
+		const title = dialog.getByRole('heading', { name: 'Edit circuit' });
+		const close = dialog.getByRole('button', { name: 'Close', exact: true });
+		await expect(title).toBeInViewport({ ratio: 1 });
+		await expect(close).toBeInViewport({ ratio: 1 });
+
+		const done = dialog.getByRole('button', { name: 'Done editing', exact: true });
+		await done.scrollIntoViewIfNeeded();
+		await expect(done).toBeInViewport({ ratio: 1 });
+		await expect(title).toBeInViewport({ ratio: 1 });
+		await expect(close).toBeInViewport({ ratio: 1 });
+		await close.click();
+		await expect(dialog).toBeHidden();
+		await expect(edit).toBeFocused();
+	}
+);
+
 async function cycle(frame: Frame) {
 	for (const view of ['mirror', 'guide', 'equal', 'mirror']) {
 		await frame.locator(`[data-layout=${view}]`).click();

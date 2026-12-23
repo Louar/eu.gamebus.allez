@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { untrack, type Snippet } from 'svelte';
 	import * as Menu from '#lib/components/ui/dropdown-menu/index.js';
-	import { styles, glyphs, drawGuide } from 'virtual:workout-reference';
+	import { glyphs, drawGuide } from './player-graphics';
 	import type { ExerciseId } from './motion';
 	import type { Workout, Step } from './workout';
 	import type { Layout } from './workout-layout';
@@ -164,12 +164,6 @@
 			reduced.removeEventListener('change', start);
 		};
 	}
-	function stylesheet(node: HTMLElement) {
-		const style = document.createElement('style');
-		style.textContent = styles;
-		node.ownerDocument.head.append(style);
-		return () => style.remove();
-	}
 	let showPose = $state(true);
 	const poseLabel = m.studio_pose();
 </script>
@@ -200,7 +194,7 @@
 		{@render icon(layout === kind ? 'swap' : 'expand')}
 	</button>
 {/snippet}
-<div class="workout-surface" {@attach stylesheet}>
+<div class="workout-surface">
 	<div class="reference-stage native no-tools">
 		<article
 			class="player"

@@ -9,6 +9,14 @@ Feature: Changing the workout view is presentation only
       | 852   | 393    |
       | 900   | 640    |
 
+  Scenario Outline: The studio circuit editor header stays visible
+    Then the circuit editor title and close button stay visible at <width> by <height>
+
+    Examples:
+      | width | height |
+      | 393   | 852    |
+      | 1440  | 800    |
+
   Scenario Outline: Saved workouts match the unswitched run
     Then repeated layout changes preserve the "<routine>" workout and recap
 
