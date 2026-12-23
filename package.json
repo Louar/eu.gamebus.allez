@@ -17,6 +17,7 @@
 		"predev": "npm run assets",
 		"test:providers": "node scripts/check-providers.mjs",
 		"test:poses": "node --test scripts/filmed-poses.test.mjs",
+		"pretest:unit": "paraglide-js compile --outdir ./src/lib/paraglide",
 		"test:unit": "node --experimental-strip-types --experimental-test-module-mocks --test tests/*.test.ts scripts/*.test.mjs",
 		"dev": "vite dev",
 		"build": "vite build",
