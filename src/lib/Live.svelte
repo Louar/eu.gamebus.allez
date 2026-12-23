@@ -169,6 +169,17 @@
 	let waiting = $state(false),
 		decision = $state(false);
 	let video: HTMLVideoElement | undefined, source: ReturnType<typeof camera> | undefined;
+	let backdrop: HTMLVideoElement | undefined;
+	function attachBackdrop(node: HTMLVideoElement) {
+		backdrop = node;
+		return () => {
+			node.srcObject = null;
+			backdrop = undefined;
+		};
+	}
+	function syncBackdrop() {
+		if (backdrop) backdrop.srcObject = video?.srcObject ?? null;
+	}
 	function preview(node: HTMLVideoElement) {
 		video = node;
 		return () => {
@@ -1584,7 +1595,25 @@
 				</Dialog.Root>
 			{/if}
 			{#snippet feed()}
-				<video {@attach preview} muted autoplay playsinline aria-label={m.preview()}></video>
+				{#if Player}
+					<video
+						class="backdrop"
+						{@attach attachBackdrop}
+						muted
+						autoplay
+						playsinline
+						aria-hidden="true"
+					></video>
+				{/if}
+				<video
+					{@attach preview}
+					onplaying={syncBackdrop}
+					onemptied={syncBackdrop}
+					muted
+					autoplay
+					playsinline
+					aria-label={m.preview()}
+				></video>
 				{#if image && !paused && stage !== 'rest'}<div class="overlay">
 						<Skeleton frame={image} />
 					</div>{/if}
@@ -1630,6 +1659,7 @@
 					{timer}
 					{paused}
 					{lost}
+					tracking={stage === 'exercise' && !timer && !paused && signal?.status === 'tracking'}
 					{canPause}
 					{campaign}
 					{swapping}

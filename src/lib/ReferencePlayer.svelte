@@ -1,5 +1,6 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
+	import * as Menu from '#lib/components/ui/dropdown-menu/index.js';
 	import { styles, glyphs, drawGuide } from 'virtual:workout-reference';
 	import type { ExerciseId } from './motion';
 	import type { Workout, Step } from './workout';
@@ -23,6 +24,7 @@
 		timer,
 		paused,
 		lost,
+		tracking,
 		canPause,
 		campaign,
 		swapping,
@@ -67,6 +69,7 @@
 		timer: boolean;
 		paused: boolean;
 		lost: boolean;
+		tracking: boolean;
 		canPause: boolean;
 		campaign: boolean;
 		swapping: boolean;
@@ -141,7 +144,7 @@
 			last = performance.now(),
 			frame = 0;
 		function render(now: number) {
-			if (!paused && !reduced.matches && drawing) {
+			if (!reduced.matches && drawing) {
 				phase += Math.min(0.12, (now - last) / 1000) * 1.72 * (live.current?.slow ? 0.6 : 1);
 				node.innerHTML = drawGuide(drawing, phase, !!live.current?.small);
 			}
@@ -153,7 +156,9 @@
 			if (drawing) node.innerHTML = drawGuide(drawing, phase, !!live.current?.small);
 			render(performance.now());
 		}
-		start();
+		// Timer ticks replace `live`; sample it in the loop without restarting the attachment.
+		if (!drawing) return;
+		untrack(start);
 		reduced.addEventListener('change', start);
 		return () => {
 			cancelAnimationFrame(frame);
@@ -167,7 +172,7 @@
 		return () => style.remove();
 	}
 	let showPose = $state(true);
-	let cameraMenu = $state(false);
+	const poseLabel = nl ? 'Skelet' : 'Pose overlay';
 </script>
 
 {#snippet icon(key: string, extra = '')}
@@ -244,6 +249,25 @@
 					</div>
 				{:else}<span aria-hidden="true"></span>{/if}
 				<div class="menu">
+					{#if dual}
+						<Menu.Root>
+							<Menu.Trigger class="round layout-picker" aria-label={m.player_layout()}>
+								{@render icon(layout ?? 'equal')}
+							</Menu.Trigger>
+							<Menu.Content class="dark w-44" align="end">
+								<Menu.RadioGroup
+									value={layout}
+									onValueChange={(value) => selectLayout(value as Layout)}
+								>
+									{#each modes as mode (mode)}
+										<Menu.RadioItem value={mode} closeOnSelect>
+											{@render icon(mode)}{layouts[mode][0]}
+										</Menu.RadioItem>
+									{/each}
+								</Menu.RadioGroup>
+							</Menu.Content>
+						</Menu.Root>
+					{/if}
 					<button
 						class="round"
 						aria-pressed={!timer}
@@ -269,38 +293,34 @@
 				>
 					{@render feed()}
 					{#if dual}
-						<button
-							class="pill"
-							aria-expanded={cameraMenu}
-							onclick={() => (cameraMenu = !cameraMenu)}
-						>
-							<span class="dot" class:interrupted={lost}></span><span>
-								Live<span class="cam-text"> {nl ? 'spiegel' : 'mirror'}</span>
-							</span>{@render icon('down', 'down')}
-						</button>
-						{#if cameraMenu}<button
-								class="pose-option"
-								aria-pressed={showPose}
-								onclick={() => {
-									showPose = !showPose;
-									cameraMenu = false;
-								}}
-							>
-								{nl ? 'Skelet' : 'Pose overlay'}: {showPose
+						<Menu.Root>
+							<Menu.Trigger
+								class="pill"
+								aria-label="{poseLabel}: {tracking
 									? nl
-										? 'aan'
-										: 'on'
+										? 'Actief'
+										: 'Tracking'
 									: nl
-										? 'uit'
-										: 'off'}
-							</button>{/if}
+										? 'Inactief'
+										: 'Not tracking'}"
+							>
+								<span class="dot" class:interrupted={!tracking}></span>{@render icon('down')}
+							</Menu.Trigger>
+							<Menu.Content class="dark w-40" align="start">
+								<Menu.Group>
+									<Menu.CheckboxItem bind:checked={showPose} closeOnSelect>
+										{poseLabel}
+									</Menu.CheckboxItem>
+								</Menu.Group>
+							</Menu.Content>
+						</Menu.Root>
 						{@render expand('mirror')}
 						{#if stage === 'exercise' && !timer}
 							<div class="feedback" class:quiet={lost}>
 								<span data-testid="feedback" role="status">{lost ? '' : coaching}</span>
-								<span data-testid="quality-score" title={m.form_quality()}>
-									{quality === null ? m.not_scored() : `${quality}/100`}
-								</span>
+								{#if quality !== null}<span data-testid="quality-score" title={m.form_quality()}>
+										{quality}/100
+									</span>{/if}
 							</div>
 						{/if}
 					{/if}
@@ -344,7 +364,6 @@
 						</svg>
 					{:else if activeId}<Demo
 							exercise={activeId}
-							{paused}
 							slow={live.current?.slow}
 							small={live.current?.small}
 						/>{/if}
@@ -524,7 +543,7 @@
 	.extra:not(:has(> :global(*))) {
 		display: none;
 	}
-	.menu :global(button:nth-child(2)),
+	.menu :global(button:not(.round, .soft-btn)),
 	.heading :global(button) {
 		display: grid;
 		place-items: center;
@@ -542,8 +561,7 @@
 		top: -8px;
 		color: #b0bec3;
 	}
-	.feedback,
-	.pose-option {
+	.feedback {
 		position: absolute;
 		background: #101618ba;
 		color: white;
@@ -560,19 +578,66 @@
 	.quiet {
 		visibility: hidden;
 	}
-	.workout-surface .dot.interrupted {
-		background: #ffaba0;
-		box-shadow: none;
+	.workout-surface .player .mirror .dot {
+		display: block;
+		width: 8px;
+		height: 8px;
 	}
-	.workout-surface .pose-option {
-		bottom: auto;
-		top: 66px;
-		background: #172024;
-		padding: 12px;
-		z-index: 4;
+	.workout-surface .mirror .dot.interrupted {
+		background: #ff625e;
+		box-shadow: 0 0 0 3px #ff625e30;
+	}
+	.workout-surface .menu :global(.layout-picker) {
+		display: none;
+	}
+	@container display (width < 750px) or (height < 500px) {
+		.workout-surface .segment {
+			display: none;
+		}
+		.workout-surface .menu {
+			grid-column: 3;
+		}
+		.workout-surface .menu :global(.layout-picker) {
+			display: flex;
+		}
+		.workout-surface .menu .soft-btn {
+			border: 1px solid #536368;
+			padding-inline: 9px;
+			gap: 5px;
+		}
+		.workout-surface .menu .soft-btn :global(svg) {
+			display: block;
+		}
+	}
+	@container display (width < 390px) {
+		.workout-surface .menu .soft-btn {
+			width: 40px;
+			font-size: 0;
+			gap: 0;
+		}
 	}
 	.noPose :global(.overlay) {
 		display: none;
+	}
+	.workout-surface .mirror :global(video) {
+		background: transparent;
+	}
+	.workout-surface .mirror :global(video.backdrop) {
+		object-fit: cover;
+		transform: scale(-1.12, 1.12);
+		filter: blur(18px) brightness(0.65);
+	}
+	.mirror :global(.overlay svg) {
+		filter: drop-shadow(0 1px 2px #07191dcc);
+	}
+	.mirror :global(.overlay line) {
+		stroke: var(--mint);
+		stroke-width: clamp(2px, 0.65cqmin, 5px);
+	}
+	.mirror :global(.overlay circle) {
+		fill: #fff8f1;
+		stroke: var(--orange);
+		stroke-width: clamp(1px, 0.4cqmin, 3px);
 	}
 	.workout-surface .player button {
 		min-height: 0;
@@ -599,6 +664,9 @@
 		}
 	}
 	@container visual (width < 245px) or (height < 135px) {
+		.feedback:not(:has([data-testid='quality-score'])) {
+			background: transparent;
+		}
 		.feedback {
 			bottom: 2px;
 			left: auto;
