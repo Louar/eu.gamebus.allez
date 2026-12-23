@@ -206,6 +206,7 @@ export class Session {
 	private tracked = 0;
 	private seenAt: number | null = null;
 	guided = false;
+	autoStartNext = false;
 	morePrep = false;
 	changed = false;
 	shortened = false;
@@ -368,7 +369,7 @@ export class Session {
 				previous.exercise,
 				this.current.exercise,
 				this.elapsed - this.lastWorkEnd,
-				!this.timer,
+				!this.timer && !this.autoStartNext,
 				this.morePrep
 			);
 			if (setup.seconds || setup.ready) {
@@ -441,6 +442,8 @@ export class Session {
 			('hold' in this.step && r.continuous >= this.step.hold)
 		)
 			this.advance();
+		// Advancing can clear this.update on the very frame that completed a rep.
+		return u;
 	}
 	/** Change mode only at a stopped clock. Keep any measurements in their own segment. */
 	useTimer(enabled = true) {

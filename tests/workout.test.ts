@@ -74,6 +74,41 @@ const interval = { exercise: 'squat', duration: 2 } as const;
 const plank = demoFrames('plank')[0];
 const cycle = demoFrames('squat');
 
+test('guided auto-start credits rest toward setup without a camera confirmation', () => {
+	const floor = { exercise: 'plank', duration: 20 } as const;
+	for (const rest of [0, 4, 10]) {
+		const s = run([interval, floor], { rest });
+		s.guided = s.autoStartNext = true;
+		s.tick(2);
+		if (rest) assert.equal(s.state, 'rest');
+		s.tick(2 + rest);
+		if (rest < 10) {
+			assert.deepEqual(s.setup, { seconds: 10 - rest, ready: false });
+			s.resume(12);
+		}
+		assert.equal(s.state, 'exercise');
+		assert.deepEqual(s.step, floor);
+	}
+});
+
+test('observations report each rep once, including transitions to rest and finish', () => {
+	const s = run([{ ...squat, reps: 2 }, { rest: 2 }, squat]);
+	let t = 0;
+	for (const expected of ['exercise', 'rest', 'finished']) {
+		const epoch = s.epoch;
+		let reps = 0;
+		for (const frame of cycle) {
+			for (let i = 0; i < 3; i++) {
+				if (s.observe({ ...frame, timestamp: t }, epoch)?.rep) reps++;
+				t += 0.05;
+			}
+		}
+		assert.equal(reps, 1);
+		assert.equal(s.state, expected);
+		if (expected === 'rest') s.tick((t += 2));
+	}
+});
+
 function run(steps: Workout['steps'], extra: Partial<Omit<Workout, 'steps' | 'v'>> = {}) {
 	const session = new Session({ v: 1, steps, rest: 0, ...extra });
 	session.start(0);

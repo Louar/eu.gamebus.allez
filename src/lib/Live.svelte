@@ -196,6 +196,7 @@
 			audio.complete(score);
 		});
 		next.guided = quick && !campaign;
+		next.autoStartNext = !!Player;
 		next.morePrep = next.guided && !!currentChoices().morePrep;
 		return next;
 	};
@@ -585,11 +586,11 @@
 			return;
 		lastCapture = frame.timestamp;
 		image = frame;
-		const previous = count + Math.floor(held);
-		session.observe(frame, token);
-		if (session.update?.status === 'lost') eligible = false;
+		const previousSeconds = Math.floor(held);
+		const observation = session.observe(frame, token);
+		if (observation?.status === 'lost') eligible = false;
 		sync();
-		if (count + Math.floor(held) > previous) audio.rep();
+		if (observation?.rep || Math.floor(held) > previousSeconds) audio.rep();
 	}
 	function prepare() {
 		if (stage === 'loading' && (!session.setup || session.setup.ready)) {
