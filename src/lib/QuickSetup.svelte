@@ -31,7 +31,6 @@
 	} from '#lib/minimal-workout.js';
 	import { updateLocked } from '#lib/offline.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { clock, groupName } from '#lib/words.js';
 	import { encodeWorkout } from '#lib/workout.js';
 	import LocalizedSelect from './LocalizedSelect.svelte';
@@ -39,7 +38,6 @@
 	import Offline from './Offline.svelte';
 
 	let { planner }: { planner: { model: 'mediapipe' | 'movenet'; sound: boolean } } = $props();
-	const nl = getLocale() === 'nl';
 	let model = $derived(planner.model);
 	const query = $derived(`?model=${model}&sound=${planner.sound ? '1' : '0'}`);
 	let timed = $state(false);
@@ -123,14 +121,14 @@
 		<Card.Header class="gap-4 max-sm:px-4">
 			<Card.Title>
 				<h1 class="text-2xl font-semibold tracking-tight">
-					{nl ? 'Snelle training' : 'Quick workout'}
+					{m.planner_home()}
 				</h1>
 			</Card.Title>
 			<ToggleGroup.Root
 				type="single"
 				spacing={1}
 				class="workout-modes w-full rounded-xl bg-muted p-1"
-				aria-label={nl ? 'Trainingsvorm' : 'Workout mode'}
+				aria-label={m.home_mode()}
 				bind:value={
 					() => (timed ? 'time' : 'count'),
 					(v: string) => {
@@ -139,10 +137,10 @@
 				}
 			>
 				<ToggleGroup.Item value="count" class="h-11 flex-1 rounded-lg">
-					{#if !timed}<Check />{:else}<ListOrdered />{/if}{nl ? 'Oefeningen' : 'Exercises'}
+					{#if !timed}<Check />{:else}<ListOrdered />{/if}{m.dashboard_exercises()}
 				</ToggleGroup.Item>
 				<ToggleGroup.Item value="time" class="h-11 flex-1 rounded-lg">
-					{#if timed}<Check />{:else}<Timer />{/if}{nl ? 'Tijdsduur' : 'Duration'}
+					{#if timed}<Check />{:else}<Timer />{/if}{m.edit_duration()}
 				</ToggleGroup.Item>
 			</ToggleGroup.Root>
 		</Card.Header>
@@ -151,39 +149,35 @@
 				{#if timed}
 					<QuickCounter
 						clock
-						label={nl ? 'Tijd per ronde' : 'Time per round'}
+						label={m.home_round_time()}
 						bind:value={duration}
 						max={quickLimits.seconds}
 					/>
 				{:else}
 					<QuickCounter
-						label={nl ? 'Oefeningen' : 'Exercises'}
+						label={m.dashboard_exercises()}
 						bind:value={count}
 						max={quickLimits.count}
 					/>
 				{/if}
-				<QuickCounter
-					label={nl ? 'Rondes' : 'Rounds'}
-					bind:value={rounds}
-					max={quickLimits.rounds}
-				/>
+				<QuickCounter label={m.setup_rounds()} bind:value={rounds} max={quickLimits.rounds} />
 				{#if timed}
 					<output
 						class="flex flex-col items-center justify-center rounded-[20px] bg-primary/15 py-3 text-studio-rust"
 						aria-live="polite"
 						aria-atomic="true"
 					>
-						<span class="text-sm font-medium">{nl ? 'Totale tijd' : 'Total time'}</span>
+						<span class="text-sm font-medium">{m.home_total_time()}</span>
 						<strong class="text-3xl font-semibold tracking-tight tabular-nums">
 							{clock(total)}
 						</strong>
-						<span class="text-xs">{nl ? 'Incl. rust' : 'Includes rest'}</span>
+						<span class="text-xs">{m.home_includes_rest()}</span>
 					</output>
 				{/if}
 				<QuickCounter
 					clock="rest"
 					max={quickLimits.rest}
-					label={nl ? 'Rust tussen oefeningen' : 'Rest between exercises'}
+					label={m.setup_auto()}
 					bind:value={rest}
 				/>
 			</Field.Group>
@@ -195,11 +189,9 @@
 							variant="secondary"
 							class="group h-12 w-full justify-start rounded-2xl px-4"
 						>
-							<SlidersHorizontal data-icon="inline-start" />{nl
-								? 'Oefengroepen'
-								: 'Exercise groups'}
+							<SlidersHorizontal data-icon="inline-start" />{m.home_groups()}
 							<span class="ml-auto">
-								{include.length + avoid.length || (nl ? 'Alle' : 'All')}
+								{include.length + avoid.length || m.home_all()}
 							</span><ChevronDown
 								data-icon="inline-end"
 								class="group-data-[state=open]:rotate-180"
@@ -209,23 +201,15 @@
 				</Collapsible.Trigger>
 				<Collapsible.Content>
 					<Field.Group class="gap-4 pt-4">
-						{@render filters(
-							nl ? 'Opnemen (standaard alle)' : 'Include (all by default)',
-							include,
-							false
-						)}
-						{@render filters(nl ? 'Vermijden' : 'Avoid', avoid, true)}
+						{@render filters(m.home_include(), include, false)}
+						{@render filters(m.home_avoid(), avoid, true)}
 					</Field.Group>
 				</Collapsible.Content>
 			</Collapsible.Root>
 			{#if !pool.length || tooLong}
 				<Alert.Root variant="destructive">
 					<Alert.Description>
-						{!pool.length
-							? nl
-								? 'Geen oefeningen gevonden. Pas de groepen aan.'
-								: 'No exercises match. Change your exercise groups.'
-							: m.setup_too_long()}
+						{!pool.length ? m.home_groups_empty() : m.setup_too_long()}
 					</Alert.Description>
 				</Alert.Root>
 			{/if}
@@ -240,9 +224,7 @@
 				<Play data-icon="inline-start" />{m.start_workout()}
 			</Button>
 			<Button variant="ghost" size="lg" class="w-full" href={resolve(`workouts/create/${query}`)}>
-				{nl ? 'Zelf een training maken' : 'Build your own workout'}<ArrowUpRight
-					data-icon="inline-end"
-				/>
+				{m.home_build()}<ArrowUpRight data-icon="inline-end" />
 			</Button>
 		</Card.Footer>
 	</Card.Root>
@@ -255,9 +237,7 @@
 		<Collapsible.Trigger>
 			{#snippet child({ props })}
 				<Button {...props} variant="ghost" class="group w-full">
-					<Settings2 data-icon="inline-start" />{nl
-						? 'Modelinstellingen'
-						: 'Model settings'}<ChevronDown
+					<Settings2 data-icon="inline-start" />{m.home_model_settings()}<ChevronDown
 						data-icon="inline-end"
 						class="group-data-[state=open]:rotate-180"
 					/>

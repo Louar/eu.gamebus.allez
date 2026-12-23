@@ -60,12 +60,13 @@
 			variant="outline"
 			size="sm"
 			value={locale}
+			aria-label={m.settings_language()}
 			onValueChange={(value: string) => {
 				if (value === 'en' || value === 'nl') void setLocale(value);
 			}}
 		>
-			<ToggleGroup.Item value="en" aria-label={m.english()}>EN</ToggleGroup.Item>
-			<ToggleGroup.Item value="nl" aria-label={m.dutch()}>NL</ToggleGroup.Item>
+			<ToggleGroup.Item value="en" aria-label={m.english()}>{m.settings_en()}</ToggleGroup.Item>
+			<ToggleGroup.Item value="nl" aria-label={m.dutch()}>{m.settings_nl()}</ToggleGroup.Item>
 		</ToggleGroup.Root>
 	</div>
 	{#if ready}

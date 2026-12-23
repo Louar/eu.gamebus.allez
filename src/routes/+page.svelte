@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { plannedSeconds, workoutTitle } from '#lib/calendar.js';
+	import { plannedSeconds } from '#lib/calendar.js';
 	import { longerRoutine, progression, routineKey, type WorkoutIntent } from '#lib/intent.js';
 	import type { Workout } from '#lib/workout.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -63,9 +63,8 @@
 	const planner = $derived(
 		!import.meta.env.SSR && (!!onactivity || page.url.searchParams.has('workout'))
 	);
-	const nl = getLocale() === 'nl';
-	const progress = nl ? 'Voortgang' : 'Progress';
-	const todayLabel = nl ? 'Vandaag' : 'Today';
+	const progress = m.progress_tab();
+	const todayLabel = m.dash_today();
 	let tab = $state('today');
 	const tabLabel = $derived(tab === 'today' ? todayLabel : progress);
 	let creatingGoal = $state(false);
@@ -104,25 +103,15 @@
 	let accepted = $state<Suggestion>();
 	let dismissed = $state(false);
 	let skipRepeat = $state(false);
-	const hints = nl
-		? {
-				standing: 'Je hebt vaker grondoefeningen overgeslagen. Alleen staand proberen?',
-				quiet: 'Je hebt vaker sprongen overgeslagen. Zonder springen trainen?',
-				morePrep: 'Je hebt vaker gepauzeerd. Meer tijd tussen oefeningen nemen?',
-				shorter: 'Je hebt vaker een training ingekort. Korter beginnen?',
-				timer: 'Je koos vaker zonder camera. Alleen de timer gebruiken?',
-				repeat: 'Je vond meerdere trainingen precies goed. Herhaal je vertrouwde training.',
-				extend: 'Je traint vaak langer. Kort beginnen en na afloop beslissen?'
-			}
-		: {
-				standing: 'You’ve skipped several floor exercises. Try standing only?',
-				quiet: 'You’ve skipped several jumps. Try a quieter workout?',
-				morePrep: 'You’ve paused several workouts. Take more time between exercises?',
-				shorter: 'You’ve shortened several workouts. Start with less time?',
-				timer: 'You’ve declined the camera several times. Try the timer only?',
-				repeat: 'Several workouts felt just right. Try your familiar routine again.',
-				extend: 'You often continue after finishing. Start small and decide then?'
-			};
+	const hints = {
+		standing: m.home_hint_standing,
+		quiet: m.home_hint_quiet,
+		morePrep: m.home_hint_prep,
+		shorter: m.home_hint_shorter,
+		timer: m.home_hint_timer,
+		repeat: m.home_hint_repeat,
+		extend: m.home_hint_extend
+	};
 	const trigger = $derived(
 		data.workouts
 			.find((w) => !w.participation || w.participation === 'participated')
@@ -251,13 +240,13 @@
 			(duration !== undefined && duration !== (readChoices().seconds ?? prepared.suggested))
 	);
 	const explanations = $derived({
-		standing: nl ? 'Alleen staande oefeningen.' : 'Standing exercises only.',
-		quiet: nl ? 'Geen sprongen.' : 'No jumps.',
-		morePrep: nl ? 'Meer tijd tussen oefeningen.' : 'More time between exercises.',
+		standing: m.home_change_standing(),
+		quiet: m.home_change_quiet(),
+		morePrep: m.home_change_prep(),
 		shorter: lengthLabel,
 		extend: lengthLabel,
-		timer: nl ? 'Alleen timer, zonder camera.' : 'Timer only, no camera.',
-		repeat: nl ? 'Je vertrouwde training.' : 'Your familiar routine.'
+		timer: m.studio_timer_notice(),
+		repeat: m.home_change_repeat()
 	});
 	function dismiss(key: string, version: number) {
 		dismissSuggestion(key, version);
@@ -271,31 +260,23 @@
 		const count = new Set(ids).size;
 		return [
 			count === 1 && ids.length > 1
-				? `${name(ids[0])} · ${ids.length} ${nl ? 'intervallen' : 'intervals'}`
+				? `${name(ids[0])} · ${m.home_intervals({ n: ids.length })}`
 				: exercises(count),
-			standing
-				? nl
-					? 'Alleen staand'
-					: 'Standing only'
-				: !floor
-					? ''
-					: nl
-						? 'Ook grondoefeningen'
-						: 'Includes floor exercises',
-			wall ? (nl ? 'Muur' : 'Wall') : '',
-			chair ? (nl ? 'Stevige stoel' : 'Stable chair') : '',
-			quiet ? (nl ? 'Zonder springen' : 'No jumping') : nl ? 'Met sprongen' : 'Includes jumps'
+			standing ? m.home_standing() : floor ? m.home_floor() : '',
+			wall ? m.home_wall() : '',
+			chair ? m.picker_chair() : '',
+			quiet ? m.home_quiet() : m.home_jumps()
 		]
 			.filter(Boolean)
 			.join(' · ');
 	});
 	const row = $derived(index.days.get(today)?.slot?.row);
 	const startLabel = $derived.by(() => {
-		if (repeat) return `${nl ? 'Nog een keer' : 'Do it again'} · ${lengthLabel}`;
-		if (!goal && moved) return nl ? 'Nog een training starten' : 'Start another workout';
-		if (offerReturn) return `${nl ? 'Rustig beginnen' : 'Start a gentle workout'} · ${lengthLabel}`;
+		if (repeat) return `${m.home_again()} · ${lengthLabel}`;
+		if (!goal && moved) return m.home_start_another();
+		if (offerReturn) return `${m.home_gentle()} · ${lengthLabel}`;
 		if (!goal) return m.hero_start();
-		if (row?.met) return nl ? 'Nog een training doen' : 'Do another workout';
+		if (row?.met) return m.home_another();
 		const count = goal?.minimumNrOfExercises;
 		if (count && !goal?.minimumDuration && seconds === prepared.suggested) {
 			return m.hero_start_exercises({
@@ -383,7 +364,10 @@
 </script>
 
 <svelte:head>
-	{#if !planner}<title>Alez · {tabLabel}</title><meta name="theme-color" content="#f8f8f4" />{/if}
+	{#if !planner}<title>{m.brand()} · {tabLabel}</title><meta
+			name="theme-color"
+			content="#f8f8f4"
+		/>{/if}
 </svelte:head>
 {#snippet startButton(label?: string)}
 	<Button
@@ -400,28 +384,29 @@
 			disabled={$updateLocked}
 			onclick={() => startPrepared(usual, true)}
 		>
-			{nl ? 'Mijn gebruikelijke training' : 'My usual workout'} · {clock(prepared.suggested)}
+			{m.home_usual()} · {clock(prepared.suggested)}
 		</Button>
 	{:else if !label && repeat}
 		{#if goal?.minimumDuration && total < goal.minimumDuration}
+			{@const target = plannedSeconds(usual)}
 			<Button
 				variant="outline"
 				class="h-auto min-h-11 whitespace-normal"
 				disabled={$updateLocked}
 				onclick={() => startPrepared(usual, true)}
 			>
-				{nl
-					? `Start doeltraining van ${lengthOf(plannedSeconds(usual))}`
-					: `Start ${workoutTitle(plannedSeconds(usual), false).replace(' workout', ' goal workout')}`}
+				{target % 60
+					? m.home_goal_seconds({ n: target })
+					: target === 60
+						? m.home_goal_minute()
+						: m.home_goal_minutes({ n: target / 60 })}
 			</Button>
 		{/if}
 		{#if stepUp && longer}
 			<section class="flex flex-col gap-2 rounded-xl border p-3 text-center">
-				<strong>{nl ? 'Zin om iets langer te trainen?' : 'Ready to try a little longer?'}</strong>
+				<strong>{m.home_longer()}</strong>
 				<p class="text-sm text-muted-foreground">
-					{nl
-						? `Je hebt deze training van twee minuten ${stepUp.count} keer voltooid.`
-						: `You’ve completed this two-minute routine ${stepUp.count} times.`}
+					{m.home_completed({ n: stepUp.count })}
 				</p>
 				<Button
 					variant="outline"
@@ -429,8 +414,7 @@
 					disabled={$updateLocked}
 					onclick={() => startPrepared(longer)}
 				>
-					{nl ? 'Probeer' : 'Try'}
-					{lengthOf(stepUp.seconds)}
+					{m.commit_try({ target: lengthOf(stepUp.seconds) })}
 				</Button>
 				<Button
 					variant="ghost"
@@ -442,7 +426,7 @@
 						}
 					}}
 				>
-					{nl ? 'Houd het bij 2 minuten' : 'Keep it at 2 minutes'}
+					{m.home_keep_short()}
 				</Button>
 			</section>
 		{/if}
@@ -452,7 +436,7 @@
 			onclick={() =>
 				apply({ ...choices, exact: undefined, list: shuffleSequence(choices, seconds) }, seconds)}
 		>
-			{nl ? 'Iets anders proberen' : 'Try something different'}
+			{m.home_different()}
 		</Button>
 	{/if}
 {/snippet}
@@ -460,7 +444,7 @@
 	<div class="text-center">
 		{#if !goal && tab !== 'progress'}
 			<p class="text-sm text-muted-foreground">
-				{nl ? 'Wil je vaker bewegen?' : 'Want to exercise more regularly?'}
+				{m.home_regular()}
 			</p>
 		{/if}
 		<Dialog.Root bind:open={() => creatingGoal, openGoal}>
@@ -474,12 +458,8 @@
 							variant={tab === 'progress' ? 'ghost' : 'outline'}
 						>
 							<Target data-icon="inline-start" />{goal
-								? nl
-									? 'Doel bewerken'
-									: 'Edit goal'
-								: nl
-									? 'Persoonlijk doel stellen'
-									: 'Set a personal goal'}
+								? m.dashboard_edit_goal()
+								: m.dashboard_personal_goal()}
 						</Button>
 					{/snippet}
 				</Dialog.Trigger>{/if}
@@ -508,7 +488,7 @@
 {:else}
 	<main class="mx-auto max-w-302 px-2.5 pt-2 pb-8 sm:px-8 sm:pt-4">
 		<header class="mb-2 flex items-center justify-between px-1 sm:mb-4">
-			<svg class="size-8 rounded-md" viewBox="0 0 40 40" role="img" aria-label="Alez">
+			<svg class="size-8 rounded-md" viewBox="0 0 40 40" role="img" aria-label={m.brand()}>
 				<rect width="40" height="40" fill="#f3713c" />
 				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
 			</svg>
@@ -547,9 +527,7 @@
 					{#if plansFailed && !unavailable}<p role="alert">{m.goal_storage_error()}</p>{/if}
 					{#if unavailable}
 						<Card.Description role="alert">
-							{nl
-								? 'Lokale geschiedenis niet beschikbaar. Je kunt wel trainen.'
-								: 'Local history unavailable. You can still exercise.'}
+							{m.home_history_error()}
 						</Card.Description>
 					{/if}
 				</Card.Header>
@@ -583,7 +561,7 @@
 												resetDraft();
 											}}
 										>
-											{nl ? 'Ongedaan maken' : 'Undo'}
+											{m.commit_undo()}
 										</Button>
 									{:else}
 										{temporary ? m.temporary_preferences() : m.usual_preferences()}
@@ -602,17 +580,15 @@
 							{/if}
 							{#if suggestion}
 								<section class="rounded-xl border p-3 text-center text-sm" aria-live="polite">
-									<p>{hints[suggestion]}</p>
+									<p>{hints[suggestion]()}</p>
 									{#if adjustment}
-										{explanations[adjustment]} · {nl
-											? 'Alleen voor deze training'
-											: 'Just for this workout'}
+										{explanations[adjustment]} · {m.home_temporary()}
 										<Button
 											variant="link"
 											class="min-h-11"
 											onclick={() => adjustment && dismiss(adjustment, trigger)}
 										>
-											{nl ? 'Ongedaan maken' : 'Undo'}
+											{m.commit_undo()}
 										</Button>
 									{:else}
 										<Button
@@ -620,10 +596,10 @@
 											variant="outline"
 											onclick={() => (accepted = suggestion)}
 										>
-											{nl ? 'Proberen' : 'Try it'}
+											{m.home_try()}
 										</Button>
 										<Button class="min-h-11" variant="ghost" onclick={() => (dismissed = true)}>
-											{nl ? 'Niet nu' : 'Not now'}
+											{m.home_not_now()}
 										</Button>
 									{/if}
 								</section>
@@ -637,12 +613,12 @@
 											{row}
 											{returning}
 											{moved}
-											summary={`${requirement(goal)} ${nl ? 'per training' : 'each'}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
+											summary={`${m.home_each({ target: requirement(goal) })}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
 										/>
 										<button
 											type="button"
 											class="absolute inset-0 cursor-pointer rounded-2xl focus-visible:outline-offset-4 disabled:cursor-not-allowed"
-											aria-label={`${nl ? 'Doel beheren' : 'Manage goal'} · ${requirement(goal)}`}
+											aria-label={m.home_manage_goal({ detail: requirement(goal) })}
 											onclick={() => openGoal(true)}
 										></button>
 									</div>
@@ -676,18 +652,10 @@
 									<Card.Root size="sm">
 										<Card.Header>
 											<Card.Title>
-												{increase
-													? nl
-														? 'Klaar voor een iets hoger doel?'
-														: 'Ready for a slightly bigger goal?'
-													: nl
-														? 'Past een ander doel beter bij je?'
-														: 'Would a different goal fit you better?'}
+												{increase ? m.home_bigger_goal() : m.home_different_goal()}
 											</Card.Title>
 											<Card.Description>
-												{nl
-													? `Je behaalde je doel in ${prompt.met} van de afgelopen 4 weken.`
-													: `You reached your goal in ${prompt.met} of the last 4 weeks.`}
+												{m.home_goal_met({ n: prompt.met })}
 											</Card.Description>
 										</Card.Header>
 										<Card.Footer class="flex-wrap gap-2">
@@ -696,7 +664,7 @@
 												class="h-auto min-h-11 flex-auto whitespace-normal"
 												onclick={() => openGoal(true, increase)}
 											>
-												{nl ? 'Mijn doel bekijken' : 'Review my goal'}
+												{m.home_review_goal()}
 											</Button>
 											<Button
 												variant="outline"
@@ -706,7 +674,7 @@
 													review = undefined;
 												}}
 											>
-												{nl ? 'Mijn huidige doel behouden' : 'Keep my current goal'}
+												{m.home_keep_goal()}
 											</Button>
 										</Card.Footer>
 									</Card.Root>
@@ -716,9 +684,7 @@
 										class="h-auto min-h-11 whitespace-normal"
 										href={overview}
 									>
-										{nl
-											? 'Bijhouden gepauzeerd · Opslaan inschakelen'
-											: 'Tracking paused · Enable saving'}
+										{m.home_enable_saving()}
 									</Button>{/if}
 								<div class="week">
 									{#key today + row?.start}<Calendar
@@ -734,13 +700,7 @@
 								<section class="flex flex-col gap-3 pt-3 text-center">
 									{#if !moved}
 										<h2 class="text-2xl font-semibold tracking-tight">
-											{returning
-												? nl
-													? 'Welkom terug. Begin rustig.'
-													: 'Welcome back. Let’s start small.'
-												: nl
-													? 'Klaar om te bewegen?'
-													: 'Ready to move?'}
+											{returning ? m.dashboard_returning() : m.home_ready()}
 										</h2>
 									{/if}
 									<div>
@@ -752,7 +712,7 @@
 										<Customize {workout} choices={active} {seconds} {apply} />
 										{#if prepared.next}
 											<Button variant="link" href={overview}>
-												{nl ? 'Doel beheren' : 'Manage goal'} · {date(prepared.next.start)}
+												{m.home_manage_goal({ detail: date(prepared.next.start) })}
 											</Button>
 										{/if}
 									</div>
@@ -796,7 +756,7 @@
 					{#if activity || selected >= today}
 						<Dialog.Footer class="flex-col border-t px-5 py-4 sm:flex-col">
 							{#if activity}
-								{@render startButton(nl ? 'Nog een training starten' : 'Start another workout')}
+								{@render startButton(m.home_start_another())}
 							{:else if selected === today}
 								{@render startButton()}
 							{/if}

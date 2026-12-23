@@ -2,6 +2,17 @@ import * as m from '#lib/paraglide/messages.js';
 import type { ExerciseId } from './motion';
 import { isGentle, type GentleId } from './gentle-motion';
 import type { Group } from './exercise-categories';
+import type { Scenario } from './scenarios';
+
+export function scenarioLabel(scenario: Scenario) {
+	return {
+		first: m.prototype_first,
+		sample: m.prototype_sample,
+		returning: m.prototype_returning,
+		reached: m.prototype_reached
+	}[scenario]();
+}
+
 const headings = {
 	upper: m.picker_upper_body,
 	lower: m.picker_lower_body,

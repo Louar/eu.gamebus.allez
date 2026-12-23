@@ -100,13 +100,3 @@ export function reliefOptions(
 	}
 	return chosen;
 }
-
-export function reason(id: ExerciseId, nl: boolean) {
-	if (id === 'march-in-place') return nl ? 'Houd je armen ontspannen' : 'Keep your arms relaxed';
-	if (id === 'heel-raises')
-		return nl ? 'Kleine beweging, weinig ruimte' : 'Minimal movement and space';
-	if (id === 'wall-push-up') return nl ? 'Met steun van de muur' : 'With wall support';
-	if (id === 'sit-to-stand' || id === 'seated-marching')
-		return nl ? 'Met een stoel' : 'With a chair';
-	return nl ? 'Een andere beweging' : 'A different movement';
-}

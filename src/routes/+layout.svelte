@@ -11,14 +11,10 @@
 	import { connectGameBus } from '#lib/gamebus.js';
 	import { setEmbed, type HostSettings } from '#lib/embed.js';
 	import type { ActivityListener } from '#lib/lifecycle.js';
-	import {
-		holdScenario,
-		scenario,
-		scenarioLabel,
-		scopeChanged,
-		storageKey
-	} from '#lib/scenarios.js';
-	import { getLocale, overwriteGetLocale, overwriteSetLocale } from '#lib/paraglide/runtime.js';
+	import { holdScenario, scenario, scopeChanged, storageKey } from '#lib/scenarios.js';
+	import { scenarioLabel } from '#lib/words.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import { overwriteGetLocale, overwriteSetLocale } from '#lib/paraglide/runtime.js';
 	import { workoutBusy } from '#lib/offline.js';
 
 	if (scenario) {
@@ -30,7 +26,6 @@
 			if (options?.reload !== false) location.reload();
 		});
 	}
-	const nl = getLocale() === 'nl';
 	const modeCache = appearanceCache();
 
 	let { children }: LayoutProps = $props();
@@ -100,7 +95,7 @@
 		class="sticky top-0 z-30 flex h-6 items-center justify-center bg-primary px-2 text-xs font-medium text-primary-foreground"
 	>
 		<p role="status" class="truncate">
-			{nl ? 'Prototypemodus' : 'Prototyping'} · {scenarioLabel(scenario, nl)}
+			{m.prototype_mode()} · {scenarioLabel(scenario)}
 		</p>
 		<div id="prototype-action" class="shrink-0"></div>
 	</div>

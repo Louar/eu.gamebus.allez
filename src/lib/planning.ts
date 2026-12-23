@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import {
 	calendarEvent,
 	futureStart,
@@ -126,10 +127,8 @@ export function scheduledIntent({ id, routine, goal }: Scheduled): WorkoutIntent
 
 export function planTitle({ routine }: Scheduled, nl: boolean) {
 	const estimated = routine.workout.steps.some((step) => 'reps' in step);
-	return (
-		(estimated ? (nl ? 'Schatting: ' : 'Estimated: ') : '') +
-		workoutTitle(routine.intent?.seconds ?? plannedSeconds(routine.workout), nl)
-	);
+	const title = workoutTitle(routine.intent?.seconds ?? plannedSeconds(routine.workout), nl);
+	return estimated ? m.calendar_estimated({ title }, { locale: nl ? 'nl' : 'en' }) : title;
 }
 
 export function planEvent(root: URL, plan: Scheduled, nl: boolean, moves: string[]) {

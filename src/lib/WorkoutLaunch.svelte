@@ -53,7 +53,6 @@
 	let fromGoal = $state(false);
 	let quick = $state(false);
 	let cameraEnabled = $state(true);
-	const nl = getLocale() === 'nl';
 	const embed = getEmbed();
 	let unsubscribe: (() => void) | undefined;
 	let generation = 0;
@@ -375,9 +374,7 @@
 									? m.schedule_confirm()
 									: embedded && cameraEnabled
 										? m.camera_enable()
-										: nl
-											? 'Workout starten'
-											: 'Start workout'}
+										: m.hero_start()}
 							</Button>
 						{/if}
 					</div>
@@ -388,16 +385,8 @@
 						<ShieldCheck />
 						<Alert.Title>{m.setup_privacy_title()}</Alert.Title>
 						<Alert.Description>
-							{cameraEnabled
-								? nl
-									? 'Bij de start vragen we cameratoegang. Video blijft op je apparaat.'
-									: 'Starting requests camera access. Video stays on your device.'
-								: nl
-									? 'Alleen timer, zonder camera.'
-									: 'Timer only, no camera.'}
-							{#if embedded}{nl
-									? 'Alleen geverifieerde resultaten gaan naar GameBus, ook zonder lokaal opslaan.'
-									: 'Only verified results go to GameBus, even when local saving is off.'}{/if}
+							{cameraEnabled ? m.studio_camera_notice() : m.studio_timer_notice()}
+							{#if embedded}{m.studio_verified()}{/if}
 						</Alert.Description>
 					</Alert.Root>
 				</Card.Footer>
@@ -405,9 +394,7 @@
 		</section>
 	{:else if embedded && !page.params.workout}
 		<p role="status" class="grid min-h-svh place-items-center p-4">
-			{getLocale() === 'nl'
-				? 'Wachten op je GameBus-workout…'
-				: 'Waiting for your GameBus workout…'}
+			{m.studio_waiting()}
 		</p>
 	{/if}
 </main>

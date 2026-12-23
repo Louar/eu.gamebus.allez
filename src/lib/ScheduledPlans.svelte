@@ -18,18 +18,14 @@
 	const nl = getLocale() === 'nl';
 	const month = new Intl.DateTimeFormat(getLocale(), { month: 'short' });
 	const weekday = new Intl.DateTimeFormat(getLocale(), { weekday: 'long' });
-	const removeLabel = nl ? 'Planning verwijderen' : 'Remove plan';
+	const removeLabel = m.dash_remove();
 	let failed = $state('');
 	async function act(action: () => unknown, exporting = false) {
 		failed = '';
 		try {
 			await action();
 		} catch {
-			failed = exporting
-				? nl
-					? 'Het exporteren is mislukt. Je planning blijft opgeslagen.'
-					: 'Calendar export failed. Your plan is still saved.'
-				: m.goal_storage_error();
+			failed = exporting ? m.schedule_download_failed() : m.goal_storage_error();
 		}
 	}
 </script>
@@ -58,7 +54,7 @@
 			</time>
 			<div class="min-w-0 flex-1">
 				<strong class="block text-base leading-tight tabular-nums first-letter:uppercase">
-					{plan.day === today ? (nl ? 'Vandaag' : 'Today') : weekday.format(plan.scheduledAt)} · {plan.time}
+					{plan.day === today ? m.dash_today() : weekday.format(plan.scheduledAt)} · {plan.time}
 				</strong>
 				<p class="text-sm text-muted-foreground">{title}</p>
 			</div>
@@ -80,18 +76,16 @@
 				<AlertDialog.Content>
 					<AlertDialog.Header>
 						<AlertDialog.Title>
-							{nl ? 'Geplande training verwijderen?' : 'Remove scheduled workout?'}
+							{m.schedule_confirm_remove()}
 						</AlertDialog.Title>
 						<AlertDialog.Description>
 							<span class="block font-medium text-foreground">{date} · {plan.time} · {title}</span>
-							{#if plan.exportedAt}{nl
-									? 'Verwijder de afspraak ook uit je agenda als je die hebt toegevoegd.'
-									: 'If you added this event to your calendar, remove it there separately.'}{/if}
+							{#if plan.exportedAt}{m.schedule_remove_event()}{/if}
 						</AlertDialog.Description>
 					</AlertDialog.Header>
 					<AlertDialog.Footer>
 						<AlertDialog.Cancel class="min-h-11">
-							{nl ? 'Behouden' : 'Keep plan'}
+							{m.schedule_keep()}
 						</AlertDialog.Cancel>
 						<AlertDialog.Action
 							variant="destructive"
@@ -169,9 +163,7 @@
 					class="h-auto min-h-11 whitespace-normal"
 					onclick={() => act(() => exportPlan(plan), true)}
 				>
-					<Download data-icon="inline-start" />{nl
-						? 'Download agendabestand'
-						: 'Download calendar event'}
+					<Download data-icon="inline-start" />{m.schedule_download()}
 				</Button>
 				<p class="text-sm text-muted-foreground">{m.schedule_external()}</p>
 			</Collapsible.Content>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
+	import * as m from '#lib/paraglide/messages.js';
 	import { ChevronDown } from '@lucide/svelte';
 	import TimePerWorkout from './goals/TimePerWorkout.svelte';
 
@@ -13,7 +13,6 @@
 	let open = $state(false);
 	let seconds = $state(120);
 	let trigger = $state<HTMLButtonElement | null>(null);
-	const nl = getLocale() === 'nl';
 </script>
 
 <Popover.Root
@@ -44,7 +43,7 @@
 		</Popover.Portal>
 	{/if}
 	<Popover.Content
-		aria-label={nl ? 'Tijd per training' : 'Time per workout'}
+		aria-label={m.dashboard_time_per_workout()}
 		class="max-h-[80dvh] w-[min(94vw,25rem)] overflow-auto rounded-2xl"
 		onCloseAutoFocus={(event: Event) => {
 			event.preventDefault();
@@ -60,7 +59,7 @@
 				open = false;
 			}}
 		>
-			{nl ? 'Toepassen' : 'Apply'}
+			{m.home_apply()}
 		</Button>
 	</Popover.Content>
 </Popover.Root>

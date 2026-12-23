@@ -76,7 +76,7 @@
 		continuation as generateExtra
 	} from './today';
 	import { members } from './exercise-categories';
-	import { reliefOptions, reason, offerRescue, type Rescue } from './relief';
+	import { reliefOptions, offerRescue, type Rescue } from './relief';
 	import Skeleton from './Skeleton.svelte';
 	import Demo from './Demo.svelte';
 	import ReplacementSheet from './ReplacementSheet.svelte';
@@ -277,20 +277,15 @@
 	function periodLabel(row: NonNullable<RecapGoal>) {
 		const dates = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short' });
 		const range = dates.formatRange(new Date(row.start + 'T12:00'), new Date(row.end + 'T12:00'));
-		const label =
-			saved && row.qualified
-				? nl
-					? 'Telt mee voor je doel'
-					: 'Counts toward your goal'
-				: nl
-					? 'Activiteit'
-					: 'Activity';
+		const label = saved && row.qualified ? m.studio_counts() : m.studio_activity();
 		return `${label} · ${row.before} → ${saved ? row.after : row.before}/${row.goal.minimumNrOfWorkouts} · ${range}`;
 	}
 	function continueLabel(seconds: number) {
-		if (nl) return `Ga nog ${timeLabel(seconds)} door`;
-		if (seconds % 60) return `Continue for ${seconds} more ${seconds === 1 ? 'second' : 'seconds'}`;
-		return `Continue for ${seconds / 60} more ${seconds === 60 ? 'minute' : 'minutes'}`;
+		if (seconds % 60)
+			return seconds === 1 ? m.studio_continue_second() : m.studio_continue_seconds({ n: seconds });
+		return seconds === 60
+			? m.studio_continue_minute()
+			: m.studio_continue_minutes({ n: seconds / 60 });
 	}
 	function activity(event: Parameters<ActivityListener>[0]) {
 		if (onactivity && !isPrototype()) onactivity(event, snapshot());
@@ -744,10 +739,8 @@
 		const result = avoidExercise(id);
 		exclusion =
 			result === 'unavailable'
-				? nl
-					? 'Geen alternatief beschikbaar.'
-					: 'No alternative available.'
-				: `${name(id)} · ${result === 'temporary' ? (nl ? 'Tijdelijk uitgesloten' : 'Temporarily excluded') : nl ? 'Uitgesloten' : 'Excluded'}`;
+				? m.studio_no_alternative()
+				: `${name(id)} · ${result === 'temporary' ? m.studio_temporary_exclusion() : m.studio_excluded()}`;
 	}
 	function changeExercise() {
 		audio.stop();
@@ -995,33 +988,19 @@
 			);
 			const change = feedbackChange();
 			adaptation = !answer
-				? nl
-					? 'Vorige aanbeveling hersteld.'
-					: 'Previous recommendation restored.'
+				? m.studio_restored()
 				: change === 'variation'
-					? nl
-						? 'Volgende keer een makkelijkere variant.'
-						: 'Next time, an easier variation.'
+					? m.studio_variation()
 					: change === 'different'
-						? nl
-							? 'Volgende keer een andere beweging.'
-							: 'Next time, a different movement.'
+						? m.studio_different()
 						: change === 'recovery'
-							? nl
-								? 'Volgende keer meer hersteltijd.'
-								: 'Next time, more recovery time.'
+							? m.studio_recovery()
 							: change === 'progression'
-								? nl
-									? 'Volgende keer iets meer uitdaging.'
-									: 'Next time, a little more challenge.'
+								? m.studio_progression()
 								: change === 'repeat'
-									? nl
-										? 'Je kunt deze training herhalen.'
-										: 'You can repeat this routine.'
-									: nl
-										? 'Je aanbeveling blijft hetzelfde.'
-										: 'Your recommendation stays the same.';
-			if (outcome === 'temporary') adaptation += nl ? ' Alleen tijdelijk.' : ' Temporary only.';
+									? m.studio_repeat()
+									: m.studio_unchanged();
+			if (outcome === 'temporary') adaptation += ` ${m.studio_temporary()}`;
 		}
 		if (saved)
 			writes = writes
@@ -1142,14 +1121,12 @@
 {#snippet avoidAction(id: ExerciseId)}
 	<Button variant="outline" class="h-auto min-h-11 whitespace-normal" onclick={() => avoid(id)}>
 		<Ban data-icon="inline-start" />
-		{nl ? 'Deze oefening voortaan vermijden' : 'Avoid this exercise in future'} · {name(id)}
+		{m.studio_avoid()} · {name(id)}
 	</Button>
 {/snippet}
 
 {#if isPrototype() && !campaign && !summary && !recovery && (stage !== 'loading' || connecting || error)}
-	{@const label = nl
-		? 'Geslaagde training simuleren'
-		: 'Simulate successful completion of the workout'}
+	{@const label = m.studio_simulate_label()}
 	<Portal to="#prototype-action">
 		<div class="flex items-center pl-1">
 			<span aria-hidden="true">·</span>
@@ -1160,7 +1137,7 @@
 				onclick={simulateCompletion}
 			>
 				<FastForward size={15} aria-hidden="true" />
-				{nl ? 'Afronden simuleren' : 'Simulate completion'}
+				{m.studio_simulate()}
 			</button>
 		</div>
 	</Portal>
@@ -1182,17 +1159,13 @@
 	>
 		{#if recovery}
 			<h1 tabindex="-1" {@attach focusTitle}>
-				{nl ? 'Onderbroken training' : 'Interrupted workout'} · {clock(
-					Math.floor(recovery.state.snapshot.elapsed)
-				)}
+				{m.studio_interrupted()} · {clock(Math.floor(recovery.state.snapshot.elapsed))}
 			</h1>
 			{#if !campaign && !recovery.state.campaign && recovery.state.planId === planId && recovery.state.recipe === encodeWorkout(workout)}
 				<Button onclick={() => void resolveDraft(true)}>{m.resume()}</Button>
 			{/if}
 			<Button variant="outline" onclick={() => void resolveDraft(false)}>
-				{nl
-					? 'Vorige training opslaan en opnieuw starten'
-					: 'Save previous workout and start fresh'}
+				{m.studio_start_fresh()}
 			</Button>
 		{:else if summary}
 			{@const facts = recapFacts(summary, stored?.workouts, summaryStart)}
@@ -1204,25 +1177,21 @@
 			{#if facts.state === 'attempted' && !facts.simulated && !campaign}
 				<h1 tabindex="-1" {@attach focusTitle}>{headline}</h1>
 				{#if retryWorkout}
-					<p>{nl ? 'Wil je iets anders proberen?' : 'Want to try something different?'}</p>
+					<p>{m.studio_retry_prompt()}</p>
 					<Button disabled={busy} onclick={() => retryWorkout && onretry(retryWorkout)}>
-						{nl ? 'Probeer een makkelijkere oefening' : 'Try an easier exercise'}
+						{m.studio_retry()}
 					</Button>
 				{/if}
 				<Button variant="outline" disabled={busy} onclick={() => void finalize()}>
-					{nl ? 'Terug naar Vandaag' : 'Back to Today'}
+					{m.studio_today()}
 				</Button>
 			{:else}
 				{#key decision}
 					<h1 tabindex="-1" {@attach focusTitle} aria-live="polite">
 						{decision && !facts.simulated
 							? facts.complete
-								? nl
-									? 'Goed bezig!'
-									: 'Nicely done!'
-								: nl
-									? 'Jouw activiteit'
-									: 'Your activity'
+								? m.studio_well_done()
+								: m.studio_your_activity()
 							: headline}
 					</h1>
 				{/key}
@@ -1232,27 +1201,21 @@
 					{:else}
 						{#if duration && !headline.includes(duration)}
 							<strong class="text-xl">
-								{duration}
 								{facts.complete
-									? nl
-										? 'voltooid'
-										: 'completed'
-									: nl
-										? 'trainingstijd'
-										: 'workout time'}
+									? m.studio_completed({ amount: duration })
+									: m.studio_workout_time({ duration })}
 							</strong>
 						{/if}
 						{#if facts.performed.length}
+							{@const amount = exercises(facts.performed.length)}
 							<strong>
-								{exercises(facts.performed.length)}
-								{#if facts.completed.length !== facts.performed.length}
-									{nl ? 'gedaan' : 'performed'} · {facts.completed.length}
-								{/if}
-								{nl ? 'voltooid' : 'completed'}
+								{facts.completed.length !== facts.performed.length
+									? m.studio_performed({ amount, count: facts.completed.length })
+									: m.studio_completed({ amount })}
 							</strong>
 						{/if}
 						{#if facts.returning && facts.state === 'participated' && !(saved && credit?.reached)}
-							<p>{nl ? 'Je eerste training na een pauze.' : 'Your first workout after a break.'}</p>
+							<p>{m.studio_returning()}</p>
 						{/if}
 					{/if}
 				</div>
@@ -1266,9 +1229,7 @@
 							<Play fill="currentColor" data-icon="inline-start" />
 							{#if waiting}{m.loading()}{:else}
 								{offer.goal
-									? nl
-										? `Ga nog ${timeLabel(offer.seconds)} door om je doel te halen`
-										: `Continue for ${timeLabel(offer.seconds)} to reach your goal`
+									? m.studio_continue_goal({ duration: timeLabel(offer.seconds) })
 									: continueLabel(offer.seconds)}
 							{/if}
 						</Button>
@@ -1280,21 +1241,15 @@
 						onclick={() => void finalize(false)}
 					>
 						<Flag data-icon="inline-start" />
-						{nl ? 'Training afronden' : 'Finish workout'}
+						{m.studio_finish()}
 					</Button>
 				{:else}
 					{#if campaign && !summary.verificationEligible}<p>
-							{nl ? 'Geen geverifieerd GameBus-resultaat.' : 'No verified GameBus result.'}
+							{m.studio_unverified()}
 						</p>{/if}
 					{#if facts.state === 'participated' || facts.simulated}{@render difficulty()}{/if}
 					{#if canSave && hasEffort(summary)}<p role="status">
-							{saved
-								? nl
-									? 'Training opgeslagen.'
-									: 'Workout saved.'
-								: nl
-									? 'Je resultaat wordt bij het afsluiten opgeslagen.'
-									: 'Your result will be saved when you finish.'}
+							{saved ? m.studio_saved() : m.studio_save_on_finish()}
 						</p>{/if}
 					<Button
 						class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
@@ -1308,20 +1263,18 @@
 								? m.close_task()
 								: fromGoal
 									? m.goals()
-									: nl
-										? 'Klaar'
-										: 'Done'}
+									: m.dash_done()}
 					</Button>
 					{#if finalized && canSave && hasEffort(summary) && !saved && !busy}<Button
 							variant="outline"
 							onclick={leave}
 						>
-							{nl ? 'Afsluiten zonder opslaan' : 'Leave without saving'}
+							{m.studio_leave()}
 						</Button>{/if}
 					{#if !campaign}
 						{#if !canSave && !$saving && hasEffort(summary)}
 							<p>
-								{nl ? 'Wil je je trainingen bijhouden?' : 'Want to keep track of your workouts?'}
+								{m.studio_track_prompt()}
 							</p>
 							<AlertDialog.Root
 								bind:open={trackingOpen}
@@ -1332,7 +1285,7 @@
 								<AlertDialog.Trigger>
 									{#snippet child({ props })}
 										<Button {...props} variant="outline" disabled={busy}>
-											{nl ? 'Deze training opslaan' : 'Save this workout'}
+											{m.studio_save()}
 										</Button>
 									{/snippet}
 								</AlertDialog.Trigger>
@@ -1342,7 +1295,7 @@
 								>
 									<AlertDialog.Header>
 										<AlertDialog.Title>
-											{nl ? 'Voortgang bijhouden?' : 'Enable progress tracking?'}
+											{m.studio_enable_prompt()}
 										</AlertDialog.Title>
 										<AlertDialog.Description>{m.goal_local_privacy()}</AlertDialog.Description>
 									</AlertDialog.Header>
@@ -1354,14 +1307,10 @@
 											tabindex={-1}
 										>
 											<Alert.Title>
-												{nl
-													? 'Bijhouden inschakelen is niet gelukt.'
-													: 'Could not enable progress tracking.'}
+												{m.studio_enable_error()}
 											</Alert.Title>
 											<Alert.Description>
-												{nl
-													? 'Probeer opnieuw om deze training op te slaan.'
-													: 'Try again to include this workout.'}
+												{m.studio_retry_save()}
 											</Alert.Description>
 										</Alert.Root>
 									{/if}
@@ -1371,26 +1320,20 @@
 											disabled={busy}
 											onclick={enableTracking}
 										>
-											{failedTracking
-												? m.retry()
-												: nl
-													? 'Bijhouden en deze training opslaan'
-													: 'Enable tracking and include this workout'}
+											{failedTracking ? m.retry() : m.studio_include()}
 										</Button>
 										<AlertDialog.Cancel
 											class="h-auto min-h-11 whitespace-normal"
 											disabled={busy}
 											variant="outline"
 										>
-											{nl ? 'Annuleren' : 'Cancel'}
+											{m.edit_cancel()}
 										</AlertDialog.Cancel>
 									</div>
 								</AlertDialog.Content>
 							</AlertDialog.Root>
 						{:else if !canSave && $saving}<p>
-								{nl
-									? 'Vanaf je volgende training houden we je voortgang bij.'
-									: 'Tracking starts with your next workout.'}
+								{m.studio_track_next()}
 							</p>{/if}
 						{#if stored?.goals.some((g) => !g.end || g.end >= today)}
 							<Plan
@@ -1406,7 +1349,7 @@
 						<Collapsible.Trigger>
 							{#snippet child({ props })}
 								<Button {...props} variant="secondary" class="group w-full justify-between">
-									{nl ? 'Trainingsdetails' : 'Workout details'}
+									{m.studio_details()}
 									<ChevronDown
 										data-icon="inline-end"
 										class="transition-transform group-aria-expanded:rotate-180"
@@ -1420,7 +1363,7 @@
 									<Dialog.Trigger>
 										{#snippet child({ props })}
 											<Button {...props} variant="outline">
-												{nl ? 'Persoonlijk doel instellen' : 'Set a personal goal'}
+												{m.dashboard_personal_goal()}
 											</Button>
 										{/snippet}
 									</Dialog.Trigger>
@@ -1446,7 +1389,7 @@
 							{#if credit}
 								<p>{periodLabel(credit)}</p>
 								<p>
-									{nl ? 'Doel per training' : 'Target per workout'}:
+									{m.studio_target()}:
 									{#if credit.goal.minimumDuration}{timeLabel(credit.goal.minimumDuration)}{/if}
 									{#if credit.goal.minimumNrOfExercises}{exercises(
 											credit.goal.minimumNrOfExercises
@@ -1455,18 +1398,16 @@
 										· {form(credit.goal)}{/if}
 								</p>
 								{#if !saved}
-									<p>{nl ? 'Niet meegeteld zonder opslaan.' : 'Not counted unless saved.'}</p>
+									<p>{m.studio_not_counted()}</p>
 								{/if}
 							{/if}
 							<p>
-								{nl ? 'Trainingstijd' : 'Workout time'}: {clock(seconds)} · {nl
-									? 'Oefenintervallen'
-									: 'Exercise intervals'}: {clock(Math.floor(facts.intervals + 1e-8))} · {nl
-									? 'Rust'
-									: 'Rest'}: {clock(Math.floor(facts.rest + 1e-8))}
+								{m.active_time()}: {clock(seconds)} · {m.studio_intervals()}: {clock(
+									Math.floor(facts.intervals + 1e-8)
+								)} · {m.rest_title()}: {clock(Math.floor(facts.rest + 1e-8))}
 							</p>
 							<p>
-								{nl ? 'Inclusief rust, zonder pauzes.' : 'Includes rest, excludes pauses.'}
+								{m.studio_includes_rest()}
 								{m.completed_rounds()}: {summary.completedRounds}
 							</p>
 							<Item.Group class="pt-3">
@@ -1477,26 +1418,22 @@
 												<Item.Title class="line-clamp-none">
 													{name(result.exercise)}
 												</Item.Title><strong>
-													{result.elapsed < 1 ? '< 1 s' : clock(Math.floor(result.elapsed + 1e-8))}
+													{result.elapsed < 1
+														? `< ${m.setup_s({ n: 1 })}`
+														: clock(Math.floor(result.elapsed + 1e-8))}
 												</strong>
 											</Item.Header>
 											<Item.Description class="line-clamp-none">
 												{result.skipped
-													? nl
-														? 'Overgeslagen'
-														: 'Skipped'
+													? m.studio_skipped()
 													: result.adjusted
-														? nl
-															? 'Aangepast'
-															: 'Adjusted'
+														? m.studio_adjusted()
 														: result.partial
 															? m.partial()
 															: m.complete()} · {result.source === 'manual'
-													? nl
-														? 'Handmatig'
-														: 'Manual'
+													? m.studio_manual()
 													: result.source === 'timer'
-														? 'Timer'
+														? m.studio_timer()
 														: staticExercise(result.exercise)
 															? m.held_s({ n: result.held.toFixed(1) })
 															: reps(result.reps)}
@@ -1522,9 +1459,9 @@
 				{/if}
 			{/if}
 			{#snippet difficulty()}
-				<strong>{nl ? 'Hoe voelde het?' : 'How did that feel?'}</strong>
+				<strong>{m.studio_effort()}</strong>
 				<div class="actions">
-					{#each nl ? ['Te makkelijk', 'Precies goed', 'Te zwaar'] : ['Too easy', 'Just right', 'Too hard'] as label, i (label)}
+					{#each [m.studio_easy(), m.studio_right(), m.studio_hard()] as label, i (label)}
 						<Button
 							variant={rating === effortChoices[i] ? 'default' : 'outline'}
 							aria-pressed={rating === effortChoices[i]}
@@ -1540,7 +1477,7 @@
 				{/if}
 				{#if rating && !campaign}
 					<Button variant="ghost" disabled={busy} onclick={() => rating && rate(rating)}>
-						{nl ? 'Ongedaan maken' : 'Undo'}
+						{m.commit_undo()}
 					</Button>
 				{/if}
 			{/snippet}
@@ -1559,9 +1496,7 @@
 							</Dialog.Title>
 							<Dialog.Description>
 								{m.player_timer_available()}
-								{#if campaign}{nl
-										? 'Zonder camera geen geverifieerd GameBus-resultaat.'
-										: 'Timer mode cannot earn verified GameBus credit.'}{/if}
+								{#if campaign}{m.studio_no_credit()}{/if}
 							</Dialog.Description>
 						</Dialog.Header>
 						<div class="flex flex-col gap-2">
@@ -1715,8 +1650,8 @@
 						<Button
 							variant="outline"
 							size="icon-lg"
-							aria-label={nl ? 'Cameratracking' : 'Camera tracking'}
-							title={nl ? 'Cameratracking' : 'Camera tracking'}
+							aria-label={m.settings_camera()}
+							title={m.settings_camera()}
 							aria-pressed={!timer}
 							disabled={!!panel}
 							onclick={toggleCamera}
@@ -1764,17 +1699,10 @@
 				<ReplacementSheet
 					player
 					{choices}
-					{nl}
 					{replace}
-					reason={stage === 'exercise' ? reason : undefined}
+					explain={stage === 'exercise'}
 					cancel={stage === 'ready' ? () => (panel = '') : play}
-					cancelLabel={stage === 'ready'
-						? nl
-							? 'Annuleren'
-							: 'Cancel'
-						: nl
-							? 'Oorspronkelijke oefening hervatten'
-							: 'Resume original exercise'}
+					cancelLabel={stage === 'ready' ? m.edit_cancel() : m.studio_resume_original()}
 				>
 					{#snippet relief()}
 						{#if stage === 'exercise'}
@@ -1783,12 +1711,12 @@
 									class="h-auto min-h-11 shrink-0 whitespace-normal"
 									onclick={() => adjust('short')}
 								>
-									{nl ? 'Nog maar 10 seconden doorgaan' : 'Continue for just 10 seconds'}
+									{m.studio_continue_short()}
 								</Button>
 							{/if}
 							{#if !staticExercise(activeId) && !live.current?.slow}
 								<Button variant="outline" class="min-h-11 shrink-0" onclick={() => adjust('slow')}>
-									{nl ? 'Langzamer tempo' : 'Slower pace'}
+									{m.studio_slow()}
 								</Button>
 							{/if}
 							{#if !live.current?.small && !session.rejectedSmall.includes(activeId) && ['march-in-place', 'side-steps', 'standing-side-bends', 'standing-side-leg-raises'].includes(activeId)}
@@ -1797,19 +1725,17 @@
 									class="h-auto min-h-11 shrink-0 whitespace-normal"
 									onclick={() => adjust('small')}
 								>
-									{nl
-										? 'Kleinere beweging · alleen timer, geen camerascore'
-										: 'Smaller movement · timer only, no camera scoring'}
+									{m.studio_small_notice()}
 								</Button>
 							{/if}
 							<Button variant="outline" class="min-h-11 shrink-0" onclick={takeBreak}>
-								{nl ? '30 seconden extra rust' : '30 seconds of extra recovery'}
+								{m.studio_extra_rest()}
 							</Button>
 						{/if}
 					{/snippet}
 					{#if stage !== 'ready'}
 						{#if !choices.suggestions.length}<Button variant="outline" onclick={() => skip()}>
-								{nl ? 'Overslaan' : 'Skip'}
+								{m.studio_skip()}
 							</Button>{/if}
 						{#if !exclusion}{@render avoidAction(activeId)}{:else}<p role="status">
 								{exclusion}
@@ -1823,12 +1749,8 @@
 							{#if breakSeconds !== undefined}<small>
 									{m.rest_title()}
 								</small>{:else if paused && !error}<small>{m.paused()}</small>{:else if prep}<small>
-									{stage === 'ready' && !swapping
-										? nl
-											? 'Eerste oefening'
-											: 'First exercise'
-										: m.ready()}
-								</small>{:else if stage === 'exercise'}<small>{nl ? 'NU' : 'NOW'}</small>{/if}
+									{stage === 'ready' && !swapping ? m.studio_first() : m.ready()}
+								</small>{:else if stage === 'exercise'}<small>{m.studio_now()}</small>{/if}
 							{@render circuit()}
 						</div>
 						<div class="flex items-center justify-between gap-1">
@@ -1842,9 +1764,9 @@
 							{/if}
 						</div>
 					</div>
-					{#if live.current?.slow}<p>{nl ? 'Langzamer tempo' : 'Slower pace'}</p>{/if}
+					{#if live.current?.slow}<p>{m.studio_slow()}</p>{/if}
 					{#if live.current?.small}<p>
-							{nl ? 'Kleinere beweging · alleen timer' : 'Smaller movement · timer only'}
+							{m.studio_small()}
 						</p>{/if}
 				</div>
 				<div class="exercise-actions">
@@ -1855,15 +1777,11 @@
 							</Button>
 						{/if}
 						<Button class="primary" onclick={prepare}>
-							<Play data-icon="inline-start" />{nl ? 'Nu starten' : 'Start now'}
+							<Play data-icon="inline-start" />{m.schedule_start()}
 						</Button>
 					{:else if canPause && breakSeconds === undefined}
 						{#if stage === 'exercise' && !campaign}
-							<Button
-								variant="outline"
-								aria-label={nl ? 'Maak het makkelijker' : 'Make it easier'}
-								onclick={makeEasier}
-							>
+							<Button variant="outline" aria-label={m.studio_easier()} onclick={makeEasier}>
 								<Feather data-icon="inline-start" />
 								{m.player_easier_short()}
 							</Button>
@@ -1875,22 +1793,22 @@
 						</Button>
 						{#if stage === 'exercise' && !campaign}
 							<Button variant="outline" onclick={() => skip()}>
-								<SkipForward data-icon="inline-start" />{nl ? 'Overslaan' : 'Skip'}
+								<SkipForward data-icon="inline-start" />{m.studio_skip()}
 							</Button>
 						{:else if stage === 'countdown'}
 							<Button variant="outline" onclick={() => skip()}>
-								{nl ? 'Aftellen overslaan' : 'Skip countdown'}
+								{m.studio_skip_countdown()}
 							</Button>
 						{/if}
 					{/if}
 				</div>
 				{#if !prep && live.nextExercise}
 					<details class="compact-next">
-						<summary>{nl ? 'Hierna' : 'Next'}</summary>{name(live.nextExercise)}
+						<summary>{m.studio_next()}</summary>{name(live.nextExercise)}
 					</details>
 					<p class="upcoming flex min-w-0 items-center gap-2" data-testid="next">
 						<span class="shrink-0 text-muted-foreground">
-							{nl ? 'Hierna:' : 'Next:'}
+							{m.studio_next()}:
 						</span>
 						<span class="truncate font-bold">{name(live.nextExercise)}</span>
 					</p>
@@ -1930,7 +1848,7 @@
 								})}{/if}
 						</strong>
 						{#if stage === 'exercise' && timer && !live.current?.adjusted && 'reps' in live.step}<p>
-								{reps(live.step.reps)} · {nl ? 'geschatte tijd' : 'estimated time'}
+								{m.studio_estimated_time({ reps: reps(live.step.reps) })}
 							</p>{/if}
 						{#if !timer && stage === 'exercise'}
 							{#if stage === 'exercise' && 'duration' in live.step && activeId}<strong>
@@ -1967,30 +1885,26 @@
 							>
 								<Dialog.Header>
 									<Dialog.Title>
-										{nl ? 'Training beëindigen?' : 'End workout?'}
+										{m.studio_end()}
 									</Dialog.Title>
 								</Dialog.Header>
 								<Button onclick={finish}>
-									{nl ? 'Training afronden' : 'Finish workout'}
+									{m.studio_finish()}
 								</Button>
 								<Button variant="outline" onclick={play}>{m.resume()}</Button>
 								{#if rescue === 'gentle'}
 									<p>
-										{nl
-											? 'Liever wat rustiger? Ga door met 1 minuut staande oefeningen.'
-											: 'Prefer a gentler workout? Continue with 1 minute of standing exercises.'}
+										{m.studio_gentle_prompt()}
 									</p>
 									<Button variant="outline" onclick={gentleMinute}>
-										{nl ? 'Probeer 1 rustige minuut' : 'Try 1 gentle minute'}
+										{m.studio_gentle()}
 									</Button>
 								{:else if rescue === 'break'}
 									<p>
-										{nl
-											? 'Iets meer tijd nodig? Neem 30 seconden pauze.'
-											: 'Need a little more time? Take a 30-second break.'}
+										{m.studio_break_prompt()}
 									</p>
 									<Button variant="outline" onclick={takeBreak}>
-										{nl ? 'Neem pauze' : 'Take a break'}
+										{m.studio_break()}
 									</Button>
 								{/if}
 							</Dialog.Content>
@@ -1999,7 +1913,7 @@
 						<strong tabindex="-1" {@attach focusTitle}>{m.rest_title()}</strong>
 						<Button onclick={play}>{m.resume()}</Button>
 						<Button variant="outline" onclick={finish}>
-							{nl ? 'Training afronden' : 'Finish workout'}
+							{m.studio_finish()}
 						</Button>
 					{:else}
 						{@render workoutOptions()}
@@ -2007,7 +1921,7 @@
 				</div>
 			{/if}
 			{#snippet instructions(exercise: ExerciseId)}
-				{@const info = nl ? 'Oefeninstructies' : 'Exercise instructions'}
+				{@const info = m.studio_instructions()}
 				<Dialog.Root
 					onOpenChange={(open) => {
 						if (open && (stage === 'exercise' || stage === 'countdown')) pause();
@@ -2028,11 +1942,7 @@
 						<Dialog.Header>
 							<Dialog.Title>{name(exercise)}</Dialog.Title>
 							<Dialog.Description>
-								{stage === 'ready'
-									? nl
-										? 'De timer wacht tot je start.'
-										: 'The timer waits until you start.'
-									: m.paused()}
+								{stage === 'ready' ? m.studio_timer_waits() : m.paused()}
 							</Dialog.Description>
 						</Dialog.Header>
 						<div class="rounded-xl bg-studio-paper p-2">
@@ -2040,28 +1950,18 @@
 						</div>
 						<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm marker:font-bold">
 							<li>
-								{timer
-									? nl
-										? 'Zet je scherm goed in zicht en maak ruimte om te bewegen.'
-										: 'Put your screen where you can see it and clear space to move.'
-									: movementGuide(exercise).camera}
+								{timer ? m.studio_clear_space() : movementGuide(exercise).camera}
 							</li>
 							<li>
-								{live.current?.small
-									? nl
-										? 'Maak de beweging kleiner, zoals in het voorbeeld.'
-										: 'Use a smaller range, as shown.'
-									: movementGuide(exercise).movement}
+								{live.current?.small ? m.studio_smaller_range() : movementGuide(exercise).movement}
 							</li>
 							{#if stage === 'ready'}<li>
-									{nl
-										? 'Tik op Nu starten en neem je positie in. Begin na het aftellen. Met de pauzeknop kun je altijd stoppen.'
-										: 'Select Start now and get into position. Move when the countdown ends. You can pause at any time.'}
+									{m.studio_start_tip()}
 								</li>{/if}
 						</ol>
 						<Dialog.Close>
 							{#snippet child({ props })}<Button {...props}>
-									{nl ? 'Begrepen' : 'Got it'}
+									{m.studio_got_it()}
 								</Button>{/snippet}
 						</Dialog.Close>
 					</Dialog.Content>
@@ -2073,24 +1973,22 @@
 				{:else if stage !== 'loading' && stage !== 'ready'}
 					{#if !Player && stage === 'rest' && !campaign}
 						<Button variant="outline" onclick={() => skip()}>
-							{nl ? 'Rust overslaan' : 'Skip rest'}
+							{m.studio_skip_rest()}
 						</Button>
 					{/if}
 					{#if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}<Button
 							variant="outline"
 							onclick={() => skip(true)}
 						>
-							{nl ? 'Oefening voltooid' : 'Mark complete'}
+							{m.studio_mark_complete()}
 						</Button>{/if}
 				{/if}
 				{#if !timer}
 					{#if campaign}<p>
-							{nl
-								? 'Zonder camera geen geverifieerd GameBus-resultaat.'
-								: 'Timer mode cannot earn verified GameBus credit.'}
+							{m.studio_no_credit()}
 						</p>{/if}
 				{:else if !Player && stage === 'ready'}<p>
-						{nl ? 'Alleen timer · Geen camera' : 'Timer only · No camera'}
+						{m.studio_no_camera()}
 					</p>{/if}
 			{/snippet}
 		{/if}

@@ -10,19 +10,17 @@
 		today,
 		compact = false
 	}: { entry: Entry; goal?: Goal; today: string; compact?: boolean } = $props();
-	const nl = getLocale() === 'nl';
 </script>
 
 <section class="flex flex-col gap-1">
 	{#if !compact}
 		<h3 class="text-lg font-semibold">
-			{elapsed(entry.duration)}
-			{nl ? 'bewogen' : 'of exercise'}
+			{m.dashboard_exercise_time({ time: elapsed(entry.duration) })}
 		</h3>
-		<p>{exercises(entry.exercises)} {nl ? 'voltooid' : 'completed'}</p>
+		<p>{m.dashboard_completed({ exercises: exercises(entry.exercises) })}</p>
 	{/if}
 	{#if entry.quality !== undefined && entry.quality >= 0 && entry.quality <= 100}
-		<p>{nl ? 'Techniek' : 'Technique'} {entry.quality.toLocaleString(getLocale())}%</p>
+		<p>{m.dashboard_technique({ n: entry.quality.toLocaleString(getLocale()) })}</p>
 	{/if}
 	{#if !compact}
 		<time class="text-sm text-muted-foreground" datetime={entry.start.toISOString()}>

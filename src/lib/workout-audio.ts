@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import type { ExerciseId } from './motion';
 import type { Session } from './workout';
 
@@ -85,7 +86,6 @@ export function workoutAudio(
 	function update(session: Session, next: ExerciseId | null) {
 		if (session.state !== 'exercise' && session.state !== 'rest') return;
 		const { step, elapsed, current } = session;
-		const nl = locale() === 'nl';
 		const limit = session.circuitRemaining ?? Infinity;
 		const remaining = Math.min(
 			limit,
@@ -102,17 +102,11 @@ export function workoutAudio(
 			halfway = !resting && remaining >= 20 ? elapsed + remaining / 2 : Infinity;
 			previewed = false;
 			if ('exercise' in step) {
-				if (remaining >= 3) say(`${nl ? 'We doen nu' : 'Let’s do'}: ${name(step.exercise)}`);
+				if (remaining >= 3) say(m.coach_start({ exercise: name(step.exercise) }, language()));
 			} else if (remaining >= 3) {
 				previewed = true;
-				const rest = nl ? 'Rust.' : 'Rest.';
-				if (next)
-					say(
-						remaining < 5
-							? `${nl ? 'Hierna' : 'Next up'}: ${name(next)}`
-							: `${rest} ${nl ? 'Volgende oefening' : 'Next exercise'}. ${name(next)}.`
-					);
-				else say(rest);
+				const prompt = remaining < 5 ? m.coach_next : m.coach_rest_next;
+				say(next ? prompt({ exercise: name(next) }, language()) : m.coach_rest({}, language()));
 			}
 		}
 		const five = lastSecond > 5 && remaining > 4 && remaining <= 5;
@@ -130,24 +124,23 @@ export function workoutAudio(
 			(current?.elapsed ?? 0) >= 4
 		) {
 			previewed = true;
-			say(`${nl ? 'Hierna' : 'Next up'}: ${name(next)}`);
+			say(m.coach_next({ exercise: name(next) }, language()));
 		} else if (five && !speech && !resting && (current?.elapsed ?? 0) >= 4) {
-			say(nl ? 'Nog vijf seconden.' : 'Five seconds.');
+			say(m.coach_five({}, language()));
 		} else if (!nearEnd && elapsed >= halfway && !speech) {
-			say(nl ? 'Halverwege.' : 'Halfway.');
+			say(m.coach_halfway({}, language()));
 		}
 		if (elapsed >= halfway) halfway = Infinity;
+	}
+	function language() {
+		return { locale: locale() === 'nl' ? 'nl' : 'en' } as const;
 	}
 	return {
 		prepare(id: ExerciseId, seconds = 3) {
 			lastSecond = Infinity;
 			resting = false;
-			const nl = locale() === 'nl';
-			say(
-				seconds === 10
-					? `${nl ? 'Volgende oefening' : 'Next exercise'}. ${name(id)}. ${nl ? 'Tien seconden om je klaar te maken.' : 'Ten seconds to get ready.'}`
-					: `${nl ? 'Maak je klaar voor' : 'Get ready for'}: ${name(id)}`
-			);
+			const prompt = seconds === 10 ? m.coach_prepare_long : m.coach_prepare;
+			say(prompt({ exercise: name(id) }, language()));
 		},
 		countdown,
 		update,
@@ -156,7 +149,7 @@ export function workoutAudio(
 			play(quality !== null && quality > 80 ? 'exercise-complete-excellent' : 'exercise-complete'),
 		finish(partial: boolean, completed = true) {
 			silence();
-			if (completed) say(locale() === 'nl' ? 'Training voltooid.' : 'Workout complete.');
+			if (completed) say(m.coach_done({}, language()));
 			if (partial) play('workout-complete');
 			else if (resting) play('rest-complete');
 		},

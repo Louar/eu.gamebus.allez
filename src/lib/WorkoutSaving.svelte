@@ -1,13 +1,12 @@
 <script lang="ts">
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
+	import * as m from '#lib/paraglide/messages.js';
 	import { recording, setRecording } from './history';
 	import { saving } from './preferences';
 
 	let { busy = $bindable(false) }: { busy?: boolean } = $props();
 	const id = $props.id();
-	const nl = getLocale() === 'nl';
 	let failed = $state(false);
 
 	async function record(value: boolean) {
@@ -26,7 +25,7 @@
 
 <Field.Field orientation="horizontal">
 	<Field.Label class="min-h-11 flex-1" for={id}>
-		{nl ? 'Workouts lokaal opslaan' : 'Save workouts locally'}
+		{m.studio_saving()}
 	</Field.Label>
 	<Switch
 		{id}
@@ -36,14 +35,10 @@
 	/>
 </Field.Field>
 <Field.Description id="{id}-description">
-	{nl
-		? 'Zonder opslaan blijven eerdere resultaten bewaard, maar tellen nieuwe workouts niet mee voor je doel.'
-		: 'Turning saving off keeps earlier results. New workouts won’t update your goal.'}
+	{m.studio_saving_off()}
 </Field.Description>
 {#if failed}
 	<Field.Error role="alert">
-		{nl
-			? 'Lokaal opslaan wijzigen is mislukt. Controleer je browseropslag en probeer opnieuw.'
-			: 'Could not update local saving. Check browser storage and try again.'}
+		{m.studio_saving_error()}
 	</Field.Error>
 {/if}

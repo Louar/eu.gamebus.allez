@@ -1,7 +1,6 @@
 import * as m from '#lib/paraglide/messages.js';
 import type { Goal } from '#lib/goals.js';
-import { getLocale } from '#lib/paraglide/runtime.js';
-import { cadence, date as format, duration, exercises, frequency } from './labels.js';
+import { cadence, date as format, duration, elapsed, exercises, frequency } from './labels.js';
 
 export function commitment(goal: Goal, perWorkout = false) {
 	const n = goal.minimumNrOfWorkouts;
@@ -12,26 +11,15 @@ export function commitment(goal: Goal, perWorkout = false) {
 }
 
 export function timeLabel(seconds: number) {
-	const nl = getLocale() === 'nl';
-	if (seconds === 30) return nl ? '30 seconden' : '30 seconds';
-	if (seconds % 60) return duration(seconds);
-	if (seconds === 60) return nl ? '1 minuut' : '1 minute';
-	return `${seconds / 60} ${nl ? 'minuten' : 'minutes'}`;
+	return seconds === 30 || (seconds > 0 && seconds % 60 === 0)
+		? elapsed(seconds)
+		: duration(seconds);
 }
 
 export function dateSummary(goal: Goal, today: string) {
-	const nl = getLocale() === 'nl';
 	const start =
-		goal.start === today
-			? nl
-				? 'Begint vandaag'
-				: 'Starts today'
-			: `${nl ? 'Vanaf' : 'From'} ${date(goal.start)}`;
-	const end = goal.end
-		? `${nl ? 'Tot en met' : 'Through'} ${date(goal.end)}`
-		: nl
-			? 'Geen einddatum'
-			: 'No end date';
+		goal.start === today ? m.dashboard_starts_today() : m.dash_from({ date: date(goal.start) });
+	const end = goal.end ? m.dashboard_through({ date: date(goal.end) }) : m.edit_open_end();
 	return `${start} · ${end}`;
 }
 

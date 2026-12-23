@@ -6,7 +6,6 @@
 	import type { Workout, Step } from './workout';
 	import type { Layout } from './workout-layout';
 	import { clock, name, reps, movementGuide, staticExercise } from './words';
-	import { getLocale } from './paraglide/runtime.js';
 	import * as m from './paraglide/messages.js';
 	import Demo from './Demo.svelte';
 
@@ -91,7 +90,6 @@
 		focusTitle: (node: HTMLElement) => void;
 		change: () => void;
 	} = $props();
-	const nl = getLocale() === 'nl';
 	const modes: Layout[] = ['mirror', 'guide', 'equal'];
 	const drawings: Partial<Record<ExerciseId, string>> = {
 		'standing-side-bends': 'bends',
@@ -109,7 +107,7 @@
 	const steps = $derived(live.workout.steps);
 	const movements = $derived(steps.filter((s) => 'exercise' in s));
 	const index = $derived(steps.slice(0, live.stepIndex).filter((s) => 'exercise' in s).length);
-	const position = $derived(`${index + 1} ${nl ? 'van' : 'of'} ${movements.length}`);
+	const position = $derived(m.studio_position({ n: index + 1, total: movements.length }));
 	const next = $derived(
 		live.nextExercise && movements[(index + (stage === 'rest' ? 0 : 1)) % movements.length]
 	);
@@ -172,7 +170,7 @@
 		return () => style.remove();
 	}
 	let showPose = $state(true);
-	const poseLabel = nl ? 'Skelet' : 'Pose overlay';
+	const poseLabel = m.studio_pose();
 </script>
 
 {#snippet icon(key: string, extra = '')}
@@ -271,7 +269,7 @@
 					<button
 						class="round"
 						aria-pressed={!timer}
-						aria-label={nl ? 'Cameratracking' : 'Camera tracking'}
+						aria-label={m.settings_camera()}
 						disabled={busy}
 						onclick={toggleCamera}
 					>
@@ -296,13 +294,7 @@
 						<Menu.Root>
 							<Menu.Trigger
 								class="pill"
-								aria-label="{poseLabel}: {tracking
-									? nl
-										? 'Actief'
-										: 'Tracking'
-									: nl
-										? 'Inactief'
-										: 'Not tracking'}"
+								aria-label="{poseLabel}: {tracking ? m.studio_tracking() : m.studio_not_tracking()}"
 							>
 								<span class="dot" class:interrupted={!tracking}></span>{@render icon('down')}
 							</Menu.Trigger>
@@ -326,7 +318,7 @@
 					{/if}
 				</div>
 				{#if !dual && activeId}<div class="tips">
-						<span>{nl ? 'Bewegingstip' : 'Movement cue'}</span>
+						<span>{m.studio_cue()}</span>
 						<p>{movementGuide(activeId).movement}</p>
 					</div>{/if}
 				<div
@@ -335,11 +327,7 @@
 					class:small={dual && layout !== 'guide'}
 				>
 					<span class="pill">
-						{@render icon('move')}{stage === 'rest'
-							? nl
-								? 'Hierna'
-								: 'Up next'
-							: m.player_guide()}
+						{@render icon('move')}{stage === 'rest' ? m.studio_up_next() : m.player_guide()}
 					</span>
 					{#if dual}{@render expand('guide')}{/if}
 					{#if drawing}
@@ -372,23 +360,14 @@
 					<div class="heading" data-testid="current-exercise">
 						<div class="state-label">
 							{#if paused && breakSeconds === undefined}{m.paused()}
-							{:else if rest}{m.rest_title()} · {nl ? 'Hierna' : 'Up next'}
-							{:else if ready}{nl ? 'Eerste oefening' : 'First exercise'}
+							{:else if rest}{m.rest_title()} · {m.studio_up_next()}
+							{:else if ready}{m.studio_first()}
 							{:else if prep}{m.ready()}
-							{:else}{live.current?.small
-									? nl
-										? 'Alleen timer'
-										: 'Timer only'
-									: live.current?.slow
-										? nl
-											? 'Langzamer tempo'
-											: 'Slower pace'
-										: nl
-											? 'Oefening'
-											: 'Exercise'}
-								{position}{/if}
+							{:else if live.current?.small}{m.studio_timer_only()} {position}
+							{:else if live.current?.slow}{m.studio_slow()} {position}
+							{:else}{m.setup_exercise_label({ n: position })}{/if}
 							{#if live.round > 1}
-								· {nl ? 'Ronde' : 'Round'} {live.round}{/if}
+								· {m.dashboard_round({ n: live.round })}{/if}
 						</div>
 						<h1 tabindex="-1" {@attach focusTitle}>{activeId ? name(activeId) : m.ready()}</h1>
 						{#if activeId}{@render instructions(activeId)}{/if}
@@ -409,31 +388,23 @@
 							</span>
 							<span class="unit">
 								{prep
-									? 'sec'
+									? m.studio_sec()
 									: ready
 										? 'reps' in movements[0]
 											? ''
-											: nl
-												? 'duur'
-												: 'duration'
+											: m.studio_duration()
 										: !rest && !timed
 											? 'reps' in live.step
-												? nl
-													? 'herh.'
-													: 'reps'
-												: 'sec'
-											: nl
-												? 'over'
-												: 'left'}
+												? m.studio_reps()
+												: m.studio_sec()
+											: m.studio_left()}
 							</span>
 						</div>
 						<div class="tally metric" class:muted={ready || prep || rest || timer || !timed}>
 							{#if ready}{position}{:else if prep}{m.ready()}{:else if rest}{m.rest_title()}
 							{:else if timer}{'reps' in live.step
-									? `${reps(live.step.reps)} · ${nl ? 'geschat' : 'estimated'}`
-									: nl
-										? 'Alleen timer'
-										: 'Timer only'}
+									? m.studio_estimated({ reps: reps(live.step.reps) })
+									: m.studio_timer_only()}
 							{:else if timed && activeId}{#if staticExercise(activeId)}{m.held_s({
 										n: Math.floor(held)
 									})}{:else}{count}
@@ -443,22 +414,18 @@
 						<div class="remaining"><i style:--frac={Math.max(0, Math.min(1, fraction))}></i></div>
 					</div>
 					<div class="coming" data-testid="next">
-						{#if ready}<span>{nl ? 'Training' : 'Workout'}</span><b>
-								{movements.length}
-								{nl ? 'oefeningen' : 'exercises'}
+						{#if ready}<span>{m.live()}</span><b>
+								{movements.length === 1
+									? m.hero_one_exercise()
+									: m.hero_exercises({ n: movements.length })}
 							</b>{#if live.total}<span class="next-time">
-									{fmt(live.total)}
-									{nl ? 'totaal' : 'total'}
+									{m.studio_total({ time: fmt(live.total) })}
 								</span>{/if}
-						{:else if breakSeconds !== undefined}<span>{nl ? 'Na rust' : 'After rest'}</span><b>
+						{:else if breakSeconds !== undefined}<span>{m.studio_after_rest()}</span><b>
 								{activeId ? name(activeId) : ''}
 							</b>
-						{:else}<span>{nl ? 'Hierna' : 'Up next'}</span><b>
-								{live.nextExercise
-									? name(live.nextExercise)
-									: nl
-										? 'Training afronden'
-										: 'Finish workout'}
+						{:else}<span>{m.studio_up_next()}</span><b>
+								{live.nextExercise ? name(live.nextExercise) : m.studio_finish()}
 							</b>{#if next && next.exercise === live.nextExercise}<span class="next-time">
 									{target(next)}
 								</span>{/if}{/if}
@@ -472,18 +439,17 @@
 									{@render icon('swap')}{m.player_change()}
 								</button>{/if}
 							<button class="main-btn" onclick={prepare}>
-								{@render icon('play')}{nl ? 'Nu starten' : 'Start now'}
+								{@render icon('play')}{m.schedule_start()}
 							</button>
 						{:else if canPause && breakSeconds === undefined}
 							{#if !campaign && !rest && !prep}<button
 									class="minor adapt"
-									aria-label={nl ? 'Maak het makkelijker' : 'Make it easier'}
+									aria-label={m.studio_easier()}
 									onclick={makeEasier}
 								>
 									{@render icon('feather')}<span>
-										{#if !nl}<span class="full-label">Make it </span><span class="case-e">
-												E
-											</span>asier{:else}{m.player_easier_short()}{/if}
+										<span class="ease-long">{m.studio_easier()}</span>
+										<span class="ease-short">{m.player_easier_short()}</span>
 									</span>
 								</button>{/if}
 							<button class="main-btn" onclick={togglePause}>
@@ -496,16 +462,10 @@
 									onclick={() => skip()}
 								>
 									{@render icon('skip')}{prep
-										? nl
-											? 'Aftellen overslaan'
-											: 'Skip countdown'
+										? m.studio_skip_countdown()
 										: rest
-											? nl
-												? 'Rust overslaan'
-												: 'Skip rest'
-											: nl
-												? 'Overslaan'
-												: 'Skip'}
+											? m.studio_skip_rest()
+											: m.studio_skip()}
 								</button>{/if}
 						{/if}
 					</div>
@@ -646,6 +606,17 @@
 		top: 0;
 		height: 32px;
 		width: 32px;
+	}
+	.ease-long {
+		display: none;
+	}
+	@container display ((width >= 1060px) and (height >= 680px)) or ((orientation: portrait) and (width >= 630px)) {
+		.ease-long:lang(en) {
+			display: inline;
+		}
+		.ease-short:lang(en) {
+			display: none;
+		}
 	}
 	.workout-surface .actions:lang(nl) button {
 		flex: 1 1 auto;

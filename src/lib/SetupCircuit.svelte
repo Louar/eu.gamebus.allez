@@ -6,7 +6,6 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import QuickCounter from './QuickCounter.svelte';
 	import { cn } from '#lib/utils.js';
 	import { goto } from '$app/navigation';
@@ -326,7 +325,7 @@
 										bind:value={budget}
 									/>
 									<InputGroup.Addon align="inline-end">
-										<InputGroup.Text>s</InputGroup.Text>
+										<InputGroup.Text>{m.studio_s()}</InputGroup.Text>
 									</InputGroup.Addon>
 								</InputGroup.Root>
 							</Field.Field>{/if}
@@ -340,7 +339,7 @@
 									bind:value={rest}
 								/>
 								<InputGroup.Addon align="inline-end">
-									<InputGroup.Text>s</InputGroup.Text>
+									<InputGroup.Text>{m.studio_s()}</InputGroup.Text>
 								</InputGroup.Addon>
 							</InputGroup.Root>
 						</Field.Field>
@@ -514,7 +513,9 @@
 												bind:value={row.value}
 											/>
 											<InputGroup.Addon align="inline-end">
-												<InputGroup.Text>{row.kind === 'reps' ? '×' : 's'}</InputGroup.Text>
+												<InputGroup.Text>
+													{row.kind === 'reps' ? '×' : m.studio_s()}
+												</InputGroup.Text>
 											</InputGroup.Addon>
 										</InputGroup.Root>
 									</Field.Field>{/if}
@@ -620,7 +621,7 @@
 					{#if studio}
 						<details>
 							<summary class="cursor-pointer py-3 font-semibold">
-								{getLocale() === 'nl' ? 'Geavanceerd' : 'Advanced'}
+								{m.settings_advanced()}
 							</summary>
 							<div class="flex flex-col gap-4 pt-2">{@render modelSettings()}</div>
 						</details>

@@ -139,33 +139,6 @@ export function workoutArchive<T extends SavedEntry>(workouts: T[], today?: stri
 	return { recent: entries.slice(0, 3), months };
 }
 
-export function goalHeading(goal: Goal, count: number, returning: boolean, nl: boolean) {
-	const period = nl
-		? { daily: 'vandaag', weekly: 'deze week', biweekly: 'deze twee weken', monthly: 'deze maand' }
-		: { daily: 'today', weekly: 'this week', biweekly: 'this fortnight', monthly: 'this month' };
-	const workouts = nl
-		? count === 1
-			? 'training'
-			: 'trainingen'
-		: count === 1
-			? 'workout'
-			: 'workouts';
-	const completed = `${count} ${workouts} ${nl ? 'voltooid' : 'completed'}`;
-	const left = goal.minimumNrOfWorkouts - count;
-	if (left < 0) return { title: `${count} ${workouts} ${period[goal.period]}` };
-	if (!left)
-		return {
-			title: nl ? 'Je hebt je doel bereikt!' : 'You’ve reached your goal!',
-			detail: `${completed} ${period[goal.period]}.`
-		};
-	if (returning)
-		return { title: nl ? 'Welkom terug. Begin rustig.' : 'Welcome back. Let’s start small.' };
-	if (!count)
-		return { title: nl ? 'Klaar voor je eerste training?' : 'Ready for your first workout?' };
-	if (left === 1) return { title: nl ? 'Nog één training te gaan!' : 'One workout to go!' };
-	return { title: completed };
-}
-
 export function progressScope(index: ProgressIndex, requested = '') {
 	const { today } = index;
 	const filter = index.reports.some((r) => r.goal.start === requested) ? requested : '';

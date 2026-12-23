@@ -65,7 +65,7 @@
 		variant="outline"
 		size="icon-lg"
 		class="size-11"
-		aria-label={`${m.audio_mode()}: ${labels[mode]}`}
+		aria-label={m.settings_audio_current({ mode: labels[mode] })}
 		title={m.audio_next({ mode: labels[next] })}
 		onclick={() => select(next)}
 	>

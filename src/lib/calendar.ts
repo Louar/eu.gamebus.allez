@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import { encodeWorkout, type Workout } from './workout.ts';
 import { workoutDefaults } from './minimal-workout.ts';
 import { randomId } from './scenarios.ts';
@@ -13,15 +14,15 @@ export function exactWorkout(workout: Workout): Workout {
 }
 
 export function workoutTitle(seconds: number, nl: boolean) {
+	const locale = nl ? 'nl' : 'en';
 	if (seconds % 60 === 0) {
-		const minutes = seconds / 60;
-		return nl
-			? `Training van ${minutes} ${minutes === 1 ? 'minuut' : 'minuten'}`
-			: `${minutes}-minute workout`;
+		return seconds === 60
+			? m.calendar_minute({}, { locale })
+			: m.calendar_minutes({ n: seconds / 60 }, { locale });
 	}
-	return nl
-		? `Training van ${seconds} ${seconds === 1 ? 'seconde' : 'seconden'}`
-		: `${seconds}-second workout`;
+	return seconds === 1
+		? m.calendar_second({}, { locale })
+		: m.calendar_seconds({ n: seconds }, { locale });
 }
 
 export function plannedSeconds({ steps, repeat, rest = workoutDefaults.rest }: Workout) {

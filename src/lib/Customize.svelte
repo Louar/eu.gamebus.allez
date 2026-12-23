@@ -13,6 +13,7 @@
 	import { members } from './exercise-categories.ts';
 	import { exercises, type ExerciseId } from './motion.ts';
 	import { quickLimits } from './minimal-workout.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { name, groupName } from './words.js';
 	import {
@@ -45,15 +46,14 @@
 		minimum?: number;
 		apply: (value: Choices, duration: number) => void;
 	} = $props();
-	const nl = getLocale() === 'nl';
 	const filters = [
-		['standing', nl ? 'Alleen staand' : 'Standing only'],
-		['quiet', nl ? 'Niet springen' : 'No jumping'],
-		['easy', nl ? 'Rustigere oefeningen' : 'Easier exercises']
+		['standing', m.home_standing()],
+		['quiet', m.home_quiet()],
+		['easy', m.home_easy()]
 	] as const;
 	const equipment = [
-		['wall', nl ? 'Muur beschikbaar' : 'Wall available'],
-		['chair', nl ? 'Stevige stoel beschikbaar' : 'Stable chair available']
+		['wall', m.home_wall_available()],
+		['chair', m.home_chair_available()]
 	] as const;
 	let persist = $state(false);
 	let touched: Preference[] = [];
@@ -164,7 +164,7 @@
 				>
 					<span class="text-muted-foreground">{i + 1}</span>
 					<span>{name(step.exercise)}</span>
-					<span>{step.duration} s</span>
+					<span>{m.setup_s({ n: step.duration })}</span>
 				</Button>
 			</li>
 		{/each}
@@ -175,7 +175,7 @@
 	<Dialog.Trigger>
 		{#snippet child({ props })}
 			<Button {...props} variant="ghost" class="h-auto min-h-11 px-1 whitespace-normal">
-				<SlidersHorizontal data-icon="inline-start" />{nl ? 'Aanpassen' : 'Customize'}
+				<SlidersHorizontal data-icon="inline-start" />{m.home_customize()}
 			</Button>
 		{/snippet}
 	</Dialog.Trigger>
@@ -183,9 +183,9 @@
 		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl p-0 [&>[data-slot=dialog-close]]:top-2 [&>[data-slot=dialog-close]]:right-2 [&>[data-slot=dialog-close]]:size-10"
 	>
 		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
-			<Dialog.Title>{nl ? 'Training aanpassen' : 'Customize workout'}</Dialog.Title>
+			<Dialog.Title>{m.home_customize_title()}</Dialog.Title>
 			<Dialog.Description>
-				{nl ? 'Totale tijd inclusief rust' : 'Total time including rest'}
+				{m.home_total_with_rest()}
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if draft}
@@ -195,7 +195,7 @@
 					<QuickCounter
 						clock
 						presets
-						label={nl ? 'Trainingsduur' : 'Workout duration'}
+						label={m.home_workout_duration()}
 						bind:value={
 							() => duration,
 							(value: number) => {
@@ -206,7 +206,7 @@
 						max={maxSeconds}
 					/>
 					<Field.Set class="gap-0">
-						<Field.Legend class="sr-only">{nl ? 'Voorkeuren' : 'Preferences'}</Field.Legend>
+						<Field.Legend class="sr-only">{m.home_preferences()}</Field.Legend>
 						{#each filters as [key, label] (key)}
 							<Field.Field orientation="horizontal">
 								<Field.Label for="filter-{key}" class="min-h-11 flex-1 cursor-pointer">
@@ -231,7 +231,7 @@
 									variant="secondary"
 									class="group h-auto min-h-11 w-full justify-between whitespace-normal"
 								>
-									{nl ? 'Meer opties' : 'More options'}<ChevronDown
+									{m.dashboard_options()}<ChevronDown
 										data-icon="inline-end"
 										class="transition-transform group-aria-expanded:rotate-180"
 									/>
@@ -257,7 +257,7 @@
 								{/each}
 								<QuickCounter
 									clock="rest"
-									label={nl ? 'Rust tussen oefeningen' : 'Rest between exercises'}
+									label={m.setup_auto()}
 									max={quickLimits.rest}
 									bind:value={
 										() => edit.rest,
@@ -269,7 +269,7 @@
 								/>
 								<Field.Set class="gap-0">
 									<Field.Legend>
-										{nl ? 'Inbegrepen spiergroepen' : 'Included muscle groups'}
+										{m.home_included_groups()}
 									</Field.Legend>
 									{#each muscleGroups as group (group)}
 										{@const available = members[group].some((id) => compatible.includes(id))}
@@ -291,7 +291,7 @@
 								</Field.Set>
 								<Field.Field>
 									<Field.Label for="included-exercises">
-										{nl ? 'Inbegrepen oefeningen' : 'Included exercises'}
+										{m.home_included_exercises()}
 									</Field.Label>
 									<TagsInput
 										id="included-exercises"
@@ -300,9 +300,9 @@
 										disabledSuggestions={exercises
 											.filter((id) => !selectable.includes(id))
 											.map(name)}
-										placeholder={nl ? 'Oefening toevoegen' : 'Add exercise'}
-										removeLabel={(tag) => (nl ? `${tag} verwijderen` : `Remove ${tag}`)}
-										invalidLabel={nl ? 'Geen passende oefeningen' : 'No matching exercises'}
+										placeholder={m.setup_add()}
+										removeLabel={(exercise: string) => m.home_remove({ exercise })}
+										invalidLabel={m.home_no_match()}
 										bind:value={() => included.map(name), updateIncluded}
 									/>
 								</Field.Field>
@@ -315,7 +315,7 @@
 											touch('excludedExercises');
 										}}
 									>
-										{nl ? `${name(id)} toestaan` : `Allow ${name(id)}`}
+										{m.home_allow({ exercise: name(id) })}
 									</Button>
 								{/each}
 							</Field.Group>
@@ -323,9 +323,7 @@
 					</Collapsible.Root>
 					<Field.Field orientation="horizontal">
 						<Field.Label for="remember-preferences" class="min-h-11 flex-1 cursor-pointer">
-							{nl
-								? 'Deze voorkeuren voor toekomstige trainingen gebruiken'
-								: 'Use these preferences for future workouts'}
+							{m.home_remember()}
 						</Field.Label>
 						<Checkbox id="remember-preferences" bind:checked={persist} />
 					</Field.Field>
@@ -343,15 +341,11 @@
 												class="group h-auto min-h-11 w-full justify-between text-left whitespace-normal"
 											>
 												<span>
-													{included.length}
-													{nl
-														? included.length === 1
-															? 'oefening'
-															: 'oefeningen'
-														: included.length === 1
-															? 'exercise'
-															: 'exercises'}{included.length !== preview.length
-														? ` · ${preview.length} ${nl ? 'intervallen' : 'intervals'}`
+													{included.length === 1
+														? m.hero_one_exercise()
+														: m.hero_exercises({ n: included.length })}{included.length !==
+													preview.length
+														? ` · ${m.home_intervals({ n: preview.length })}`
 														: ''} · {length}
 												</span>
 												<ChevronDown
@@ -362,13 +356,10 @@
 										{/snippet}
 									</Collapsible.Trigger>
 									<p class="mt-2 text-sm text-muted-foreground" aria-live="polite">
-										{nl ? 'Begint met' : 'Starts with'}
-										{name(preview[0].exercise)}
+										{m.home_starts_with({ exercise: name(preview[0].exercise) })}
 									</p>
 									{#if standing && floor}<p class="text-sm text-muted-foreground">
-											{nl
-												? 'Met staande oefeningen en grondoefeningen'
-												: 'Includes standing and floor exercises'}
+											{m.home_mixed()}
 										</p>{/if}
 									<Collapsible.Content>{@render rows()}</Collapsible.Content>
 								</Collapsible.Root>
@@ -382,15 +373,11 @@
 			<Dialog.Footer class="flex-row flex-wrap items-center border-t px-5 py-4">
 				{#if !options.length}
 					<p role="alert" class="w-full text-sm text-destructive">
-						{nl
-							? 'Geen passende oefeningen. Pas je voorkeuren aan.'
-							: 'No exercises match. Change your preferences.'}
+						{m.home_preferences_empty()}
 					</p>
 				{:else if edit.rest > limit}
 					<p role="alert" class="w-full text-sm text-destructive">
-						{nl
-							? 'Er blijft minder dan 10 seconden per oefening over. Kies minder rust of meer tijd.'
-							: 'That leaves less than 10 seconds per exercise. Reduce rest or extend the workout.'}
+						{m.home_rest_error()}
 					</p>
 					<Button
 						variant="outline"
@@ -400,7 +387,7 @@
 							edit.rest = limit;
 						}}
 					>
-						{nl ? `Rust aanpassen naar ${limit} sec` : `Reduce rest to ${limit} sec`}
+						{m.home_reduce_rest({ n: limit })}
 					</Button>
 				{/if}
 				<Button
@@ -412,7 +399,7 @@
 						if (prepared) edit.list = shuffleSequence(prepared, duration);
 					}}
 				>
-					<Shuffle data-icon="inline-start" />{nl ? 'Husselen' : 'Shuffle'}
+					<Shuffle data-icon="inline-start" />{m.home_shuffle()}
 				</Button>
 				<Button
 					class="h-auto min-h-11 flex-1 whitespace-normal"
@@ -424,19 +411,18 @@
 						open = false;
 					}}
 				>
-					{nl ? 'Training bijwerken' : 'Update workout'}
+					{m.home_update()}
 				</Button>
 			</Dialog.Footer>
 			{#if alternatives}
 				<ReplacementSheet
 					choices={alternatives}
-					{nl}
 					replace={closePicker}
 					cancel={() => closePicker()}
-					cancelLabel={nl ? 'Annuleren' : 'Cancel'}
+					cancelLabel={m.edit_cancel()}
 				>
 					<p class="text-sm text-muted-foreground">
-						{nl ? 'Alleen dit interval verandert.' : 'Only this interval will change.'}
+						{m.home_interval_only()}
 					</p>
 				</ReplacementSheet>
 			{/if}

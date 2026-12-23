@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import { dayOffset, localDay, meets, progress, type Entry, type Goal } from './goals.ts';
 import type { ActivitySnapshot } from './lifecycle.ts';
 import { execution, type Participation } from './evidence.ts';
@@ -62,13 +63,19 @@ export function recapFacts(
 	};
 }
 
-function ordinal(n: number, nl: boolean) {
-	if (nl) return ['', 'eerste', 'tweede', 'derde'][n] ?? `${n}e`;
-	const suffix = new Intl.PluralRules('en', { type: 'ordinal' }).select(n);
-	return (
-		['', 'first', 'second', 'third'][n] ??
-		`${n}${suffix === 'one' ? 'st' : suffix === 'two' ? 'nd' : suffix === 'few' ? 'rd' : 'th'}`
-	);
+function ordinal(n: number, locale: 'nl' | 'en') {
+	const word = [m.ordinal_first, m.ordinal_second, m.ordinal_third][n - 1];
+	if (word) return word({}, { locale });
+	const suffix = new Intl.PluralRules(locale, { type: 'ordinal' }).select(n);
+	const format =
+		suffix === 'one'
+			? m.ordinal_one
+			: suffix === 'two'
+				? m.ordinal_two
+				: suffix === 'few'
+					? m.ordinal_few
+					: m.ordinal_other;
+	return format({ n }, { locale });
 }
 
 export function recapHeadline(
@@ -78,46 +85,34 @@ export function recapHeadline(
 	nl: boolean,
 	duration: string
 ) {
-	if (facts.simulated) return nl ? 'Training gesimuleerd' : 'Simulated workout';
-	if (facts.state !== 'participated') return nl ? 'Training gestopt' : 'Workout stopped';
+	const options = { locale: nl ? 'nl' : 'en' } as const;
+	if (facts.simulated) return m.recap_simulated({}, options);
+	if (facts.state !== 'participated') return m.recap_stopped({}, options);
 	const intent = data.intent;
-	const period =
-		credit &&
-		{
-			daily: nl ? 'dagdoel' : 'daily goal',
-			weekly: nl ? 'weekdoel' : 'weekly goal',
-			biweekly: nl ? 'tweewekelijkse doel' : 'two-week goal',
-			monthly: nl ? 'maanddoel' : 'monthly goal'
-		}[credit.goal.period];
-	if (credit?.reached) return nl ? `Je hebt je ${period} gehaald!` : `You reached your ${period}!`;
-	if (facts.returning) return nl ? 'Je bent terug!' : 'You’re back!';
+	const goal = credit
+		? {
+				daily: m.recap_daily,
+				weekly: m.recap_weekly,
+				biweekly: m.recap_biweekly,
+				monthly: m.recap_monthly
+			}[credit.goal.period]({}, options)
+		: '';
+	if (credit?.reached) return m.recap_reached({ goal }, options);
+	if (facts.returning) return m.recap_returning({}, options);
 	if (credit?.qualified && credit.after > credit.before) {
-		const nth = ordinal(credit.after, nl);
-		return nl
-			? `Je ${nth} training voor je ${period}!`
-			: `Your ${nth} workout towards your ${period}!`;
+		return m.recap_progress({ ordinal: ordinal(credit.after, options.locale), goal }, options);
 	}
 	if (facts.complete) {
 		switch (intent?.origin) {
 			case 'intro':
-				return nl ? 'Je hebt je eerste training voltooid!' : 'You completed your first workout!';
+				return m.recap_intro({}, options);
 			case 'scheduled':
-				return nl
-					? 'Je hebt je geplande training voltooid!'
-					: 'You completed your planned workout!';
+				return m.recap_scheduled({}, options);
 			case 'repeat':
-				return nl ? 'Het is je weer gelukt!' : 'You did it again!';
+				return m.recap_repeat({}, options);
 		}
 	}
-	if (duration && intent?.origin === 'shortened')
-		return nl ? `${duration} aan je activiteit toegevoegd.` : `${duration} added to your activity.`;
-	if (duration && intent?.origin === 'additional')
-		return nl ? `Nog eens ${duration} erbij!` : `You added another ${duration}!`;
-	return facts.complete
-		? nl
-			? 'Goed bezig!'
-			: 'Nicely done!'
-		: nl
-			? 'Je bent in beweging gekomen!'
-			: 'You got moving!';
+	if (duration && intent?.origin === 'shortened') return m.recap_shortened({ duration }, options);
+	if (duration && intent?.origin === 'additional') return m.recap_additional({ duration }, options);
+	return facts.complete ? m.studio_well_done({}, options) : m.recap_moving({}, options);
 }

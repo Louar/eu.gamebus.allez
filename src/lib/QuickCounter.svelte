@@ -2,7 +2,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
+	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { clock as formatTime } from '#lib/words.js';
 	import { Minus, Plus } from '@lucide/svelte';
@@ -29,7 +29,6 @@
 		earliest?: number;
 		max?: number;
 	} = $props();
-	const nl = getLocale() === 'nl';
 	const id = $props.id();
 	const min = $derived(clock === 'time' ? earliest : clock === 'rest' ? 0 : clock ? 30 : 1);
 	const step = $derived(clock === 'goal' ? 30 : clock === true ? 5 : 1);
@@ -139,7 +138,7 @@
 		variant="secondary"
 		size="icon"
 		class="size-10 touch-manipulation rounded-xl shadow-xs motion-safe:active:scale-90 max-[375px]:w-8"
-		aria-label={`${label}: ${delta < 0 ? (nl ? 'minder' : 'decrease') : nl ? 'meer' : 'increase'}`}
+		aria-label={delta < 0 ? m.home_decrease({ label }) : m.home_increase({ label })}
 		disabled={clamp(value + delta) === value}
 		onpointerdown={(e: PointerEvent) => hold(e, delta)}
 		onlostpointercapture={stop}
@@ -199,7 +198,9 @@
 				aria-valuemin={min}
 				aria-valuemax={max}
 				aria-valuetext={valueText ??
-					(clock === 'time' ? display : `${Math.floor(value / 60)} min ${value % 60} s`)}
+					(clock === 'time'
+						? display
+						: m.home_counter_time({ minutes: Math.floor(value / 60), seconds: value % 60 }))}
 				class="ruler"
 				class:dragging={position !== null}
 				onpointerdown={begin}
@@ -248,7 +249,7 @@
 			variant="outline"
 			spacing={1}
 			class="workout-modes mt-2 w-full"
-			aria-label={nl ? 'Snelle keuzes' : 'Quick choices'}
+			aria-label={m.home_quick_choices()}
 			bind:value={
 				() => String(value),
 				(v: string) => {
@@ -258,7 +259,7 @@
 		>
 			{#each [30, 120, 300, 600] as time (time)}
 				<ToggleGroup.Item class="h-11 min-w-0 flex-1 bg-card px-0" value={String(time)}>
-					{time === 30 ? '30 sec' : `${time / 60} min`}
+					{time === 30 ? m.home_seconds({ n: time }) : m.hero_minutes({ n: time / 60 })}
 				</ToggleGroup.Item>
 			{/each}
 		</ToggleGroup.Root>

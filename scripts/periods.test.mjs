@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dayOffset, nextPeriodBounds, progress } from '../src/lib/goals.ts';
-import { goalHeading, progressIndex, progressScope, workoutArchive } from '../src/lib/progress.ts';
+import { progressIndex, progressScope, workoutArchive } from '../src/lib/progress.ts';
+import { goalHeading } from '../src/routes/goals/labels.ts';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 
 process.env.TZ = 'Europe/Amsterdam';
 const sunday = '2026-12-20';
@@ -109,9 +111,12 @@ test('nonweekly periods retain original anchors, month-end clamping and inclusiv
 	);
 });
 
-test('headings prioritize achievements, greeting, first workout and remaining count', () => {
+test('headings prioritize achievements, greeting, first workout and remaining count', (t) => {
+	const original = getLocale;
+	t.after(() => overwriteGetLocale(original));
+	overwriteGetLocale(() => 'en');
 	assert.deepEqual(
-		[0, 1, 2, 3, 4].map((n) => goalHeading(goal, n, false, false).title),
+		[0, 1, 2, 3, 4].map((n) => goalHeading(goal, n, false).title),
 		[
 			'Ready for your first workout?',
 			'1 workout completed',
@@ -120,15 +125,14 @@ test('headings prioritize achievements, greeting, first workout and remaining co
 			'4 workouts this week'
 		]
 	);
-	assert.equal(goalHeading(goal, 3, true, false).detail, '3 workouts completed this week.');
+	assert.equal(goalHeading(goal, 3, true).detail, '3 workouts completed this week.');
 	assert.equal(
-		goalHeading({ ...goal, minimumNrOfWorkouts: 1 }, 0, false, false).title,
+		goalHeading({ ...goal, minimumNrOfWorkouts: 1 }, 0, false).title,
 		'Ready for your first workout?'
 	);
-	assert.equal(
-		goalHeading({ ...goal, period: 'daily' }, 4, true, true).title,
-		'4 trainingen vandaag'
-	);
+	assert.equal(goalHeading(goal, 0, true).title, 'Welcome back. Let’s start small.');
+	overwriteGetLocale(() => 'nl');
+	assert.equal(goalHeading({ ...goal, period: 'daily' }, 4, true).title, '4 trainingen vandaag');
 });
 
 test('return requires prior activity and tracking coverage; even short activity dismisses it', () => {
@@ -137,7 +141,6 @@ test('return requires prior activity and tracking coverage; even short activity 
 	const returning = (workouts, coverage = [enabled]) =>
 		progressIndex({ goals: [goal], workouts, coverage }, sunday).returning;
 	assert.equal(returning([old]), true);
-	assert.equal(goalHeading(goal, 0, true, false).title, 'Welcome back. Let’s start small.');
 	assert.equal(returning([]), false);
 	assert.equal(returning([old], []), false);
 	assert.equal(

@@ -13,7 +13,6 @@
 	import GoalDate from './GoalDate.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { ChevronDown, ListOrdered, ShieldCheck, Target, Timer, X } from '@lucide/svelte';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import LocalizedSelect from '#lib/LocalizedSelect.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import Simulation from './Simulation.svelte';
@@ -46,7 +45,6 @@
 		onsaved?: (included: boolean) => void;
 		close: () => void;
 	} = $props();
-	const nl = getLocale() === 'nl';
 	const id = $props.id();
 	const enable = !recording();
 	// Seed a successor from the current goal without editing its historical dates.
@@ -69,27 +67,18 @@
 		)
 	);
 	let exercises = $state(initial?.minimumNrOfExercises ?? 5);
-	const repeatLabels = nl
-		? {
-				daily: 'Dagelijks',
-				weekly: 'Wekelijks',
-				biweekly: 'Elke twee weken',
-				monthly: 'Maandelijks'
-			}
-		: { daily: 'Daily', weekly: 'Weekly', biweekly: 'Every two weeks', monthly: 'Monthly' };
-	const frequencyLabels = nl
-		? {
-				daily: 'Trainingen per dag',
-				weekly: 'Trainingen per week',
-				biweekly: 'Trainingen per twee weken',
-				monthly: 'Trainingen per maand'
-			}
-		: {
-				daily: 'Workouts per day',
-				weekly: 'Workouts per week',
-				biweekly: 'Workouts every two weeks',
-				monthly: 'Workouts per month'
-			};
+	const repeatLabels = {
+		daily: m.goal_daily,
+		weekly: m.goal_weekly,
+		biweekly: m.dashboard_biweekly,
+		monthly: m.goal_monthly
+	};
+	const frequencyLabels = {
+		daily: m.dashboard_daily_count,
+		weekly: m.dashboard_weekly_count,
+		biweekly: m.dashboard_biweekly_count,
+		monthly: m.dashboard_monthly_count
+	};
 	let include = $state(false);
 	let saving = $state(false);
 	let error = $state('');
@@ -145,18 +134,10 @@
 
 <Dialog.Header class="relative shrink-0 border-b py-4 pr-13 pl-5 text-left">
 	<Dialog.Title>
-		{current
-			? nl
-				? 'Doel beheren'
-				: 'Manage goal'
-			: editing
-				? m.edit_title()
-				: nl
-					? 'Persoonlijk doel instellen'
-					: 'Set a personal goal'}
+		{current ? m.dashboard_manage_goal() : editing ? m.edit_title() : m.dashboard_personal_goal()}
 	</Dialog.Title>
 	<Dialog.Description>
-		{nl ? 'Je kunt je doel later altijd aanpassen.' : 'You can always change your goal later.'}
+		{m.dashboard_change_later()}
 	</Dialog.Description>
 	<Dialog.Close>
 		{#snippet child({ props })}
@@ -177,7 +158,7 @@
 	<Field.Group class="min-h-0 gap-3 overflow-y-auto overscroll-contain px-5 py-4">
 		<Field.Set class="gap-3 rounded-2xl bg-studio-paper p-4">
 			<div class="flex items-center justify-between gap-2">
-				<Field.Title>{frequencyLabels[period]}</Field.Title>
+				<Field.Title>{frequencyLabels[period]()}</Field.Title>
 				<QuickCounter inline label={m.goal_count()} bind:value={frequency} max={maxFrequency} />
 			</div>
 			<div class="border-t pt-3">
@@ -185,7 +166,7 @@
 					<TimePerWorkout bind:seconds max={maxSeconds} />
 				{:else}
 					<div class="flex items-center justify-between gap-2">
-						<Field.Title>{nl ? 'Oefeningen per training' : 'Exercises per workout'}</Field.Title>
+						<Field.Title>{m.dashboard_exercises_per_workout()}</Field.Title>
 						<QuickCounter
 							inline
 							label={m.goal_steps()}
@@ -204,7 +185,7 @@
 			<Field.Field orientation="horizontal">
 				<Checkbox {id} bind:checked={include} disabled={saving} />
 				<Field.Label for={id}>
-					{nl ? 'Deze training ook opslaan' : 'Include this workout'}
+					{m.dashboard_include()}
 				</Field.Label>
 			</Field.Field>
 		{/if}
@@ -217,7 +198,7 @@
 						variant="secondary"
 						class="group h-auto min-h-11 w-full justify-between whitespace-normal"
 					>
-						{nl ? 'Meer opties' : 'More options'}
+						{m.dashboard_options()}
 						<ChevronDown
 							data-icon="inline-end"
 							class="transition-transform group-aria-expanded:rotate-180"
@@ -232,13 +213,13 @@
 						<LocalizedSelect
 							label={m.edit_repeat()}
 							value={period}
-							options={periods.map((value) => ({ value, label: repeatLabels[value] }))}
+							options={periods.map((value) => ({ value, label: repeatLabels[value]() }))}
 							onchange={(v: Goal['period']) => (period = v)}
 						/>
 					</div>
 				</Field.Field>
 				<Field.Field orientation="horizontal" class="flex-wrap gap-2">
-					<Field.Title id="workout-focus">{nl ? 'Trainingsfocus' : 'Workout focus'}</Field.Title>
+					<Field.Title id="workout-focus">{m.dashboard_focus()}</Field.Title>
 					<ToggleGroup.Root
 						type="single"
 						variant="outline"
@@ -252,7 +233,7 @@
 						}
 					>
 						<ToggleGroup.Item class="h-11 px-2" value="steps">
-							<ListOrdered />{nl ? 'Oefeningen' : 'Exercises'}
+							<ListOrdered />{m.dashboard_exercises()}
 						</ToggleGroup.Item>
 						<ToggleGroup.Item class="h-11 px-2" value="minutes">
 							<Timer />{m.edit_duration()}
@@ -300,13 +281,7 @@
 			disabled={!change || saving}
 		>
 			<Target data-icon="inline-start" />
-			{change?.review
-				? m.edit_review()
-				: initial
-					? m.goal_save()
-					: nl
-						? 'Doel instellen'
-						: 'Set goal'}
+			{change?.review ? m.edit_review() : initial ? m.goal_save() : m.dashboard_set_goal()}
 		</Button>
 	</Dialog.Footer>
 </form>
@@ -316,39 +291,21 @@
 		<AlertDialog.Header>
 			{#if enable}<AlertDialog.Media><ShieldCheck /></AlertDialog.Media>{/if}
 			<AlertDialog.Title>
-				{enable
-					? nl
-						? 'Voortgang bijhouden op dit apparaat?'
-						: 'Track progress on this device?'
-					: m.edit_confirm()}
+				{enable ? m.dashboard_track_title() : m.edit_confirm()}
 			</AlertDialog.Title>
 			<AlertDialog.Description class="flex flex-col gap-3">
 				{#if enable}
-					<span>
-						{nl
-							? 'Om je voortgang te tonen bewaart Alez je doel en trainingsresultaten in deze browser. Denk aan de datum, duur, oefeningen en eventuele scores. Camerabeelden worden nooit opgeslagen.'
-							: 'To show your progress, Alez saves your goal and workout results in this browser. This includes dates, duration, exercises and any scores. Camera video is never saved.'}
-					</span>
-					<span>
-						{nl
-							? 'Je kunt het bijhouden uitschakelen en je gegevens verwijderen in Instellingen. Voor GameBus-trainingen worden resultaten apart met GameBus gedeeld.'
-							: 'You can turn off tracking and delete your data in Settings. GameBus workouts share results with GameBus separately.'}
-					</span>
+					<span>{m.dashboard_track_data()}</span>
+					<span>{m.dashboard_track_settings()}</span>
 					{#if pending}<strong class="text-foreground">
-							{include
-								? nl
-									? 'Deze training wordt ook opgeslagen.'
-									: 'This workout will also be saved.'
-								: nl
-									? 'Deze training wordt niet opgeslagen.'
-									: 'This workout won’t be saved.'}
+							{include ? m.dashboard_included() : m.dashboard_excluded()}
 						</strong>{/if}
 				{/if}
 				{#if change?.review}
 					<span>{dateSummary(change.goal, today)}</span>
 					<strong class="text-foreground">{commitment(change.goal, true)}</strong>
 					<span>
-						{nl ? 'Je eerdere resultaten blijven bewaard.' : 'Your previous results will be kept.'}
+						{m.dashboard_keep_results()}
 					</span>
 				{/if}
 			</AlertDialog.Description>
@@ -358,9 +315,7 @@
 				<Collapsible.Trigger
 					class="group flex min-h-11 w-full items-center justify-between text-sm"
 				>
-					{nl ? 'Hoe werkt dit?' : 'How this works'}<ChevronDown
-						class="size-4 group-aria-expanded:rotate-180"
-					/>
+					{m.dashboard_how()}<ChevronDown class="size-4 group-aria-expanded:rotate-180" />
 				</Collapsible.Trigger>
 				<Collapsible.Content class="flex flex-col gap-2 text-sm text-muted-foreground">
 					{#if appliesToday}<span>{m.edit_today()}</span>{/if}
@@ -370,9 +325,7 @@
 					{#if editing}<span>{m.edit_original({ dates: range(editing) })}</span>{/if}
 					{#if change.replace}
 						<span>
-							{nl
-								? `Je nieuwe doel vervangt het doel dat op ${date(start)} begint.`
-								: `This replaces the goal that starts on ${date(start)}.`}
+							{m.dashboard_replaces({ date: date(start) })}
 						</span>
 					{/if}
 					{#if change.shorten}
@@ -390,11 +343,7 @@
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action onclick={() => save(reviewToken)} disabled={saving}>
-				{enable
-					? nl
-						? 'Bijhouden inschakelen en opslaan'
-						: 'Enable tracking and save'
-					: m.goal_save()}
+				{enable ? m.dashboard_enable_save() : m.goal_save()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

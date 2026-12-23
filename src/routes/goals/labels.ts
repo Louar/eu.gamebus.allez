@@ -1,12 +1,12 @@
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
-import { localDay, meets, type Goal, type Entry, type Period } from '#lib/goals.js';
+import { localDay, meets, type Goal, type Entry, type Period } from '#lib/goals.ts';
 
 import type { Slot } from '#lib/progress.js';
 
 export function axisLabel({ goal, row }: Slot, today: string) {
 	if (goal.period === 'weekly' && row.effectiveStart <= today && today <= row.effectiveEnd)
-		return getLocale() === 'nl' ? 'Deze week' : 'This week';
+		return m.dash_week();
 	return date(row.effectiveStart);
 }
 
@@ -31,16 +31,37 @@ export function range(start: string, end?: string) {
 export function duration(seconds: number) {
 	return (
 		[
-			seconds >= 60 ? `${Math.floor(seconds / 60)} min` : '',
-			seconds % 60 ? `${seconds % 60} s` : ''
+			seconds >= 60 ? m.hero_minutes({ n: Math.floor(seconds / 60) }) : '',
+			seconds % 60 ? m.setup_s({ n: seconds % 60 }) : ''
 		]
 			.filter(Boolean)
-			.join(' ') || '0 s'
+			.join(' ') || m.setup_s({ n: 0 })
 	);
 }
 export function exercises(n: number) {
-	const word = getLocale() === 'nl' ? 'oefening' : 'exercise';
-	return `${n} ${word}${n === 1 ? '' : getLocale() === 'nl' ? 'en' : 's'}`;
+	return n === 1 ? m.hero_one_exercise() : m.hero_exercises({ n });
+}
+export function workouts(n: number) {
+	return `${n} ${n === 1 ? m.hero_workout() : m.hero_workouts()}`;
+}
+export function goalHeading(goal: Goal, count: number, returning: boolean) {
+	const period = {
+		daily: m.dashboard_today,
+		weekly: m.dashboard_this_week,
+		biweekly: m.dashboard_this_fortnight,
+		monthly: m.dashboard_this_month
+	}[goal.period]();
+	const left = goal.minimumNrOfWorkouts - count;
+	if (left < 0) return { title: `${workouts(count)} ${period}` };
+	if (!left)
+		return {
+			title: m.dashboard_reached(),
+			detail: m.dashboard_goal_detail({ workouts: workouts(count), period })
+		};
+	if (returning) return { title: m.dashboard_returning() };
+	if (!count) return { title: m.dashboard_first() };
+	if (left === 1) return { title: m.dashboard_one_left() };
+	return { title: m.dashboard_workouts_completed({ workouts: workouts(count) }) };
 }
 export function requirement(goal: Goal) {
 	return goal.minimumDuration
@@ -50,41 +71,33 @@ export function requirement(goal: Goal) {
 export function form(goal: Goal) {
 	return goal.minimumQuality === undefined
 		? m.dash_no_form()
-		: `${goal.minimumQuality}% ${getLocale() === 'nl' ? 'kwaliteit' : 'form'}`;
+		: m.dashboard_form({ n: goal.minimumQuality });
 }
 export function cadence(goal: Goal) {
-	const unit =
-		getLocale() === 'nl'
-			? { daily: 'per dag', weekly: 'per week', biweekly: 'per 2 weken', monthly: 'per maand' }
-			: { daily: 'per day', weekly: 'per week', biweekly: 'every 2 weeks', monthly: 'per month' };
-	return unit[goal.period];
+	return {
+		daily: m.dashboard_per_day,
+		weekly: m.dashboard_per_week,
+		biweekly: m.dashboard_per_fortnight,
+		monthly: m.dashboard_per_month
+	}[goal.period]();
 }
 export function frequency(goal: Goal) {
-	const n = goal.minimumNrOfWorkouts;
-	return `${n} workout${n === 1 ? '' : 's'} ${cadence(goal)}`;
+	return `${workouts(goal.minimumNrOfWorkouts)} ${cadence(goal)}`;
 }
 export function closed({ goal, rows }: Report, today: string) {
 	const finished = rows.filter((r) => r.effectiveEnd < today);
 	const total = finished.length;
-	const units =
-		getLocale() === 'nl'
-			? {
-					daily: ['dag', 'dagen'],
-					weekly: ['week', 'weken'],
-					biweekly: ['periode', 'periodes'],
-					monthly: ['maand', 'maanden']
-				}
-			: {
-					daily: ['day', 'days'],
-					weekly: ['week', 'weeks'],
-					biweekly: ['period', 'periods'],
-					monthly: ['month', 'months']
-				};
+	const units = {
+		daily: [m.edit_day, m.dashboard_days],
+		weekly: [m.edit_week, m.dashboard_weeks],
+		biweekly: [m.dashboard_period, m.dashboard_periods],
+		monthly: [m.edit_month, m.dashboard_months]
+	};
 	return total
 		? m.dash_closed({
 				n: finished.filter((r) => r.met).length,
 				total,
-				unit: units[goal.period][total === 1 ? 0 : 1]
+				unit: units[goal.period][total === 1 ? 0 : 1]()
 			})
 		: m.dash_open();
 }
@@ -103,7 +116,6 @@ export function recap(w: Entry) {
 	return `${elapsed(w.duration)} · ${exercises(w.exercises)}`;
 }
 export function reason(w: Entry, goal: Goal, today = localDay(new Date())) {
-	const nl = getLocale() === 'nl';
 	const past = goal.end && goal.end < today;
 	const target = [
 		goal.minimumDuration && elapsed(goal.minimumDuration),
@@ -114,18 +126,10 @@ export function reason(w: Entry, goal: Goal, today = localDay(new Date())) {
 		.join(' · ');
 	const qualified = meets(w, goal);
 	const short = w.duration < (goal.minimumDuration ?? 0);
-	if (nl) {
-		const result = qualified
-			? 'Deze training telde mee voor je doel.'
-			: short
-				? 'Dit was een korte training.'
-				: 'Deze training telde niet mee voor je doel.';
-		return `${result} ${past ? 'Je doel was' : 'Je huidige doel is'} ${target} per training.`;
-	}
 	const result = qualified
-		? 'This workout counted toward your goal.'
+		? m.dashboard_counted()
 		: short
-			? 'This was a short workout.'
-			: 'This workout did not count toward your goal.';
-	return `${result} ${past ? 'Your goal was' : 'Your current goal is'} ${target} per session.`;
+			? m.dashboard_short()
+			: m.dashboard_missed();
+	return `${result} ${past ? m.dashboard_past_target({ target }) : m.dashboard_current_target({ target })}`;
 }

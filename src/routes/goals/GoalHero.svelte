@@ -2,8 +2,7 @@
 	import { Activity, CalendarDays, Check, Clock, Dumbbell, Play, Target } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { Goal, progress } from '#lib/goals.js';
-	import { goalHeading } from '#lib/progress.js';
-	import { duration } from './labels';
+	import { duration, goalHeading } from './labels';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -54,7 +53,7 @@
 	const full = new Intl.DateTimeFormat(getLocale(), { ...options, weekday: 'short' });
 	const range = $derived(row ? short.formatRange(new Date(row.start), new Date(row.end)) : '');
 	const total = $derived(goal?.minimumNrOfWorkouts ?? 1);
-	const activity = getLocale() === 'nl' ? 'Je hebt vandaag bewogen!' : 'You exercised today!';
+	const activity = m.dashboard_activity();
 	const minutes = $derived((goal?.minimumDuration ?? 0) / 60);
 	const exercises = $derived(
 		goal?.minimumNrOfExercises === 1
@@ -195,18 +194,17 @@
 		<canvas aria-hidden="true" {@attach wave}></canvas>
 		{#if !goal || !row}
 			<div class="goal-period">
-				<Activity /><span>{getLocale() === 'nl' ? 'Vandaag' : 'Today'}</span>
+				<Activity /><span>{m.dash_today()}</span>
 			</div>
 			<h2>{activity}</h2>
 			<div class="terms">
 				<span>
-					<Clock size={16} />{duration(moved)}
-					{getLocale() === 'nl' ? 'in totaal' : 'total'}
+					<Clock size={16} />{m.dashboard_total({ time: duration(moved) })}
 				</span>
 			</div>
 			<div class="dial" aria-hidden="true">{@render dial()}</div>
 		{:else}
-			{@const heading = goalHeading(goal, row.count, returning, getLocale() === 'nl')}
+			{@const heading = goalHeading(goal, row.count, returning)}
 			<div class="goal-period">
 				<Target size={20} />
 				<span class="overline">{periods[goal.period]()}</span>
@@ -215,10 +213,10 @@
 			<h2>{moved && !row.met ? activity : heading.title}</h2>
 			{#if moved}<div class="terms">
 					{row.met ? activity : ''}
-					{duration(moved)} · {getLocale() === 'nl' ? 'vandaag' : 'today'}
+					{duration(moved)} · {m.dashboard_today()}
 				</div>{/if}
 			{#if summary}
-				<div class="terms">{summary} · {getLocale() === 'nl' ? 'Doel beheren' : 'Edit goal'}</div>
+				<div class="terms">{summary} · {m.dashboard_edit_goal()}</div>
 				<div class="dial">{@render dial()}</div>
 			{:else}
 				<div class="terms">

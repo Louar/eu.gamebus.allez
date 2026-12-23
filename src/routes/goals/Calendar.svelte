@@ -11,7 +11,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { dayOffset, monday, type Plan } from '#lib/goals.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import type { ProgressIndex } from '#lib/progress.js';
 	import { date, full, range } from './labels';
 	let {
@@ -27,7 +26,6 @@
 		plans?: Plan[];
 		inspect: (day: string) => void;
 	} = $props();
-	const nl = getLocale() === 'nl';
 	let earlier = $state<string[]>([]);
 	const current = $derived(history.days.get(today)?.slot);
 	const anchor = $derived(earlier.at(-1) ?? today);
@@ -40,8 +38,8 @@
 			: {
 					daily: m.dash_today(),
 					weekly: m.dash_week(),
-					biweekly: nl ? 'Deze twee weken' : 'This fortnight',
-					monthly: nl ? 'Deze maand' : 'This month'
+					biweekly: m.dashboard_fortnight(),
+					monthly: m.dash_month()
 				}[shown?.goal.period ?? 'weekly']
 	);
 	const entries = $derived(
@@ -93,7 +91,7 @@
 					current && day >= today && day <= current.row.effectiveEnd && !current.row.met}
 				{@const status = [
 					hits ? m.dash_counted({ n: hits }) : '',
-					missed ? `${missed} ${nl ? 'niet meegeteld' : 'not counted'}` : '',
+					missed ? m.dashboard_not_counted({ n: missed }) : '',
 					planned
 						? m.dash_planned({ time: planned })
 						: !saved

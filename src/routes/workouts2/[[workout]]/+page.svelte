@@ -4,12 +4,10 @@
 	import SetupCircuit from '#lib/SetupCircuit.svelte';
 	import Demo from '#lib/Demo.svelte';
 	import { clock, name, reps } from '#lib/words.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { ChevronDown, Pencil, PersonStanding } from '@lucide/svelte';
 	import { BitsConfig } from 'bits-ui';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	const nl = getLocale() === 'nl';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Workout } from '#lib/workout.js';
 </script>
@@ -43,7 +41,7 @@
 			<span class="guide"><PersonStanding size={19} />{m.player_guide()}</span>
 		</div>
 		<div class="intro">
-			<small>{nl ? 'Eerste oefening' : 'First exercise'}</small>
+			<small>{m.studio_first()}</small>
 			<h1>{name(first.exercise)}</h1>
 		</div>
 		<div class="target">
@@ -53,7 +51,7 @@
 					: clock('hold' in first ? first.hold : first.duration).replace(/^0(?=\d:)/, '')}
 			</strong>
 			<span class="muted">
-				{'hold' in first ? m.setup_hold() : `1 ${nl ? 'van' : 'of'} ${movements.length}`}
+				{'hold' in first ? m.setup_hold() : m.studio_position({ n: 1, total: movements.length })}
 			</span>
 		</div>
 	{/if}
@@ -61,10 +59,9 @@
 		<summary
 			class="flex cursor-pointer list-none items-center gap-3 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden"
 		>
-			{nl ? 'Trainingsdetails' : 'Workout details'}
+			{m.studio_details()}
 			<span class="ml-auto text-sm text-muted-foreground">
-				{movements.length}
-				{nl ? 'oefeningen' : 'exercises'}
+				{movements.length === 1 ? m.hero_one_exercise() : m.hero_exercises({ n: movements.length })}
 			</span>
 			<ChevronDown class="size-4 group-open:rotate-180" />
 		</summary>

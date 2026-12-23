@@ -24,14 +24,8 @@
 	import type { Model } from './offline';
 	import { preferences, preferredModel, remember, rememberModel } from './preferences';
 	import { rememberAppearance } from './device-preferences.ts';
-	import {
-		scenario,
-		scenarioLabel,
-		scenarios,
-		selectScenario,
-		tabOnly,
-		type Scenario
-	} from './scenarios';
+	import { scenarioLabel } from './words';
+	import { scenario, scenarios, selectScenario, tabOnly, type Scenario } from './scenarios';
 
 	let {
 		open = $bindable(false),
@@ -54,11 +48,10 @@
 		onchange?: (key: 'camera' | 'sound', value: boolean) => void;
 		onclear?: () => void;
 	} = $props();
-	const nl = getLocale() === 'nl';
 	const themes = [
-		{ value: 'light', label: nl ? 'Licht' : 'Light', Icon: Sun },
-		{ value: 'dark', label: nl ? 'Donker' : 'Dark', Icon: Moon },
-		{ value: 'system', label: nl ? 'Systeem' : 'System', Icon: Monitor }
+		{ value: 'light', label: m.settings_light(), Icon: Sun },
+		{ value: 'dark', label: m.settings_dark(), Icon: Moon },
+		{ value: 'system', label: m.settings_system(), Icon: Monitor }
 	];
 	let revealScenarios = false;
 	let scenarioError = $state('');
@@ -82,15 +75,13 @@
 		if (busy) return;
 		busy = true;
 		scenarioError = '';
-		notice = nl
-			? 'Wisselen zodra actieve trainingen zijn afgelopen.'
-			: 'Switching when active workouts finish.';
+		notice = m.settings_switching();
 		try {
 			await selectScenario(next);
 		} catch (error) {
 			busy = false;
 			notice = '';
-			scenarioError = error instanceof Error ? error.name : 'Error';
+			scenarioError = error instanceof Error ? error.name : m.settings_error();
 			return;
 		}
 		if (!scenario && next) {
@@ -110,12 +101,10 @@
 		busy = true;
 		try {
 			await clearLocalData();
-			notice = nl ? 'Lokale gegevens verwijderd.' : 'Local data deleted.';
+			notice = m.settings_deleted();
 			onclear?.();
 		} catch {
-			notice = nl
-				? 'Verwijderen mislukt. Probeer het opnieuw.'
-				: 'Could not delete local data. Try again.';
+			notice = m.settings_delete_failed();
 		} finally {
 			busy = false;
 			confirming = false;
@@ -178,19 +167,15 @@
 		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 			<Dialog.Title>{m.setup_settings()}</Dialog.Title>
 			<Dialog.Description>
-				{scenario
-					? `${nl ? 'Prototypemodus' : 'Prototyping'} · ${scenarioLabel(scenario, nl)}`
-					: nl
-						? 'Wijzigingen worden automatisch opgeslagen.'
-						: 'Changes are saved automatically.'}
+				{scenario ? `${m.prototype_mode()} · ${scenarioLabel(scenario)}` : m.settings_auto_save()}
 			</Dialog.Description>
 		</Dialog.Header>
 		<Field.Group class="min-h-0 gap-4 overflow-y-auto overscroll-contain px-5 py-4">
 			<Field.Group class="gap-2">
-				<h2 class="font-semibold">{nl ? 'Training' : 'Workout'}</h2>
+				<h2 class="font-semibold">{m.live()}</h2>
 				<Field.Field orientation="horizontal">
 					<Field.Label class="min-h-11 flex-1" for="camera">
-						{nl ? 'Cameratracking' : 'Camera tracking'}
+						{m.settings_camera()}
 					</Field.Label>
 					<Switch
 						id="camera"
@@ -204,39 +189,34 @@
 				</Field.Field>
 				{#if temporary}<Field.Error role="alert">{m.settings_temporary()}</Field.Error>{/if}
 				<Field.Description>
-					{scenario
-						? nl
-							? 'Geen video-opslag. Demoresultaten worden niet gedeeld.'
-							: 'No video is saved. Demo results are never shared.'
-						: nl
-							? 'Cameratracking start alleen met toestemming. Video wordt niet opgeslagen.'
-							: 'Camera tracking requires permission. Video is never stored.'}
+					{scenario ? m.settings_demo_video() : m.settings_video()}
 				</Field.Description>
 				<AudioModeButton selector {campaign} {sound} onmodechange={changeSound} />
 			</Field.Group>
 			<Field.Group class="gap-2">
-				<h2 class="font-semibold">{nl ? 'Weergave' : 'Appearance'}</h2>
+				<h2 class="font-semibold">{m.settings_appearance()}</h2>
 				<Field.Field orientation="horizontal">
-					<Field.Title>{nl ? 'Taal' : 'Language'}</Field.Title>
+					<Field.Title>{m.settings_language()}</Field.Title>
 					<ToggleGroup.Root
 						type="single"
 						variant="outline"
 						value={getLocale()}
+						aria-label={m.settings_language()}
 						class="ml-auto"
 						onValueChange={(v: string) => {
 							if (v === 'nl' || v === 'en') void setLocale(v);
 						}}
 					>
 						<ToggleGroup.Item class="size-11" value="en" aria-label={m.english()}>
-							EN
+							{m.settings_en()}
 						</ToggleGroup.Item>
 						<ToggleGroup.Item class="size-11" value="nl" aria-label={m.dutch()}>
-							NL
+							{m.settings_nl()}
 						</ToggleGroup.Item>
 					</ToggleGroup.Root>
 				</Field.Field>
 				<Field.Field orientation="horizontal">
-					<Field.Title id="theme-label">{nl ? 'Thema' : 'Theme'}</Field.Title>
+					<Field.Title id="theme-label">{m.settings_theme()}</Field.Title>
 					<ToggleGroup.Root
 						type="single"
 						variant="outline"
@@ -263,14 +243,14 @@
 				</Field.Field>
 			</Field.Group>
 			<Field.Group class="gap-2">
-				<h2 class="font-semibold">Privacy</h2>
+				<h2 class="font-semibold">{m.settings_privacy()}</h2>
 				<WorkoutSaving bind:busy />
 			</Field.Group>
 			<Collapsible.Root bind:open={advanced}>
 				<Collapsible.Trigger>
 					{#snippet child({ props })}
 						<Button {...props} variant="secondary" class="group min-h-11 w-full">
-							{nl ? 'Geavanceerd' : 'Advanced'}
+							{m.settings_advanced()}
 							<ChevronDown
 								data-icon="inline-end"
 								class="ml-auto group-data-[state=open]:rotate-180"
@@ -283,7 +263,7 @@
 						<AlertDialog.Trigger disabled={busy}>
 							{#snippet child({ props })}
 								<Button {...props} variant="destructive" class="min-h-11 whitespace-normal">
-									{nl ? 'Alle lokale gegevens verwijderen' : 'Delete all local data'}
+									{m.settings_delete_data()}
 								</Button>
 							{/snippet}
 						</AlertDialog.Trigger>
@@ -296,27 +276,15 @@
 						>
 							<AlertDialog.Header>
 								<AlertDialog.Title>
-									{scenario
-										? nl
-											? 'Demogegevens verwijderen?'
-											: 'Delete demo data?'
-										: nl
-											? 'Alle lokale gegevens verwijderen?'
-											: 'Delete all local data?'}
+									{scenario ? m.settings_confirm_demo() : m.settings_confirm_delete()}
 								</AlertDialog.Title>
 								<AlertDialog.Description>
-									{scenario
-										? nl
-											? 'Alleen de trainingen, doelen en plannen van deze demo worden verwijderd.'
-											: 'Only this demo’s workouts, goals and plans will be deleted.'
-										: nl
-											? 'Je verwijdert alle trainingen, ook onafgemaakte, doelen en plannen op dit apparaat. Dit kan niet ongedaan worden gemaakt. Je instellingen, offline downloads en GameBus-gegevens blijven behouden.'
-											: 'This permanently deletes all workouts, including unfinished sessions, goals and plans on this device. Your settings, offline downloads and GameBus data will be kept.'}
+									{scenario ? m.settings_demo_warning() : m.settings_delete_warning()}
 								</AlertDialog.Description>
 							</AlertDialog.Header>
 							<AlertDialog.Footer>
 								<AlertDialog.Cancel bind:ref={cancelButton} class="min-h-11" disabled={busy}>
-									{nl ? 'Annuleren' : 'Cancel'}
+									{m.edit_cancel()}
 								</AlertDialog.Cancel>
 								<AlertDialog.Action
 									class="min-h-11"
@@ -324,39 +292,35 @@
 									disabled={busy}
 									onclick={removeData}
 								>
-									{nl ? 'Verwijderen' : 'Delete'}
+									{m.settings_delete()}
 								</AlertDialog.Action>
 							</AlertDialog.Footer>
 						</AlertDialog.Content>
 					</AlertDialog.Root>
 					<p role="status" class="text-sm empty:hidden">{notice}</p>
 					<Field.Group class="gap-2">
-						<h3 class="font-semibold">{nl ? 'Oefeningsherkenning' : 'Exercise recognition'}</h3>
+						<h3 class="font-semibold">{m.settings_recognition()}</h3>
 						<Field.Field orientation="horizontal">
 							<Field.Label for="classification-model" class="flex-1">
-								{nl ? 'Classificatiemodel' : 'Classification model'}
+								{m.settings_model()}
 							</Field.Label>
 							<Select.Root type="single" disabled={busy} bind:value={() => model, selectModel}>
 								<Select.Trigger id="classification-model" class="min-h-11">
-									{model === 'mediapipe' ? 'MediaPipe' : 'MoveNet'}
+									{model === 'mediapipe' ? m.settings_mediapipe() : m.settings_movenet()}
 								</Select.Trigger>
 								<Select.Content align="end" class="w-72 max-w-[90vw]">
 									<Select.Group>
-										<Select.Item value="mediapipe" label="MediaPipe">
+										<Select.Item value="mediapipe" label={m.settings_mediapipe()}>
 											<span>
-												MediaPipe<span class="block text-sm text-muted-foreground">
-													{nl
-														? 'Volgt 33 lichaamspunten, inclusief handen en voeten.'
-														: 'Tracks 33 body points, including hands and feet.'}
+												{m.settings_mediapipe()}<span class="block text-sm text-muted-foreground">
+													{m.settings_mediapipe_description()}
 												</span>
 											</span>
 										</Select.Item>
-										<Select.Item value="movenet" label="MoveNet">
+										<Select.Item value="movenet" label={m.settings_movenet()}>
 											<span>
-												MoveNet<span class="block text-sm text-muted-foreground">
-													{nl
-														? 'Volgt 17 belangrijke lichaamspunten.'
-														: 'Tracks 17 key body points.'}
+												{m.settings_movenet()}<span class="block text-sm text-muted-foreground">
+													{m.settings_movenet_description()}
 												</span>
 											</span>
 										</Select.Item>
@@ -370,10 +334,10 @@
 						<Offline {model} />
 					</Field.Group>
 					<Field.Group class="gap-2">
-						<h3 class="font-semibold">{nl ? 'Prototypescenario’s' : 'Prototype scenarios'}</h3>
+						<h3 class="font-semibold">{m.settings_scenarios()}</h3>
 						<Field.Field orientation="horizontal">
 							<Field.Label for="prototype" class="min-h-11 flex-1">
-								{nl ? 'Prototypemodus' : 'Prototyping'}
+								{m.prototype_mode()}
 							</Field.Label>
 							<Switch
 								id="prototype"
@@ -384,28 +348,22 @@
 							/>
 						</Field.Field>
 						<Field.Description>
-							{nl
-								? 'Wisselen herstart alleen de demo. Schakel uit om je eigen gegevens te herstellen.'
-								: 'Switching resets only the demo. Turn off to restore your own data.'}
+							{m.settings_demo_reset()}
 						</Field.Description>
 						{#if scenarioError}
 							<Field.Error role="alert">
-								{nl
-									? 'Open Alez rechtstreeks in je browser en sta websitegegevens toe.'
-									: 'Open Alez directly in your browser and allow site data.'} ({scenarioError})
+								{m.settings_demo_error({ error: scenarioError })}
 							</Field.Error>
 						{/if}
 						{#if scenario}
 							{#if tabOnly}
 								<Field.Description>
-									{nl
-										? 'Deze demo is alleen actief in dit tabblad.'
-										: 'This demo is active only in this tab.'}
+									{m.settings_demo_tab()}
 								</Field.Description>
 							{/if}
 							<ToggleGroup.Root
 								id="scenario-options"
-								aria-label={nl ? 'Prototypescenario’s' : 'Prototype scenarios'}
+								aria-label={m.settings_scenarios()}
 								type="single"
 								disabled={busy}
 								orientation="vertical"
@@ -421,7 +379,7 @@
 							>
 								{#each scenarios as item (item)}
 									<ToggleGroup.Item class="h-auto min-h-11 w-full whitespace-normal" value={item}>
-										{scenarioLabel(item, nl)}
+										{scenarioLabel(item)}
 									</ToggleGroup.Item>
 								{/each}
 							</ToggleGroup.Root>

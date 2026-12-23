@@ -9,15 +9,6 @@ export function randomId() {
 	).join('');
 }
 
-export function scenarioLabel(scenario: Scenario, nl: boolean) {
-	return {
-		first: nl ? 'Eerste bezoek' : 'First visit',
-		sample: nl ? 'Voorbeeldgeschiedenis (2 jaar)' : 'Sample history (2 years)',
-		returning: nl ? 'Terug na een pauze' : 'Returning after a break',
-		reached: nl ? 'Doel bereikt' : 'Goal reached'
-	}[scenario];
-}
-
 const marker = 'alez.prototype';
 function readMarker(tab: boolean) {
 	try {

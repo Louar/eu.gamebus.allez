@@ -15,7 +15,7 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SessionDetail from './goals/SessionDetail.svelte';
-	import { axisLabel, date, recap, elapsed } from './goals/labels';
+	import { axisLabel, date, recap, elapsed, workouts } from './goals/labels';
 
 	let {
 		index,
@@ -45,14 +45,15 @@
 			deleting = false;
 		}
 	}
-	const nl = getLocale() === 'nl';
 	const firstVisit = $derived(firstProgressVisit(data, $saving));
 	const summary = $derived(index.summary);
-	const period = $derived(
-		(nl
-			? ['week', 'twee weken', 'drie weken', 'vier weken']
-			: ['week', 'two weeks', 'three weeks', 'four weeks'])[summary.weeks - 1]
-	);
+	const weeks = [
+		m.edit_week,
+		m.dashboard_two_weeks,
+		m.dashboard_three_weeks,
+		m.dashboard_four_weeks
+	];
+	const period = $derived(weeks[summary.weeks - 1]());
 	let enabling = $state(false);
 	let enableFailed = $state(false);
 	async function enableTracking() {
@@ -69,7 +70,7 @@
 			enabling = false;
 		}
 	}
-	const medium = new Intl.DateTimeFormat(nl ? 'nl-NL' : 'en-GB', {
+	const medium = new Intl.DateTimeFormat(getLocale() === 'nl' ? 'nl-NL' : 'en-GB', {
 		dateStyle: 'medium',
 		timeZone: 'UTC'
 	});
@@ -108,7 +109,7 @@
 
 {#snippet enable()}
 	<Button class="min-h-11 whitespace-normal" disabled={enabling} onclick={enableTracking}>
-		{nl ? 'Voortgang bijhouden inschakelen' : 'Enable progress tracking'}
+		{m.dashboard_enable()}
 	</Button>
 	{#if enableFailed}<p role="alert">{m.goal_storage_error()}</p>{/if}
 {/snippet}
@@ -116,7 +117,7 @@
 {#snippet goalAction()}
 	{#if upcomingGoalHref}
 		<Button variant="ghost" class="min-h-11" href={upcomingGoalHref}>
-			{nl ? 'Doel bewerken' : 'Edit goal'}
+			{m.dashboard_edit_goal()}
 		</Button>
 	{:else}
 		{@render goalPrompt?.()}
@@ -126,12 +127,10 @@
 {#if firstVisit}
 	<section class="flex flex-col gap-3 py-3 text-center">
 		<h2 class="text-xl font-semibold tracking-tight">
-			{nl ? 'Volg je voortgang' : 'Follow your progress'}
+			{m.dashboard_follow()}
 		</h2>
 		<p class="mb-2 text-sm text-muted-foreground">
-			{nl
-				? 'Bekijk wanneer je traint en hoe je activiteit zich in de loop van de tijd ontwikkelt.'
-				: 'See when you exercise and how your activity develops over time.'}
+			{m.dashboard_intro()}
 		</p>
 		{@render enable()}
 		{@render goalAction()}
@@ -140,30 +139,23 @@
 	<div class="grid grid-cols-2 gap-3">
 		<div class="min-w-0 rounded-2xl bg-studio-paper p-4">
 			<strong class="text-3xl tracking-tight break-words tabular-nums">
-				{summary.count}
-				{nl
-					? summary.count === 1
-						? 'actieve dag'
-						: 'actieve dagen'
-					: summary.count === 1
-						? 'active day'
-						: 'active days'}
+				{summary.count === 1
+					? m.dashboard_active_day()
+					: m.dashboard_active_days({ n: summary.count })}
 			</strong>
 			<p class="text-sm text-muted-foreground">
-				{nl ? `In de afgelopen ${period}` : `In the past ${period}`}
+				{m.dashboard_past({ period })}
 			</p>
 			{#if summary.more}
 				<p class="mt-1 text-sm font-medium">
-					{nl
-						? `${summary.more} meer dan in de vorige ${period}.`
-						: `${summary.more} more than the previous ${period}.`}
+					{m.dashboard_more({ n: summary.more, period })}
 				</p>
 			{/if}
 		</div>
 		<div class="min-w-0 rounded-2xl bg-studio-paper p-4">
 			<strong class="text-3xl tracking-tight break-words tabular-nums">{elapsed(longest)}</strong>
 			<p class="text-sm text-muted-foreground">
-				{nl ? 'Langste training ooit' : 'Longest workout ever'}
+				{m.dashboard_longest()}
 			</p>
 		</div>
 	</div>
@@ -279,12 +271,12 @@
 {#if !firstVisit}
 	{#if (!visible.length || !archive.recent.length) && !onlyRecent}<Separator />{/if}
 	<section class="flex flex-col gap-3">
-		<h2 class="font-semibold">{nl ? 'Recente trainingen' : 'Recent workouts'}</h2>
+		<h2 class="font-semibold">{m.dashboard_recent()}</h2>
 		{#if !archive.recent.length}
 			<p
 				class="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
 			>
-				{nl ? 'Opgeslagen trainingen verschijnen hier.' : 'Saved workouts will appear here.'}
+				{m.dashboard_empty()}
 			</p>
 		{/if}
 		{#if !$saving}
@@ -306,14 +298,9 @@
 										<strong>{date(day, { weekday: 'long', month: 'long', day: 'numeric' })}</strong>
 										<span class="block text-muted-foreground">
 											{recap(entry)}{#if rounds !== undefined}
-												{` · ${rounds}`}
-												{nl
-													? rounds === 1
-														? 'ronde'
-														: 'rondes'
-													: rounds === 1
-														? 'round'
-														: 'rounds'}{/if}
+												· {rounds === 1
+													? m.dashboard_one_round()
+													: m.dashboard_rounds({ n: rounds })}{/if}
 										</span>
 									</span>
 									{#if goal && meets(entry, goal)}<Check aria-hidden="true" class="size-5" /><span
@@ -336,39 +323,32 @@
 														{#if step.round && step.round !== entry.completedSteps[i - 1]?.round}<h4
 																class="mb-1 font-semibold"
 															>
-																{nl ? 'Ronde' : 'Round'}
-																{step.round}
+																{m.dashboard_round({ n: step.round })}
 															</h4>{/if}
 														<span>{exercise ? name(exercise) : step.exercise}</span>
 														<p class="text-muted-foreground">
 															{elapsed(step.duration)}{#if step.repetitions !== undefined}
-																{` · ${step.repetitions}`}
-																{nl
-																	? step.repetitions === 1
-																		? 'herhaling'
-																		: 'herhalingen'
-																	: step.repetitions === 1
-																		? 'rep'
-																		: 'reps'}{/if}{#if step.quality !== undefined && step.quality >= 0 && step.quality <= 100}
-																{nl ? ' · Techniek' : ' · Technique'}
-																{step.quality.toLocaleString(getLocale())}%{/if}
+																· {step.repetitions === 1
+																	? m.rep_one()
+																	: m.rep_many({
+																			n: step.repetitions
+																		})}{/if}{#if step.quality !== undefined && step.quality >= 0 && step.quality <= 100}
+																· {m.dashboard_technique({
+																	n: step.quality.toLocaleString(getLocale())
+																})}{/if}
 														</p>
 													</li>
 												{/each}
 											</ol>
 										{:else if entry.exercises}
 											<p class="text-muted-foreground">
-												{nl
-													? 'Geen oefeningsdetails opgeslagen.'
-													: 'Individual exercises were not recorded.'}
+												{m.dashboard_no_details()}
 											</p>
 										{/if}
 										{#if entry.id !== undefined}
 											{@const id = entry.id}
 											{#if failed === id}<p role="alert">
-													{nl
-														? 'Verwijderen mislukt. Probeer het opnieuw.'
-														: 'Could not delete the workout. Try again.'}
+													{m.dashboard_delete_error()}
 												</p>{/if}
 											<AlertDialog.Root>
 												<AlertDialog.Trigger>
@@ -379,16 +359,14 @@
 															class="min-h-11"
 															disabled={deleting}
 														>
-															<Trash2 data-icon="inline-start" />{nl
-																? 'Training verwijderen'
-																: 'Delete workout'}
+															<Trash2 data-icon="inline-start" />{m.dashboard_delete()}
 														</Button>
 													{/snippet}
 												</AlertDialog.Trigger>
 												<AlertDialog.Content>
 													<AlertDialog.Header>
 														<AlertDialog.Title>
-															{nl ? 'Training verwijderen?' : 'Delete workout?'}
+															{m.dashboard_delete_title()}
 														</AlertDialog.Title>
 														<AlertDialog.Description>
 															<strong class="block">
@@ -397,9 +375,7 @@
 																	timeStyle: 'short'
 																})} · {elapsed(entry.duration)}
 															</strong>
-															{nl
-																? 'Deze training en de oefenresultaten worden definitief van dit apparaat verwijderd. Je lokale voortgang wordt bijgewerkt.'
-																: 'This permanently removes the workout and its exercise results from this device. Your local progress will be updated.'}
+															{m.dashboard_delete_description()}
 														</AlertDialog.Description>
 													</AlertDialog.Header>
 													<AlertDialog.Footer>
@@ -409,7 +385,7 @@
 															disabled={deleting}
 															onclick={() => remove(id)}
 														>
-															{nl ? 'Training verwijderen' : 'Delete workout'}
+															{m.dashboard_delete()}
 														</AlertDialog.Action>
 													</AlertDialog.Footer>
 												</AlertDialog.Content>
@@ -423,7 +399,7 @@
 				</Item.Group>
 			{/snippet}
 			{@render rows(archive.recent)}
-			<h2 class="mt-3 font-semibold">{nl ? 'Trainingsgeschiedenis' : 'Workout history'}</h2>
+			<h2 class="mt-3 font-semibold">{m.dashboard_history()}</h2>
 			{#each archive.months as [month, group] (month)}
 				<Collapsible.Root>
 					<Collapsible.Trigger
@@ -432,14 +408,7 @@
 						<span class="flex flex-1 flex-wrap items-baseline justify-between gap-x-3">
 							<strong>{date(`${month}-01`, { month: 'long', year: 'numeric' })}</strong>
 							<span class="text-muted-foreground">
-								{group.entries.length}
-								{nl
-									? group.entries.length === 1
-										? 'training'
-										: 'trainingen'
-									: group.entries.length === 1
-										? 'workout'
-										: 'workouts'} · {elapsed(Math.round(group.seconds))}
+								{workouts(group.entries.length)} · {elapsed(Math.round(group.seconds))}
 							</span>
 						</span>
 						<ChevronDown class="size-4 group-aria-expanded:rotate-180" />

@@ -59,23 +59,14 @@
 	} = $props();
 	const id = $props.id();
 	const nl = getLocale() === 'nl';
-	const labels = nl
-		? {
-				daily: 'Plan voor morgen',
-				weekly: 'Plan volgende week',
-				biweekly: 'Plan de volgende twee weken',
-				monthly: 'Plan volgende maand'
-			}
-		: {
-				daily: 'Plan tomorrow',
-				weekly: 'Plan next week',
-				biweekly: 'Plan next fortnight',
-				monthly: 'Plan next month'
-			};
-	const label = $derived(
-		nextPeriod ? labels[nextPeriod.period] : nl ? 'Plan voor later' : 'Plan for later'
-	);
-	const question = nl ? 'Wanneer ga je trainen?' : 'When will you exercise?';
+	const labels = {
+		daily: m.schedule_plan_tomorrow(),
+		weekly: m.schedule_plan_week(),
+		biweekly: m.schedule_plan_fortnight(),
+		monthly: m.schedule_plan_month()
+	};
+	const label = $derived(nextPeriod ? labels[nextPeriod.period] : m.hero_plan());
+	const question = m.schedule_question();
 	let range = $state.raw<Bounds>({ start: '' });
 	let options = $state.raw<Shortcut[]>([]);
 	let selected = $state('');
@@ -93,9 +84,7 @@
 		const start = plan.scheduledAt;
 		const day =
 			localDay(start) === localDay(new Date())
-				? nl
-					? 'Vandaag'
-					: 'Today'
+				? m.dash_today()
 				: start.toLocaleDateString(getLocale(), { dateStyle: 'medium' });
 		const { seconds } = scheduledIntent(plan);
 		const duration = new Intl.NumberFormat(getLocale(), {
@@ -104,7 +93,8 @@
 			unitDisplay: 'long'
 		}).format(seconds % 60 ? seconds : seconds / 60);
 		const estimated = plan.routine.workout.steps.some((step) => 'reps' in step);
-		return `${day} ${nl ? 'om' : 'at'} ${localMinute(start).slice(11)} · ${estimated ? '≈ ' : ''}${duration}`;
+		const when = m.schedule_at({ day, time: localMinute(start).slice(11) });
+		return `${when} · ${estimated ? '≈ ' : ''}${duration}`;
 	}
 
 	function resetStatus() {
@@ -165,20 +155,13 @@
 	}
 
 	function caption({ kind, start }: Shortcut) {
-		if (kind === 'hour') return nl ? 'Over een uur' : 'In an hour';
-		const when =
+		if (kind === 'hour') return m.schedule_hour();
+		const day =
 			kind === 'tomorrow'
-				? nl
-					? 'Morgen'
-					: 'Tomorrow'
+				? m.schedule_tomorrow()
 				: start.toLocaleDateString(getLocale(), { weekday: 'long' });
-		const usual =
-			kind === 'usual'
-				? nl
-					? ' · Je gebruikelijke trainingstijd'
-					: ' · Your usual workout time'
-				: '';
-		return `${when} ${nl ? 'om' : 'at'} ${localMinute(start).slice(11)}${usual}`;
+		const when = m.schedule_at({ day, time: localMinute(start).slice(11) });
+		return kind === 'usual' ? m.schedule_usual({ when }) : when;
 	}
 
 	async function commit() {
@@ -250,7 +233,7 @@
 	>
 		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 			<Dialog.Title>
-				{saved ? (nl ? 'Training gepland' : 'Workout planned') : question}
+				{saved ? m.schedule_planned() : question}
 			</Dialog.Title>
 			<Dialog.Description>
 				{saved ? confirmation(saved) : draft ? planTitle(draft, nl) : ''}
@@ -260,15 +243,11 @@
 			<div class="flex flex-col gap-3 overflow-y-auto px-5 py-4">
 				<p role="status">{m.schedule_saved()}</p>
 				<p>
-					{nl
-						? 'Alez stuurt geen herinnering. Voeg deze training toe aan je agenda als je een herinnering wilt.'
-						: 'Alez won’t send a reminder. Add this workout to your calendar if you’d like one.'}
+					{m.schedule_reminder()}
 				</p>
 				<p class="text-sm text-muted-foreground">{m.schedule_external()}</p>
 				{#if failed}<p role="alert" class="text-destructive">
-						{nl
-							? 'Het exporteren is mislukt. Probeer het opnieuw.'
-							: 'Calendar export failed. Try again.'}
+						{m.schedule_export_failed()}
 					</p>{/if}
 			</div>
 		{:else}
@@ -301,12 +280,12 @@
 							</ToggleGroup.Item>
 						{/each}
 						<ToggleGroup.Item value="custom" class="h-auto min-h-11 w-full whitespace-normal">
-							{nl ? 'Kies een ander tijdstip' : 'Choose another time'}
+							{m.schedule_custom()}
 						</ToggleGroup.Item>
 					</ToggleGroup.Root>
 					{#if selected === 'custom'}
 						<Field.Field data-invalid={invalid || undefined}>
-							<Field.Label for="{id}-date">{nl ? 'Datum' : 'Date'}</Field.Label>
+							<Field.Label for="{id}-date">{m.schedule_date()}</Field.Label>
 							<Popover.Root bind:open={picking}>
 								<Popover.Trigger id="{id}-date">
 									{#snippet child({ props })}
@@ -350,7 +329,7 @@
 							</Popover.Root>
 						</Field.Field>
 						<QuickCounter
-							label={nl ? 'Lokale tijd' : 'Local time'}
+							label={m.dash_time()}
 							clock="time"
 							max={1439}
 							bind:value={
@@ -372,15 +351,11 @@
 					{/if}
 					{#if invalid}
 						<p role="alert" class="text-destructive">
-							{nl
-								? 'Kies een geldige datum en tijd in de toekomst.'
-								: 'Choose a valid future date and time.'}
+							{m.schedule_invalid()}
 						</p>
 					{:else if failed}
 						<p role="alert" class="text-destructive">
-							{nl
-								? 'Je plan is niet opgeslagen. Probeer het opnieuw.'
-								: 'Your plan wasn’t saved. Try again.'}
+							{m.schedule_save_failed()}
 						</p>
 					{/if}
 					<p role="status" class="text-sm text-muted-foreground">
@@ -393,7 +368,7 @@
 		<Dialog.Footer class="flex-row flex-wrap justify-end border-t px-5 py-4">
 			{#if saved}
 				<Button id="{id}-done" class="min-h-11 w-full" onclick={() => (open = false)}>
-					<Check data-icon="inline-start" />{nl ? 'Klaar' : 'Done'}
+					<Check data-icon="inline-start" />{m.dash_done()}
 				</Button>
 				<Button
 					variant="outline"
@@ -401,7 +376,7 @@
 					class="min-h-11 w-full whitespace-normal"
 					onclick={download}
 				>
-					<Download data-icon="inline-start" />{nl ? 'Toevoegen aan agenda' : 'Add to calendar'}
+					<Download data-icon="inline-start" />{m.schedule_add_calendar()}
 				</Button>
 			{:else}
 				<Button
