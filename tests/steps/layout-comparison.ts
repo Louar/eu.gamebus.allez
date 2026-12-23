@@ -176,6 +176,7 @@ async function run(page: Page, routine: string, switching: boolean, studio = fal
 	await expect(page.getByTestId('result')).toHaveCount(
 		rounds ? 4 : routine === 'continuation' ? 2 : 1
 	);
+	await expect(page.getByTestId('stage')).toContainText('Workout saved.');
 	const recap = await page.getByTestId('stage').innerText();
 	await click(frame, 'Done');
 	await expect(page.locator('video')).toHaveCount(0);
