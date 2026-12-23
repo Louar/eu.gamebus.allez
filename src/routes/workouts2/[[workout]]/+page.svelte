@@ -5,7 +5,10 @@
 	import Demo from '#lib/Demo.svelte';
 	import { clock, name, reps } from '#lib/words.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import PersonStanding from '@lucide/svelte/icons/person-standing';
+	import { ChevronDown, Pencil, PersonStanding } from '@lucide/svelte';
+	import { BitsConfig } from 'bits-ui';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	const nl = getLocale() === 'nl';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Workout } from '#lib/workout.js';
@@ -54,26 +57,90 @@
 			</span>
 		</div>
 	{/if}
-	{#if editable}
-		{#key workout}
-			<details class="editor">
-				<summary>{m.setup_edit()}</summary>
-				<SetupCircuit studio {workout} planner={{ model, sound }} />
-			</details>
-		{/key}
-	{/if}
+	<details class="plan group w-full rounded-2xl border bg-card text-card-foreground">
+		<summary
+			class="flex cursor-pointer list-none items-center gap-3 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden"
+		>
+			{nl ? 'Trainingsdetails' : 'Workout details'}
+			<span class="ml-auto text-sm text-muted-foreground">
+				{movements.length}
+				{nl ? 'oefeningen' : 'exercises'}
+			</span>
+			<ChevronDown class="size-4 group-open:rotate-180" />
+		</summary>
+		<div class="flex flex-col gap-3 border-t p-4">
+			<dl class="flex flex-wrap justify-between gap-3 text-sm">
+				<div>
+					<dt class="text-muted-foreground">
+						{workout.repeat && 'duration' in workout.repeat ? m.setup_time() : m.setup_rounds()}
+					</dt>
+					<dd class="font-semibold">
+						{workout.repeat && 'duration' in workout.repeat
+							? clock(workout.repeat.duration)
+							: (workout.repeat?.rounds ?? 1)}
+					</dd>
+				</div>
+				<div>
+					<dt class="text-muted-foreground">{m.setup_auto()}</dt>
+					<dd class="font-semibold">{m.setup_s({ n: workout.rest ?? 0 })}</dd>
+				</div>
+			</dl>
+			<ol class="max-h-[30dvh] divide-y overflow-y-auto border-y">
+				{#each workout.steps as step, i (i)}
+					<li class="flex items-center gap-3 py-3">
+						<span class="font-mono text-sm text-primary" aria-hidden="true">
+							{String(i + 1).padStart(2, '0')}
+						</span>
+						<strong>{'exercise' in step ? name(step.exercise) : m.rest_title()}</strong>
+						<span class="ml-auto shrink-0 text-sm text-muted-foreground">
+							{'reps' in step
+								? reps(step.reps)
+								: 'hold' in step
+									? `${m.setup_hold()} · ${m.setup_s({ n: step.hold })}`
+									: m.setup_s({ n: 'rest' in step ? step.rest : step.duration })}
+						</span>
+					</li>
+				{/each}
+			</ol>
+			{#if editable}
+				{#key workout}
+					<Dialog.Root>
+						<Dialog.Trigger>
+							{#snippet child({ props })}
+								<Button {...props} variant="outline">
+									<Pencil data-icon="inline-start" />{m.setup_edit()}
+								</Button>
+							{/snippet}
+						</Dialog.Trigger>
+						<Dialog.Content
+							class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto p-3 sm:max-w-3xl sm:p-5"
+						>
+							<Dialog.Header class="p-2">
+								<Dialog.Title>{m.setup_edit()}</Dialog.Title>
+							</Dialog.Header>
+							<SetupCircuit studio {workout} planner={{ model, sound }} />
+						</Dialog.Content>
+					</Dialog.Root>
+				{/key}
+			{/if}
+		</div>
+	</details>
 {/snippet}
 
-<div class="studio">
-	<WorkoutLaunch {preview} player={ReferencePlayer} />
+<div class="studio dark text-foreground">
+	<div id="studio-portals"></div>
+	<BitsConfig defaultPortalTo="#studio-portals">
+		<WorkoutLaunch {preview} player={ReferencePlayer} />
+	</BitsConfig>
 </div>
 
 <style>
 	.studio {
-		background: #101719;
+		color-scheme: dark;
+		background: var(--background);
 		min-height: 100dvh;
-	}
-	.studio :global([data-testid='workout-preview']) {
+		--primary: #ffa164;
+		--primary-foreground: #171a1c;
 		--card: #1b2529;
 		--card-foreground: #f7f9f9;
 		--background: #101719;
@@ -82,7 +149,8 @@
 		--muted-foreground: #b0bec3;
 		--accent: #324045;
 		--accent-foreground: #f7f9f9;
-		color: var(--foreground);
+	}
+	.studio :global([data-testid='workout-preview']) {
 		--edge: clamp(12px, 2.7vmin, 32px);
 		max-width: none;
 		min-height: 100dvh;
@@ -91,11 +159,11 @@
 		font-variant-numeric: tabular-nums;
 		letter-spacing: -0.025em;
 	}
-	.studio :global([data-testid='workout-preview']:has(.intro):not(:has(.editor[open]))) {
+	.studio :global([data-testid='workout-preview']:has(.intro)) {
 		display: grid;
 		grid-template:
 			'brand settings' auto 'guide guide' minmax(9rem, 1fr)
-			'title title' auto 'target target' auto 'plan edit' auto 'footer footer' auto / minmax(0, 1fr)
+			'title title' auto 'target target' auto 'plan plan' auto 'footer footer' auto / minmax(0, 1fr)
 			auto;
 		gap: clamp(6px, 1.3dvh, 18px) 12px;
 	}
@@ -124,7 +192,7 @@
 		:global(
 			[data-testid='workout-preview']:has(.intro) > [data-slot='card'] > [data-slot='card-content']
 		) {
-		grid-area: plan;
+		grid-column: 1 / -1;
 		padding: 0;
 		align-self: center;
 		min-width: 0;
@@ -268,23 +336,9 @@
 	.muted {
 		color: #b0bec3;
 	}
-	.studio :global(.circuit-preview summary),
-	summary {
-		cursor: pointer;
-		min-height: 44px;
-		align-content: center;
-		font-size: 0.94rem;
-		font-weight: 650;
-	}
-	.studio :global(.circuit-preview[open]) {
-		max-height: 28dvh;
-		overflow: auto;
-	}
-	.studio :global(.circuit-preview li > span:first-child) {
-		color: #ffa164;
-	}
-	.studio :global([data-testid='workout-preview']:has(.circuit-preview[open]) .editor) {
-		align-self: start;
+	.plan {
+		grid-area: plan;
+		min-width: 0;
 	}
 	@media (max-width: 460px) {
 		.segments {
@@ -321,20 +375,10 @@
 		line-height: 1.08;
 		letter-spacing: -0.058em;
 	}
-	.editor {
-		grid-area: edit;
-		align-self: center;
-	}
-	.studio :global([data-testid='workout-preview']:has(.editor[open]) > :not(.editor)) {
-		display: none;
-	}
-	summary {
-		color: #ffa164;
-	}
 	@media (orientation: landscape) and (min-width: 540px) {
-		.studio :global([data-testid='workout-preview']:has(.intro):not(:has(.editor[open]))) {
+		.studio :global([data-testid='workout-preview']:has(.intro)) {
 			grid-template:
-				'brand brand settings' auto 'guide title title' 1fr 'guide target target' auto 'guide plan edit' auto 'guide footer footer' auto / minmax(
+				'brand brand settings' auto 'guide title title' 1fr 'guide target target' auto 'plan plan plan' auto 'footer footer footer' auto / minmax(
 					0,
 					1.55fr
 				)
@@ -355,12 +399,11 @@
 				font-size: 1.35rem;
 				margin-top: 0;
 			}
-			.studio :global(.circuit-preview summary),
 			summary {
 				font-size: 0.8rem;
 				min-height: 34px;
 			}
-			.studio :global([data-testid='workout-preview']:has(.intro):not(:has(.editor[open]))) {
+			.studio :global([data-testid='workout-preview']:has(.intro)) {
 				grid-template-columns: minmax(0, 1fr) minmax(8rem, 0.65fr) auto;
 				gap: 4px 8px;
 			}

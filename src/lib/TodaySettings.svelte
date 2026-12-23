@@ -36,6 +36,7 @@
 	let {
 		open = $bindable(false),
 		hideAudioShortcut = false,
+		cameraEnabled,
 		sound,
 		campaign = false,
 		workoutModel,
@@ -45,6 +46,7 @@
 	}: {
 		open?: boolean;
 		hideAudioShortcut?: boolean;
+		cameraEnabled?: boolean;
 		sound?: boolean;
 		campaign?: boolean;
 		workoutModel?: Model;
@@ -192,7 +194,7 @@
 					</Field.Label>
 					<Switch
 						id="camera"
-						checked={$preferences.camera}
+						checked={cameraEnabled ?? $preferences.camera}
 						onCheckedChange={(value: boolean) => {
 							if (campaign) preferences.update((current) => ({ ...current, camera: value }));
 							else temporary = !remember('camera', value);

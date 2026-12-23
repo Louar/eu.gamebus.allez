@@ -28,6 +28,7 @@
 	import { page } from '$app/state';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Play from '@lucide/svelte/icons/play';
+	import { Video, VideoOff } from '@lucide/svelte';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import type { Snippet } from 'svelte';
 
@@ -276,7 +277,20 @@
 				<Card.Header>
 					{#if workout}
 						<Card.Action class="flex flex-wrap justify-end gap-2">
+							{#if preview}
+								<Button
+									variant="ghost"
+									size="icon"
+									class="size-11"
+									aria-label={m.camera_select()}
+									aria-pressed={cameraEnabled}
+									onclick={() => toggleCamera(!cameraEnabled)}
+								>
+									{#if cameraEnabled}<Video />{:else}<VideoOff />{/if}
+								</Button>
+							{/if}
 							<TodaySettings
+								cameraEnabled={preview ? cameraEnabled : undefined}
 								onchange={changePreference}
 								{sound}
 								campaign={embedded}
@@ -291,18 +305,17 @@
 						</h1>
 					</Card.Title>
 				</Card.Header>
-				<Card.Content>
-					{#if blocked || substitution}
-						<Alert.Root>
-							<Alert.Description>
-								{blocked ? m.schedule_blocked() : m.schedule_swap()}
-								{substitution}
-							</Alert.Description>
-						</Alert.Root>
-					{/if}
-					{#if workout}
-						{@const plan = workout}
-						{#snippet prescription()}
+				{#if !preview || !workout || blocked || substitution}<Card.Content>
+						{#if blocked || substitution}
+							<Alert.Root>
+								<Alert.Description>
+									{blocked ? m.schedule_blocked() : m.schedule_swap()}
+									{substitution}
+								</Alert.Description>
+							</Alert.Root>
+						{/if}
+						{#if workout && !preview}
+							{@const plan = workout}
 							<p class="text-xs text-muted-foreground">
 								{plan.repeat && 'duration' in plan.repeat
 									? `${m.setup_time()}: ${m.setup_s({ n: plan.repeat.duration })}`
@@ -330,21 +343,12 @@
 									</li>
 								{/each}
 							</ol>
-						{/snippet}
-						{#if preview}
-							<details class="circuit-preview">
-								<summary>{m.setup_circuit()}</summary>
-								{@render prescription()}
-							</details>
-						{:else}
-							{@render prescription()}
+						{:else if !workout}
+							<Alert.Root variant="destructive">
+								<Alert.Description>{m.invalid_link()}</Alert.Description>
+							</Alert.Root>
 						{/if}
-					{:else}
-						<Alert.Root variant="destructive">
-							<Alert.Description>{m.invalid_link()}</Alert.Description>
-						</Alert.Root>
-					{/if}
-				</Card.Content>
+					</Card.Content>{/if}
 				<Card.Footer class="flex w-full  flex-col gap-3">
 					<div class="flex w-full flex-wrap justify-between gap-3 md:flex-nowrap">
 						{#if !embedded}

@@ -6,6 +6,8 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import QuickCounter from './QuickCounter.svelte';
 	import { cn } from '#lib/utils.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -206,7 +208,12 @@
 	{@attach (element: HTMLFormElement) => {
 		form = element;
 	}}
-	class="dashboard grid items-start gap-5 max-[740px]:pb-[calc(5rem+env(safe-area-inset-bottom))] min-[741px]:grid-cols-[minmax(0,1.7fr)_minmax(270px,1fr)]"
+	class={cn(
+		'grid items-start gap-5',
+		studio
+			? 'studio-editor grid-cols-1'
+			: 'dashboard max-[740px]:pb-[calc(5rem+env(safe-area-inset-bottom))] min-[741px]:grid-cols-[minmax(0,1.7fr)_minmax(270px,1fr)]'
+	)}
 	oninput={(e) => {
 		if (e.target instanceof HTMLInputElement) e.target.setCustomValidity('');
 		clear();
@@ -214,83 +221,130 @@
 	onsubmit={(e) => e.preventDefault()}
 >
 	<Card.Root class="min-w-0" role="region" aria-labelledby={`${id}-circuit-title`}>
-		<Card.Header>
+		<Card.Header class={studio ? 'sr-only' : undefined}>
 			<div>
 				<Card.Title><h2 id={`${id}-circuit-title`}>{m.setup_program()}</h2></Card.Title>
 			</div>
-			<Card.Action>
-				<Button
-					variant="outline"
-					size="sm"
-					aria-expanded={edit}
-					onclick={() => {
-						clear();
-						if (!edit || validated()) edit = !edit;
-					}}
-				>
-					{#if edit}<Check data-icon="inline-start" />{m.setup_done()}{:else}<Pencil
-							data-icon="inline-start"
-						/>{m.setup_edit()}{/if}
-				</Button>
-			</Card.Action>
+			{#if !studio}<Card.Action>
+					<Button
+						variant="outline"
+						size="sm"
+						aria-expanded={edit}
+						onclick={() => {
+							clear();
+							if (!edit || validated()) edit = !edit;
+						}}
+					>
+						{#if edit}<Check data-icon="inline-start" />{m.setup_done()}{:else}<Pencil
+								data-icon="inline-start"
+							/>{m.setup_edit()}{/if}
+					</Button>
+				</Card.Action>{/if}
 		</Card.Header>
 		<Card.Content>
 			{#if edit}
 				<Field.Group
-					class="mb-3 grid grid-cols-2 items-end gap-2.5 rounded-lg bg-muted p-3.5 min-[521px]:grid-cols-[1fr_1fr_1.4fr]"
+					class={studio
+						? 'mb-3 gap-3'
+						: 'mb-3 grid grid-cols-2 items-end gap-2.5 rounded-lg bg-muted p-3.5 min-[521px]:grid-cols-[1fr_1fr_1.4fr]'}
 				>
 					<Field.Field>
 						<Field.Label>{m.setup_repeat()}</Field.Label><LocalizedSelect
 							label={m.setup_repeat()}
 							value={mode}
-							onchange={(v: 'rounds' | 'duration') => (mode = v)}
+							onchange={(v: 'rounds' | 'duration') => {
+								mode = v;
+								clear();
+							}}
 							options={[
 								{ value: 'rounds', label: m.setup_rounds() },
 								{ value: 'duration', label: m.setup_time() }
 							] as const}
 						/>
 					</Field.Field>
-					{#if mode === 'rounds'}<Field.Field>
-							<Field.Label for={`${id}-rounds`}>{m.setup_rounds()}</Field.Label><InputGroup.Root>
+					{#if studio}
+						{#if mode === 'rounds'}
+							<QuickCounter
+								label={m.setup_rounds()}
+								max={Number.MAX_SAFE_INTEGER}
+								bind:value={
+									() => rounds ?? 1,
+									(v: number) => {
+										rounds = v;
+										clear();
+									}
+								}
+							/>
+						{:else}
+							<QuickCounter
+								label={m.setup_budget()}
+								clock="time"
+								earliest={1}
+								max={Math.max(3600, budget ?? 0)}
+								bind:value={
+									() => budget ?? 1,
+									(v: number) => {
+										budget = v;
+										clear();
+									}
+								}
+							/>
+						{/if}
+						<QuickCounter
+							label={m.setup_auto()}
+							clock="time"
+							max={Math.max(600, rest ?? 0)}
+							bind:value={
+								() => rest ?? 0,
+								(v: number) => {
+									rest = v;
+									clear();
+								}
+							}
+						/>
+					{:else}
+						{#if mode === 'rounds'}<Field.Field>
+								<Field.Label for={`${id}-rounds`}>{m.setup_rounds()}</Field.Label><InputGroup.Root>
+									<InputGroup.Input
+										id={`${id}-rounds`}
+										type="number"
+										min="1"
+										required
+										bind:value={rounds}
+									/>
+									<InputGroup.Addon align="inline-end">
+										<InputGroup.Text>×</InputGroup.Text>
+									</InputGroup.Addon>
+								</InputGroup.Root>
+							</Field.Field>{:else}<Field.Field>
+								<Field.Label for={`${id}-budget`}>{m.setup_budget()}</Field.Label><InputGroup.Root>
+									<InputGroup.Input
+										id={`${id}-budget`}
+										type="number"
+										min="1"
+										required
+										bind:value={budget}
+									/>
+									<InputGroup.Addon align="inline-end">
+										<InputGroup.Text>s</InputGroup.Text>
+									</InputGroup.Addon>
+								</InputGroup.Root>
+							</Field.Field>{/if}
+						<Field.Field class="max-[520px]:col-span-2">
+							<Field.Label for={`${id}-rest`}>{m.setup_auto()}</Field.Label><InputGroup.Root>
 								<InputGroup.Input
-									id={`${id}-rounds`}
+									id={`${id}-rest`}
 									type="number"
-									min="1"
+									min="0"
 									required
-									bind:value={rounds}
-								/>
-								<InputGroup.Addon align="inline-end">
-									<InputGroup.Text>×</InputGroup.Text>
-								</InputGroup.Addon>
-							</InputGroup.Root>
-						</Field.Field>{:else}<Field.Field>
-							<Field.Label for={`${id}-budget`}>{m.setup_budget()}</Field.Label><InputGroup.Root>
-								<InputGroup.Input
-									id={`${id}-budget`}
-									type="number"
-									min="1"
-									required
-									bind:value={budget}
+									bind:value={rest}
 								/>
 								<InputGroup.Addon align="inline-end">
 									<InputGroup.Text>s</InputGroup.Text>
 								</InputGroup.Addon>
 							</InputGroup.Root>
-						</Field.Field>{/if}
-					<Field.Field class="max-[520px]:col-span-2">
-						<Field.Label for={`${id}-rest`}>{m.setup_auto()}</Field.Label><InputGroup.Root>
-							<InputGroup.Input
-								id={`${id}-rest`}
-								type="number"
-								min="0"
-								required
-								bind:value={rest}
-							/>
-							<InputGroup.Addon align="inline-end">
-								<InputGroup.Text>s</InputGroup.Text>
-							</InputGroup.Addon>
-						</InputGroup.Root>
-					</Field.Field>
+						</Field.Field>
+					{/if}
 				</Field.Group>
 			{:else}
 				<dl
@@ -380,6 +434,7 @@
 						<span
 							class={cn(
 								'grid size-[30px] shrink-0 place-items-center rounded-lg border font-mono text-xs font-semibold min-[521px]:size-[34px]',
+								studio && 'max-sm:hidden',
 								row.kind === 'rest'
 									? 'border-border bg-muted text-muted-foreground'
 									: 'border-primary/30 bg-primary/15 text-(--step-foreground)'
@@ -390,11 +445,15 @@
 						</span>
 						{#if edit}
 							<Field.Group
-								class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_62px] items-center gap-1.5 min-[521px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_70px] min-[741px]:grid-cols-[minmax(0,1fr)_80px] min-[941px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(64px,0.55fr)]"
+								class={studio
+									? 'grid min-w-0 flex-1 grid-cols-1 items-center gap-2 sm:grid-cols-2'
+									: 'grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_62px] items-center gap-1.5 min-[521px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_70px] min-[741px]:grid-cols-[minmax(0,1fr)_80px] min-[941px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(64px,0.55fr)]'}
 							>
 								{#if row.kind === 'rest'}<strong>{m.setup_rest()}</strong>{:else}
 									<Field.Field
-										class="col-span-2 min-[521px]:col-span-1 min-[741px]:col-span-2 min-[941px]:col-span-1"
+										class={studio
+											? 'min-w-0'
+											: 'col-span-2 min-[521px]:col-span-1 min-[741px]:col-span-2 min-[941px]:col-span-1'}
 									>
 										<ExercisePicker
 											label={m.setup_exercise_label({ n: i + 1 })}
@@ -415,7 +474,10 @@
 											</span>{:else}<LocalizedSelect
 												label={m.setup_type_label({ n: i + 1 })}
 												value={row.kind}
-												onchange={(v: Kind) => (row.kind = v)}
+												onchange={(v: Kind) => {
+													row.kind = v;
+													clear();
+												}}
 												options={[
 													isStatic(row.exercise)
 														? { value: 'hold', label: m.setup_hold() }
@@ -425,20 +487,37 @@
 											/>{/if}
 									</Field.Field>
 								{/if}
-								<Field.Field>
-									<InputGroup.Root>
-										<InputGroup.Input
-											aria-label={m.setup_target_label({ n: i + 1 })}
-											type="number"
-											min="1"
-											required
-											bind:value={row.value}
+								{#if studio}
+									<div class="col-span-full flex justify-center">
+										<QuickCounter
+											inline={row.kind === 'reps'}
+											clock={row.kind === 'reps' ? false : 'time'}
+											earliest={1}
+											max={Math.max(3600, row.value ?? 0)}
+											label={m.setup_target_label({ n: i + 1 })}
+											bind:value={
+												() => row.value ?? 1,
+												(v: number) => {
+													row.value = v;
+													clear();
+												}
+											}
 										/>
-										<InputGroup.Addon align="inline-end">
-											<InputGroup.Text>{row.kind === 'reps' ? '×' : 's'}</InputGroup.Text>
-										</InputGroup.Addon>
-									</InputGroup.Root>
-								</Field.Field>
+									</div>
+								{:else}<Field.Field>
+										<InputGroup.Root>
+											<InputGroup.Input
+												aria-label={m.setup_target_label({ n: i + 1 })}
+												type="number"
+												min="1"
+												required
+												bind:value={row.value}
+											/>
+											<InputGroup.Addon align="inline-end">
+												<InputGroup.Text>{row.kind === 'reps' ? '×' : 's'}</InputGroup.Text>
+											</InputGroup.Addon>
+										</InputGroup.Root>
+									</Field.Field>{/if}
 							</Field.Group>
 							<Button
 								variant="ghost"
@@ -489,7 +568,7 @@
 		<Card.Root>
 			<h2 id={`${id}-settings-title`} class="sr-only">{m.setup_settings()}</h2>
 			<Card.Content class="flex flex-col gap-5">
-				{#if edit}<Button size="lg" disabled={$updateLocked} onclick={practice}>
+				{#if edit && !studio}<Button size="lg" disabled={$updateLocked} onclick={practice}>
 						<Play data-icon="inline-start" />{m.start_workout()}
 					</Button>{/if}
 				<Button variant="outline" onclick={share}>
@@ -504,50 +583,71 @@
 						}}
 					/>{/if}
 				{#if edit && tooLong}<p role="alert">{m.setup_too_long()}</p>{/if}
-				<Field.Group class="gap-4">
-					<Field.Field>
-						<Field.Label>{m.setup_model()}</Field.Label><LocalizedSelect
-							label={m.setup_model()}
-							value={model}
-							onchange={(v: 'mediapipe' | 'movenet') => {
-								model = v;
-								clear();
-								const url = new URL(location.href);
-								url.searchParams.set('model', v);
-								const query = `?${url.searchParams}${url.hash}` as const;
-								void goto(
-									resolve(
-										page.params.workout
-											? `workouts/create/${page.params.workout}/${query}`
-											: page.route.id === '/'
-												? `/${query}`
-												: `workouts/create/${query}`
-									),
-									{ shallow: true, replace: true, state: page.state }
-								);
-							}}
-							options={[
-								{ value: 'mediapipe', label: m.setup_mp() },
-								{ value: 'movenet', label: m.setup_mn() }
-							] as const}
-						/>
-					</Field.Field>
-				</Field.Group>
-				<Offline {model} />
-				<Alert.Root
-					role="note"
-					class="[--card-foreground:var(--privacy-foreground)] [--card:var(--privacy-background)] [--muted-foreground:var(--privacy-foreground)]"
-				>
-					<ShieldCheck />
-					<Alert.Title>{m.setup_privacy_title()}</Alert.Title>
-					<Alert.Description>{m.setup_privacy()}</Alert.Description>
-				</Alert.Root>
+				<div class="contents">
+					{#snippet modelSettings()}
+						<Field.Group class="gap-4">
+							<Field.Field>
+								<Field.Label>{m.setup_model()}</Field.Label><LocalizedSelect
+									label={m.setup_model()}
+									value={model}
+									onchange={(v: 'mediapipe' | 'movenet') => {
+										model = v;
+										clear();
+										if (studio) return;
+										const url = new URL(location.href);
+										url.searchParams.set('model', v);
+										const query = `?${url.searchParams}${url.hash}` as const;
+										void goto(
+											resolve(
+												page.params.workout
+													? `workouts/create/${page.params.workout}/${query}`
+													: page.route.id === '/'
+														? `/${query}`
+														: `workouts/create/${query}`
+											),
+											{ shallow: true, replace: true, state: page.state }
+										);
+									}}
+									options={[
+										{ value: 'mediapipe', label: m.setup_mp() },
+										{ value: 'movenet', label: m.setup_mn() }
+									] as const}
+								/>
+							</Field.Field>
+						</Field.Group>
+						<Offline {model} />
+					{/snippet}
+					{#if studio}
+						<details>
+							<summary class="cursor-pointer py-3 font-semibold">
+								{getLocale() === 'nl' ? 'Geavanceerd' : 'Advanced'}
+							</summary>
+							<div class="flex flex-col gap-4 pt-2">{@render modelSettings()}</div>
+						</details>
+						<Button size="lg" disabled={$updateLocked} onclick={practice}>
+							<Check data-icon="inline-start" />{m.setup_done()}
+						</Button>
+					{:else}
+						{@render modelSettings()}
+						<Alert.Root
+							role="note"
+							class="[--card-foreground:var(--privacy-foreground)] [--card:var(--privacy-background)] [--muted-foreground:var(--privacy-foreground)]"
+						>
+							<ShieldCheck />
+							<Alert.Title>{m.setup_privacy_title()}</Alert.Title>
+							<Alert.Description>{m.setup_privacy()}</Alert.Description>
+						</Alert.Root>
+					{/if}
+				</div>
 			</Card.Content>
 		</Card.Root>
 	</aside>
 </form>
 
 <style>
+	.studio-editor {
+		--step-foreground: var(--primary);
+	}
 	.dashboard {
 		--step-foreground: #92400e;
 		--privacy-background: #f0f2ea;
