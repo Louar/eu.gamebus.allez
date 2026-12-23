@@ -18,9 +18,10 @@ Feature: Portable minimal workout paths on a static Pages site
     Then I get a preview with three exercises
     When I reload the shared workout path
     Then the generated circuit remains available
+    And I can copy a canonical link to that circuit
 
-  Scenario: The bare workout path offers the recommendation preview
-    Then the bare workout path offers the standing recommendation
+  Scenario: The temporary player route is no longer available
+    Then the temporary player route returns 404
 
   Scenario: A malformed prescription does not silently start a random workout
     Given I visit a minimal workout path with invalid encoding
@@ -59,16 +60,17 @@ Feature: Portable minimal workout paths on a static Pages site
     When I perform 1 cycle of "squat"
     Then the lost tracking overlay is hidden
 
-  Scenario: Rounds are read-only and circuit inspection pauses without discarding progress
+  Scenario: The circuit preview is read-only and pausing preserves progress
     Given I open a minimal timed squat link as a new visitor
+    Then I can inspect the read-only circuit preview
     When I enable the workout camera and start the countdown
-    Then rounds are read-only and I can inspect the circuit while paused
+    Then I can pause without discarding workout progress
 
-  Scenario Outline: Time-based workouts show only the remaining workout time
+  Scenario Outline: A time-limited workout shows its clock and advances rounds
     Given my screen is <width> by <height> and I prefer reduced motion
     And I open a minimal squat link with a 45-second workout limit
     When I enable the workout camera and start the countdown
-    Then the workout status shows only the countdown and current round
+    Then the workout clock and current round update
 
     Examples:
       | width | height |

@@ -6,6 +6,12 @@ const { Given, When, Then } = createBdd();
 const paths = new WeakMap<Page, string>();
 const preview = (page: Page) => page.getByTestId('workout-preview');
 const enable = (page: Page) => preview(page).getByRole('button', { name: 'Start workout' });
+const details = (page: Page) =>
+	preview(page).locator('summary').filter({ hasText: 'Workout details' });
+async function openDetails(page: Page) {
+	await details(page).click();
+	return preview(page).getByRole('listitem');
+}
 const previewStart = (page: Page) => page.getByTestId('planner-start').getByRole('button');
 const advance = (page: Page, seconds: number) =>
 	page.evaluate(
@@ -39,7 +45,7 @@ Given('I edit the minimal planner to prescribe 17 squats', async ({ page }) => {
 
 When('I start from the planner and share the address-bar link', async ({ page }) => {
 	await previewStart(page).click();
-	await expect(page).toHaveURL(/workouts\/[\w-]+\/\?/);
+	await expect(page).toHaveURL(/\/workouts\/[\w-]+\/\?/);
 	paths.set(page, page.url());
 });
 
@@ -70,17 +76,17 @@ Given('I open a minimal squat link with a 45-second workout limit', async ({ pag
 	await page.goto(`${baseURL}workouts/${encoded}/`);
 });
 
-Then('the workout status shows only the countdown and current round', async ({ page }) => {
+Then('the workout clock and current round update', async ({ page }) => {
 	const clock = page.getByTestId('workout-clock');
-	await expect(clock).toHaveText('00:00/00:45');
-	await expect(page.getByTestId('current-exercise')).toContainText(/Squat/i);
-	await expect(page.getByTestId('counter')).toContainText('00:15');
+	const current = page.getByTestId('current-exercise');
+	await expect(clock).toHaveText(/^0:00\s*\/\s*0:45$/);
+	await expect(current).toContainText(/Squat/i);
+	await expect(page.getByTestId('counter')).toHaveText('0:15');
 	await expect(page.getByTestId('session-controls')).toBeInViewport({ ratio: 1 });
-	const circuit = page.locator('details.pane.circuit');
-	await expect(circuit.locator('summary')).toContainText(/round 1/i);
+	await expect(current).not.toContainText('Round 2');
 	await advance(page, 15);
-	await expect(clock).toHaveText('00:15/00:45');
-	await expect(circuit.locator('summary')).toContainText(/round [12]/i);
+	await expect(clock).toHaveText(/^0:15\s*\/\s*0:45$/);
+	await expect(current).toContainText('Round 2');
 });
 
 When('I reload the shared workout path', async ({ page }) => {
@@ -90,13 +96,13 @@ When('I reload the shared workout path', async ({ page }) => {
 });
 
 Then('I can preview 17 squats before enabling the camera', async ({ page }) => {
-	await expect(preview(page).getByRole('listitem').first()).toHaveText(/squat.*17/is);
+	await expect((await openDetails(page)).first()).toHaveText(/squat.*17/is);
 	await expect(enable(page)).toBeVisible();
 	await expect(page.locator('video')).toHaveCount(0);
 });
 
 Then('I can preview the timed squat before enabling the camera', async ({ page }) => {
-	await expect(preview(page).getByRole('listitem')).toHaveText(/squat.*15/is);
+	await expect(await openDetails(page)).toHaveText(/squat.*15/is);
 	await expect(enable(page)).toBeVisible();
 	await expect(page.locator('video')).toHaveCount(0);
 });
@@ -106,25 +112,42 @@ Given('I open minimal workouts without a prescription', async ({ page }) => {
 	paths.set(page, page.url());
 });
 
-Then('the bare workout path offers the standing recommendation', async ({ page }) => {
-	await page.goto('workouts/');
-	await expect(enable(page)).toBeVisible();
-	await expect(preview(page).getByRole('listitem')).toHaveCount(3);
-});
-
 Then('I get a preview with three exercises', async ({ page, baseURL }) => {
 	await expect(enable(page)).toBeVisible();
-	const url = new URL(page.url());
-	expect(url.href.startsWith(`${baseURL}workouts/`)).toBe(true);
-	const items = preview(page).getByRole('listitem');
+	await expect(page).toHaveURL(new URL('workouts/', baseURL).href);
+	const items = await openDetails(page);
 	await expect(items).toHaveCount(3);
-	const names = await items.allTextContents();
+	const names = await items.locator('strong').allTextContents();
 	expect(new Set(names).size).toBe(3);
 });
 
 Then('the generated circuit remains available', async ({ page }) => {
-	await expect(preview(page).getByRole('listitem')).toHaveCount(3);
+	await expect(await openDetails(page)).toHaveCount(3);
 	await expect(enable(page)).toBeVisible();
+});
+
+Then('I can copy a canonical link to that circuit', async ({ page, baseURL }) => {
+	await page.evaluate(() => {
+		// Exercise the manual-copy fallback without relying on OS clipboard permissions.
+		Object.defineProperty(navigator.clipboard, 'writeText', {
+			value: () => Promise.reject(new Error('Clipboard permission denied'))
+		});
+	});
+	const names = await preview(page).getByRole('listitem').locator('strong').allTextContents();
+	await preview(page).getByRole('button', { name: 'Edit circuit' }).click();
+	const editor = page.getByRole('dialog', { name: 'Edit circuit' });
+	await editor.getByRole('button', { name: 'Copy workout link' }).click();
+	const url = new URL(
+		await editor.getByRole('textbox', { name: 'Copy workout link' }).inputValue()
+	);
+	expect(url.href).toMatch(/\/workouts\/[\w-]+\/\?/);
+	expect(url.origin).toBe(new URL(baseURL!).origin);
+	await page.goto(url.href);
+	await expect((await openDetails(page)).locator('strong')).toHaveText(names);
+});
+
+Then('the temporary player route returns 404', async ({ request }) => {
+	expect((await request.get('workouts2/')).status()).toBe(404);
 });
 
 Given('I visit a minimal workout path with invalid encoding', async ({ page }) => {
@@ -135,7 +158,7 @@ Then('I can return from the link error to the minimal planner', async ({ page })
 	await expect(page.getByRole('alert')).toContainText(/workout|link/i);
 	await expect(enable(page)).toHaveCount(0);
 	await page.getByRole('link', { name: 'Back to setup' }).click();
-	await expect(page).not.toHaveURL(/workouts/);
+	await expect(page).not.toHaveURL(/\/workouts\//);
 	await expect(
 		page.getByTestId('planner-start').getByRole('button', { name: 'Start workout' })
 	).toBeVisible();
@@ -149,25 +172,26 @@ When('I enable the workout camera and start the countdown', async ({ page }) => 
 Then('the ready stage cards and controls fit the viewport', async ({ page }) => {
 	await expect(page.getByTestId('session-controls')).toBeInViewport({ ratio: 1 });
 	await expect(page.getByTestId('current-exercise')).toBeInViewport({ ratio: 1 });
-	await expect(page.getByTestId('exercise-progress')).toHaveCount(0);
-	await expect(page.getByRole('figure', { name: 'Movement guide' })).toBeVisible();
+	await expect(page.getByTestId('counter')).toHaveText('0:15');
+	await expect(page.locator('.demonstration .athlete')).toBeVisible();
 	const viewport = page.viewportSize()!;
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 		viewport.width
 	);
 	const controls = page.getByTestId('session-controls');
-	await expect(controls.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Start now' })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Change exercise' })).toBeVisible();
+	await expect(controls.getByRole('link', { name: 'Alez' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Start now' })).toBeInViewport({ ratio: 1 });
+	await expect(page.getByRole('button', { name: 'Change exercise' })).toBeInViewport({ ratio: 1 });
 });
 
 Then('the immersive timed workout HUD fits the viewport', async ({ page }) => {
 	const stageElement = page.getByTestId('stage');
 	await expect(stageElement).toHaveAttribute('data-stage', 'exercise');
 	await expect(stageElement).toHaveAttribute('data-immersive', 'true');
-	await expect(page.getByTestId('counter')).toContainText('00:15');
+	await expect(page.getByTestId('counter')).toHaveText('0:15');
 	const viewport = page.viewportSize()!;
-	const video = page.locator('video');
+	const video = page.getByLabel('Mirrored camera preview');
 	await expect(video).toHaveCSS('object-fit', 'contain');
 	await expect(video).toHaveCSS('position', 'absolute');
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -183,7 +207,10 @@ Then('the immersive timed workout HUD fits the viewport', async ({ page }) => {
 	}
 	await expect(page.getByTestId('current-exercise')).toContainText('Squat');
 	await expect(page.getByTestId('tracking-warning')).toHaveCount(0);
-	const toolbarItems = await page.getByTestId('session-controls').locator('button, .elapsed').all();
+	const toolbarItems = await page
+		.getByTestId('session-controls')
+		.locator('button:visible, [data-testid="workout-clock"]')
+		.all();
 	const toolbar = (await page.getByTestId('session-controls').boundingBox())!;
 	for (const item of toolbarItems) {
 		const bounds = (await item.boundingBox())!;
@@ -194,43 +221,43 @@ Then('the immersive timed workout HUD fits the viewport', async ({ page }) => {
 	}
 	const exercise = (await page.getByTestId('current-exercise').boundingBox())!;
 	const progress = (await page.getByTestId('exercise-progress').boundingBox())!;
-	const equal = (await stageElement.getAttribute('data-view')) === 'equal';
-	if (equal && viewport.width >= 630)
-		expect(exercise.x + exercise.width).toBeLessThanOrEqual(progress.x + 1);
-	else expect(exercise.y + exercise.height).toBeLessThanOrEqual(progress.y + 1);
-	if (!equal && viewport.width > 900 && viewport.width > viewport.height)
-		expect(exercise.x).toBeGreaterThan(viewport.width / 2);
+	expect(exercise.y + exercise.height).toBeLessThanOrEqual(progress.y + 1);
 });
 
-Then('rounds are read-only and I can inspect the circuit while paused', async ({ page }) => {
+Then('I can inspect the read-only circuit preview', async ({ page }) => {
+	await expect(await openDetails(page)).toHaveText(/Squat.*15 s/s);
+	const circuit = preview(page).locator('details.plan');
+	await expect(circuit.locator('dl')).toContainText(/Rounds\s*1/);
+	await expect(circuit.getByRole('list').locator('input, [role="combobox"], button')).toHaveCount(
+		0
+	);
+	await details(page).click();
+});
+
+Then('I can pause without discarding workout progress', async ({ page }) => {
 	const pause = page.getByRole('button', { name: 'Pause', exact: true });
-	const circuit = page.locator('details.pane.circuit');
-	await expect(circuit.locator('summary')).toContainText(/round 1/i);
-	await circuit.locator('summary').click();
-	await expect(circuit.getByRole('listitem')).toHaveCount(0);
-	await expect(circuit.locator('p')).toHaveCount(1);
-	await expect(circuit.locator('p')).toContainText('Squat');
-	await expect(circuit.locator('[aria-current="step"]')).toHaveCount(1);
-	await expect(circuit.locator('input, [role="combobox"], button')).toHaveCount(0);
+	await advance(page, 5);
 	await pause.click();
 	await expect(page.getByTestId('current-exercise')).toContainText('Paused');
-	await expect(page.getByTestId('counter')).toHaveText('00:15');
+	await expect(page.getByTestId('counter')).toHaveText('0:10');
 	await advance(page, 30);
 	await expect(page.getByTestId('current-exercise')).toContainText('Paused');
-	await expect(page.getByTestId('counter')).toHaveText('00:15');
+	await expect(page.getByTestId('counter')).toHaveText('0:10');
 	await page.getByRole('button', { name: 'Resume', exact: true }).click();
-	await expect(page.getByTestId('counter')).toContainText('00:15');
-	await advance(page, 15);
+	await expect(page.getByTestId('counter')).toHaveText('0:10');
+	await advance(page, 10);
 	await stage(page, 'summary');
 });
 
 Then(
 	'I can toggle workout sound while paused and keep the setting for the next start',
 	async ({ page }) => {
+		await page.getByRole('button', { name: 'Pause', exact: true }).click();
 		const audio = page.getByTestId('session-controls').getByRole('button', { name: /^Sound mode/ });
 		await expect(audio).toHaveAccessibleName('Sound mode: Cues and spoken coaching');
 		await audio.click();
 		await expect(audio).toHaveAccessibleName('Sound mode: Silent');
+		await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
 		await stage(page, 'exercise');
 		await page.reload();
 		await expect(preview(page)).toBeVisible();

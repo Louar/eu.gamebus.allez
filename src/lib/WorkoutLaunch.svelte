@@ -3,7 +3,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Live from '#lib/Live.svelte';
-	import type ReferencePlayer from '#lib/ReferencePlayer.svelte';
 	import { quickChoices } from '#lib/goal-launch.js';
 	import { getEmbed, launchSettings } from '#lib/embed.js';
 	import { onDestroy } from 'svelte';
@@ -12,7 +11,7 @@
 	import { updateLocked } from '#lib/offline.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { name, reps } from '#lib/words.js';
+	import { name } from '#lib/words.js';
 	import { encodeWorkout, type Workout } from '#lib/workout.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
 	import { applyOverrides, preferredModel, remember } from '#lib/preferences.js';
@@ -32,13 +31,8 @@
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import type { Snippet } from 'svelte';
 
-	let {
-		preview,
-		player
-	}: {
-		player?: typeof ReferencePlayer;
-		preview?: Snippet<[Workout, boolean, 'mediapipe' | 'movenet', boolean]>;
-	} = $props();
+	let { preview }: { preview: Snippet<[Workout, boolean, 'mediapipe' | 'movenet', boolean]> } =
+		$props();
 
 	let workout = $state.raw<Workout | null>(null);
 	let planId = $state<string>();
@@ -81,15 +75,7 @@
 	function updateQuery(key: string, value: string) {
 		const url = new URL(page.url.href);
 		url.searchParams.set(key, value);
-		const route = preview ? 'workouts2' : 'workouts';
-		void replaceState(
-			resolve(
-				page.params.workout
-					? `${route}/${page.params.workout}/?${url.searchParams}${url.hash}`
-					: `${route}/?${url.searchParams}${url.hash}`
-			),
-			page.state
-		);
+		replaceState(url, page.state);
 	}
 	let sound = $state(true);
 	let plannerPath = $derived(
@@ -225,25 +211,20 @@
 </script>
 
 <svelte:head>
-	<title>{m.live()} · {m.brand()}</title><meta
-		name="theme-color"
-		content={preview ? '#101719' : '#f8f8f4'}
-	/>
+	<title>{m.live()} · {m.brand()}</title><meta name="theme-color" content="#101719" />
 </svelte:head>
 
 <main class="min-h-svh">
 	{#if workout && entered}
 		{#key workout}
 			<Live
-				{player}
 				{planId}
 				launchIntent={intent}
 				onretry={(next: Workout) => {
 					planId = undefined;
 					intent = { origin: 'unknown', seconds: plannedSeconds(next), routine: routineKey(next) };
 					workout = next;
-					const route = preview ? 'workouts2' : 'workouts';
-					void replaceState(resolve(`${route}/${encodeWorkout(next)}/?quick=1`), { intent });
+					replaceState(resolve(`workouts/${encodeWorkout(next)}/?quick=1`), { intent });
 				}}
 				{workout}
 				{model}
@@ -264,7 +245,7 @@
 		{/key}
 	{:else if workout || invalid}
 		<section class="mx-auto max-w-[38rem] px-3 py-6" data-testid="workout-preview">
-			{#if preview && workout}
+			{#if workout}
 				{@render preview(
 					workout,
 					!embedded && !page.url.searchParams.has('plan') && !blocked,
@@ -276,20 +257,18 @@
 				<Card.Header>
 					{#if workout}
 						<Card.Action class="flex flex-wrap justify-end gap-2">
-							{#if preview}
-								<Button
-									variant="ghost"
-									size="icon"
-									class="size-11"
-									aria-label={m.camera_select()}
-									aria-pressed={cameraEnabled}
-									onclick={() => toggleCamera(!cameraEnabled)}
-								>
-									{#if cameraEnabled}<Video />{:else}<VideoOff />{/if}
-								</Button>
-							{/if}
+							<Button
+								variant="ghost"
+								size="icon"
+								class="size-11"
+								aria-label={m.camera_select()}
+								aria-pressed={cameraEnabled}
+								onclick={() => toggleCamera(!cameraEnabled)}
+							>
+								{#if cameraEnabled}<Video />{:else}<VideoOff />{/if}
+							</Button>
 							<TodaySettings
-								cameraEnabled={preview ? cameraEnabled : undefined}
+								{cameraEnabled}
 								onchange={changePreference}
 								{sound}
 								campaign={embedded}
@@ -304,7 +283,7 @@
 						</h1>
 					</Card.Title>
 				</Card.Header>
-				{#if !preview || !workout || blocked || substitution}<Card.Content>
+				{#if !workout || blocked || substitution}<Card.Content>
 						{#if blocked || substitution}
 							<Alert.Root>
 								<Alert.Description>
@@ -312,36 +291,6 @@
 									{substitution}
 								</Alert.Description>
 							</Alert.Root>
-						{/if}
-						{#if workout && !preview}
-							{@const plan = workout}
-							<p class="text-xs text-muted-foreground">
-								{plan.repeat && 'duration' in plan.repeat
-									? `${m.setup_time()}: ${m.setup_s({ n: plan.repeat.duration })}`
-									: `${m.setup_rounds()}: ${plan.repeat?.rounds ?? 1}`} · {m.setup_auto_short()}: {m.setup_s(
-									{ n: plan.rest ?? 0 }
-								)}
-							</p>
-							<ol class="max-h-[40dvh] overflow-y-auto">
-								{#each plan.steps as step, i (i)}
-									<li class="flex flex-wrap items-baseline gap-3 border-b py-2.5">
-										<span
-											class="font-mono text-xs font-bold tracking-[0.12em] text-studio-rust"
-											aria-hidden="true"
-										>
-											{String(i + 1).padStart(2, '0')}
-										</span><strong>
-											{'exercise' in step ? name(step.exercise) : m.rest_title()}
-										</strong><span class="ml-auto text-sm text-muted-foreground">
-											{'reps' in step
-												? reps(step.reps)
-												: 'hold' in step
-													? `${m.setup_hold()} · ${m.setup_s({ n: step.hold })}`
-													: m.setup_s({ n: 'rest' in step ? step.rest : step.duration })}
-										</span>
-									</li>
-								{/each}
-							</ol>
 						{:else if !workout}
 							<Alert.Root variant="destructive">
 								<Alert.Description>{m.invalid_link()}</Alert.Description>

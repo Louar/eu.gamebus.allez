@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
-import { decodeWorkout, encodeWorkout } from '../../src/lib/workout';
+import { decodeWorkout, encodeWorkout, example } from '../../src/lib/workout';
 import { exercises } from '../../src/lib/motion';
 import { members } from '../../src/lib/exercise-categories';
 
@@ -10,9 +10,8 @@ const handle = (page: Page, n: number) =>
 	page.getByRole('button', { name: `Reorder step ${n}`, exact: true });
 
 Given('I open the focused session planner', async ({ page }) => {
-	await page.goto('workouts/create/');
+	await page.goto(`?workout=${encodeWorkout(example)}`);
 	await expect(circuit(page)).toBeVisible();
-	await page.getByRole('button', { name: 'Done editing' }).click();
 });
 
 Given('I open a planner URL prescribing only 2 random exercises', async ({ page }) => {
@@ -148,7 +147,7 @@ Then(
 );
 
 Then('I can search the Dutch exercise picker for opdrukken', async ({ page }) => {
-	await expect(page.getByRole('button', { name: 'Bewerken afronden' })).toBeVisible();
+	await page.getByRole('button', { name: 'Circuit bewerken' }).click();
 	const picker = page.getByRole('button', { name: 'Oefening 1', exact: true });
 	await picker.click();
 	const search = page.getByRole('combobox', { name: 'Zoek oefeningen of categorieën' });
@@ -169,6 +168,7 @@ Then(
 		await expect(rows).toHaveCount(2);
 		await page.getByRole('button', { name: 'Start workout', exact: true }).click();
 		await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
+		await expect(page).toHaveURL(/\/workouts\/[\w-]+\//);
 		const workout = decodeWorkout(new URL(page.url()).pathname.split('/').at(-2)!);
 		expect(workout).toMatchObject({ rest: 15, repeat: { rounds: 1 } });
 		expect(new Set(workout.steps.filter((s) => 'exercise' in s).map((s) => s.exercise)).size).toBe(

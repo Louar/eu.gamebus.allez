@@ -86,7 +86,7 @@
 	);
 	let rest = $state<number | undefined>(seed.rest ?? 0);
 	let model = $state(untrack(() => planner.model)),
-		edit = $state(untrack(() => studio || page.route.id === '/workouts/create/[[workout]]'));
+		edit = $state(untrack(() => studio));
 	let copied = $state(false),
 		qrLink = $state(''),
 		manualLink = $state('');
@@ -142,11 +142,8 @@
 		}
 	}
 	function plannerPath(encoded: string) {
-		if (studio) {
-			const camera = page.url.searchParams.get('camera');
-			return `workouts2/${encoded}/?model=${model}&sound=${sound ? '1' : '0'}${camera === '0' ? '&camera=0' : ''}` as const;
-		}
-		return `workouts/${encoded}/?model=${model}&sound=${sound ? '1' : '0'}` as const;
+		const camera = page.url.searchParams.get('camera');
+		return `workouts/${encoded}/?model=${model}&sound=${sound ? '1' : '0'}${camera === '0' ? '&camera=0' : ''}` as const;
 	}
 	function practice() {
 		if ($updateLocked) return;
@@ -614,17 +611,7 @@
 										if (studio) return;
 										const url = new URL(location.href);
 										url.searchParams.set('model', v);
-										const query = `?${url.searchParams}${url.hash}` as const;
-										void goto(
-											resolve(
-												page.params.workout
-													? `workouts/create/${page.params.workout}/${query}`
-													: page.route.id === '/'
-														? `/${query}`
-														: `workouts/create/${query}`
-											),
-											{ shallow: true, replace: true, state: page.state }
-										);
+										void goto(url, { shallow: true, replace: true, state: page.state });
 									}}
 									options={[
 										{ value: 'mediapipe', label: m.setup_mp() },

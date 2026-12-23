@@ -3,9 +3,9 @@ Feature: Credit only observed, prescribed movement
   Scenario: Plank form is scored live and in the summary
     Given my circuit prescribes 5 seconds of "plank"
     When I start the live workout
-    Then the form quality indicator includes "Not scored"
+    Then form quality has not been scored yet
     When I hold "plank" for 2 seconds
-    Then the form quality indicator includes "Form quality"
+    Then the live form quality indicator shows a score out of 100
     When 5 seconds pass
     Then I see the summary with 1 result
     And the form quality indicator includes "Form quality"
@@ -14,7 +14,7 @@ Feature: Credit only observed, prescribed movement
     Given my screen is <width> by <height> and I prefer reduced motion
     And my circuit prescribes 3 reps of "squat"
     When I start the live workout
-    Then I can see the squat key poses without obscuring my counter
+    Then I can see the squat demonstration without obscuring my counter
 
     Examples:
       | width | height |

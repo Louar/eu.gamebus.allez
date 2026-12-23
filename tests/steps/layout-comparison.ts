@@ -24,7 +24,7 @@ Then(
 			steps: [{ exercise: 'squat', duration: 30 }, { rest: 5 }],
 			repeat: { duration: 60 }
 		};
-		const path = `workouts2/${Buffer.from(JSON.stringify(workout)).toString('base64url')}/`;
+		const path = `workouts/${Buffer.from(JSON.stringify(workout)).toString('base64url')}/`;
 		const frame = page.mainFrame();
 		const home = page.getByRole('link', { name: 'Alez', exact: true });
 		await page.goto(path);
@@ -53,7 +53,8 @@ Then(
 	'the circuit editor title and close button stay visible at {int} by {int}',
 	async ({ page }, width: number, height: number) => {
 		await page.setViewportSize({ width, height });
-		await page.goto('workouts2/');
+		const workout = { v: 1, steps: [{ exercise: 'squat', duration: 30 }] };
+		await page.goto(`workouts/${Buffer.from(JSON.stringify(workout)).toString('base64url')}/`);
 		await page.locator('summary').filter({ hasText: 'Workout details' }).click();
 		const edit = page.getByRole('button', { name: 'Edit circuit', exact: true });
 		await edit.click();
@@ -133,7 +134,7 @@ async function records(page: Page) {
 	});
 }
 
-async function run(page: Page, routine: string, switching: boolean, studio = false) {
+async function run(page: Page, routine: string, switching: boolean) {
 	const frame = page.mainFrame();
 	const rounds = routine === 'two rounds';
 	const workout = rounds
@@ -148,10 +149,9 @@ async function run(page: Page, routine: string, switching: boolean, studio = fal
 			}
 		: { v: 1, steps: [{ exercise: 'squat', duration: 30 }] };
 	const encoded = Buffer.from(JSON.stringify(workout)).toString('base64url');
-	await page.goto(studio ? `workouts2/${encoded}/?sound=1` : `?sound=1&workout=${encoded}`);
+	await page.goto(`workouts/${encoded}/?sound=1`);
 	await click(frame, 'Start workout');
 	await stage(frame, 'ready');
-	if (studio) expect(new URL(page.url()).pathname).toContain('/workouts2/');
 	const checkpoints: unknown[] = [];
 	async function checkpoint() {
 		if (switching) await cycle(frame);
@@ -159,27 +159,14 @@ async function run(page: Page, routine: string, switching: boolean, studio = fal
 			await frame.evaluate(() => ({
 				now: (window as Player).__alez.now(),
 				stage: document.querySelector('[data-stage]')?.getAttribute('data-stage'),
-				// The two designs use different phase labels, units and leading zeros.
-				exercise: document
-					.querySelector(
-						'[data-stage=rest] [data-testid=next] :is(b,.truncate), [data-stage]:not([data-stage=rest]) [data-testid=current-exercise] h1'
-					)
-					?.textContent?.trim(),
+				exercise: document.querySelector('[data-testid=current-exercise] h1')?.textContent?.trim(),
 				values: ['workout-clock', 'counter', 'rest-clock'].map((id) =>
-					document
-						.querySelector(
-							id === 'counter'
-								? '[data-testid=counter], [data-stage=ready] .telemetry .digits'
-								: `[data-testid=${id}]`
-						)
-						?.textContent?.match(/\d+/g)
-						?.map(Number)
+					document.querySelector(`[data-testid=${id}]`)?.textContent?.replace(/\s+/g, ' ').trim()
 				),
 				next:
 					document
-						.querySelector('[data-stage=exercise] [data-testid=next] :is(b,.truncate)')
-						?.textContent?.trim()
-						.replace(/^Finish workout$/, '') || null
+						.querySelector('[data-stage=exercise] [data-testid=next] b')
+						?.textContent?.trim() || null
 			}))
 		);
 	}
@@ -294,9 +281,6 @@ Then(
 		await page.goto('manifest.webmanifest');
 		await page.context().setStorageState({ cookies: [], origins: [] });
 		expect(await run(page, routine, true)).toEqual(baseline);
-		await page.goto('manifest.webmanifest');
-		await page.context().setStorageState({ cookies: [], origins: [] });
-		expect(await run(page, routine, true, true)).toEqual(baseline);
 	}
 );
 

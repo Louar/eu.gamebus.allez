@@ -110,6 +110,7 @@ Then('I can repeat a two-minute return three times without changing my goal', as
 	await expect(page.locator('.compact .readout')).toContainText(/0\s*\/\s*3/);
 	await page.getByRole('button', { name: 'Start 10-minute goal workout' }).click();
 	await expect(page.getByTestId('session-controls')).toBeVisible();
+	await expect(page).toHaveURL(/\/workouts\/[\w-]+\//);
 	expect(decodeWorkout(new URL(page.url()).pathname.split('/').at(-2)!).repeat).toEqual({
 		duration: 600
 	});
@@ -210,8 +211,8 @@ Then('I can decline the camera and complete the introduction privately', async (
 		name: dutch ? 'Oefening wijzigen' : 'Change exercise'
 	});
 	await expect(begin.locator('svg')).toBeVisible();
-	await expect(change.locator('svg')).toBeVisible();
-	expect((await begin.boundingBox())?.width).toBeCloseTo((await change.boundingBox())!.width, 0);
+	await expect(begin).toBeInViewport({ ratio: 1 });
+	await expect(change).toBeInViewport({ ratio: 1 });
 	await expect(page.getByRole('button', { name: /Show me how|Laat zien hoe/ })).toHaveCount(0);
 	await info.click();
 	await expect(page.getByRole('dialog').getByRole('figure')).toBeVisible();
@@ -222,20 +223,16 @@ Then('I can decline the camera and complete the introduction privately', async (
 	await expect(info).toBeFocused();
 	await begin.click();
 	await advance(page, 4);
-	await expect(page.getByTestId('workout-clock')).toContainText('00:00');
+	await expect(page.getByTestId('workout-clock')).toContainText('0:00');
 	await advance(page, 1);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
-	await expect(card.getByText(dutch ? 'NU' : 'NOW', { exact: true })).toBeVisible();
+	await expect(
+		card.getByText(dutch ? 'Oefening 1 van 3' : 'Exercise 1 of 3', { exact: true })
+	).toBeVisible();
 	const header = page.getByTestId('session-controls');
-	const bar = header.getByRole('progressbar');
-	await expect(bar).toBeVisible();
+	const bar = header.locator('.mini-meter');
+	await expect(bar).toBeInViewport({ ratio: 1 });
 	expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-	expect(
-		await bar.evaluate(
-			(el) =>
-				el.closest('header')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom
-		)
-	).toBeLessThanOrEqual(1);
 	await fits(page);
 	await advance(page, 120);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
@@ -270,9 +267,10 @@ async function completePrivateWorkout(page: Page, seconds: number) {
 	await start(page).click();
 	await page.getByRole('button', { name: 'Camera tracking' }).click();
 	await page.getByRole('button', { name: 'Start now' }).click();
-	await expect(page.locator('.pane.options')).toBeHidden();
+	const markComplete = page.getByRole('button', { name: 'Mark complete', exact: true });
+	await expect(markComplete).toBeHidden();
 	await page.getByRole('button', { name: 'Skip countdown' }).click();
-	await expect(page.locator('.pane.options')).toBeHidden();
+	await expect(markComplete).toBeHidden();
 	await advance(page, seconds);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
 }
@@ -502,26 +500,27 @@ Then('I can revise my effort response before saving', async ({ page }) => {
 	await expect(page.getByRole('button', { name: 'Make it easier' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Skip', exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Replace' })).toHaveCount(0);
-	await expect(card.getByText('NOW', { exact: true })).toBeVisible();
+	await expect(card.getByText('Exercise 1', { exact: true })).toBeVisible();
 	await expect(card.getByRole('heading')).not.toContainText('Now:');
-	await expect(page.getByTestId('next')).toContainText('Next:');
+	await expect(page.getByTestId('next')).toContainText('Up next');
 	await page.getByRole('button', { name: 'Make it easier' }).click();
-	await expect(card.getByText('What would work better?')).toBeVisible();
-	await card.getByRole('button', { name: 'Choose from all exercises' }).click();
-	const search = card.getByPlaceholder('Search exercises');
+	const options = page.getByRole('dialog', { name: 'What would work better?' });
+	await expect(options).toBeVisible();
+	await options.getByRole('button', { name: 'Choose from all exercises' }).click();
+	const search = options.getByPlaceholder('Search exercises');
 	await expect(search).toBeFocused();
 	await search.fill('zzzzzz');
-	await expect(card.getByText('No matching exercises')).toBeVisible();
+	await expect(options.getByText('No matching exercises')).toBeVisible();
 	await search.clear();
-	await card.getByRole('combobox', { name: 'Tag or muscle group' }).click();
+	await options.getByRole('combobox', { name: 'Tag or muscle group' }).click();
 	await page.getByRole('option', { name: 'Standing', exact: true }).click();
-	await expect(card.getByRole('option').first()).toContainText(/standing/i);
+	await expect(options.getByRole('option').first()).toContainText(/standing/i);
 	await expect(page.getByTestId('exercise-progress')).toBeVisible();
 	await expect(page.locator('.demonstration')).toBeVisible();
 	await advance(page, 30);
-	await card.getByRole('button', { name: 'Resume original exercise' }).click();
+	await options.getByRole('button', { name: 'Resume original exercise' }).click();
 	await expect(page.getByRole('button', { name: 'Make it easier' })).toBeVisible();
-	await expect(page.getByTestId('workout-clock')).toContainText('00:00');
+	await expect(page.getByTestId('workout-clock')).toContainText('0:00');
 	await advance(page, 120);
 	await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
 	await page.getByRole('button', { name: 'Too hard' }).click();
@@ -968,7 +967,7 @@ Then('sound and camera opt-outs survive reload and player navigation', async ({ 
 		await toggle.click();
 		await expect(toggle).toHaveAttribute('aria-pressed', String(pressed !== 'true'));
 	}
-	await expect(page.getByTestId('workout-clock')).toContainText('00:02');
+	await expect(page.getByTestId('workout-clock')).toContainText('0:02');
 	await page.reload();
 	await expect(page.getByTestId('workout-preview')).toContainText('Timer only');
 	await settings.click();

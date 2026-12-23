@@ -5,10 +5,7 @@
 	import QuickSetup from '#lib/QuickSetup.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
-	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Target from '@lucide/svelte/icons/target';
-	let { editor = false }: { editor?: boolean } = $props();
 	let custom = $state(false);
 	import { example, type Workout } from '#lib/workout.js';
 	import { getEmbed, launchSettings } from '#lib/embed.js';
@@ -27,11 +24,9 @@
 		document.documentElement.lang = locale;
 		const params = new URL(location.href).searchParams;
 		return settings.subscribe(({ variables }) => {
-			const encoded = page.params.workout ?? params.get('workout');
+			const encoded = params.get('workout');
 			custom =
-				editor ||
-				encoded !== null ||
-				['workout', 'steps', 'rounds', 'rest'].some((key) => key in variables);
+				encoded !== null || ['workout', 'steps', 'rounds', 'rest'].some((key) => key in variables);
 			const launch = launchSettings(params, encoded, variables);
 			workout = launch.workout;
 			({ model, sound } = launch.planner);
@@ -71,13 +66,6 @@
 	</div>
 	{#if ready}
 		{#if custom}
-			{#if editor}<Button
-					variant="ghost"
-					class="mb-4"
-					href={resolve(`/?model=${model}&sound=${sound ? '1' : '0'}`)}
-				>
-					<ArrowLeft data-icon="inline-start" />{m.planner_home()}
-				</Button>{/if}
 			<Setup {workout} {error} planner={{ model, sound }} />
 		{:else}
 			<QuickSetup planner={{ model, sound }} />

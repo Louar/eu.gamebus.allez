@@ -1,12 +1,6 @@
 <script lang="ts">
 	import { isGentle, needsFootLandmarks } from './gentle-motion';
 	import { onMount, untrack, tick } from 'svelte';
-	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import Expand from '@lucide/svelte/icons/expand';
-	import PanelLeft from '@lucide/svelte/icons/panel-left';
-	import PanelRight from '@lucide/svelte/icons/panel-right';
-	import Columns2 from '@lucide/svelte/icons/columns-2';
-	import PersonStanding from '@lucide/svelte/icons/person-standing';
 	import { categoryFor, defaults, type Category, type Layout } from './workout-layout';
 	import { resolve } from '$app/paths';
 	import * as m from '#lib/paraglide/messages.js';
@@ -26,16 +20,10 @@
 	import { Portal } from 'bits-ui';
 	import FastForward from '@lucide/svelte/icons/fast-forward';
 	import { plannedSeconds } from './calendar';
-	import { Progress } from '#lib/components/ui/progress/index.js';
-	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
 	import AudioModeButton from './AudioModeButton.svelte';
-	import Camera from '@lucide/svelte/icons/camera';
-	import CameraOff from '@lucide/svelte/icons/camera-off';
 	import Info from '@lucide/svelte/icons/info';
-	import Feather from '@lucide/svelte/icons/feather';
-	import SkipForward from '@lucide/svelte/icons/skip-forward';
-	import { ArrowLeftRight, Ban, Check, Flag } from '@lucide/svelte';
+	import { Ban, Check, Flag } from '@lucide/svelte';
 	import { Session, encodeWorkout, preparation, type Workout } from './workout';
 	import { acknowledge } from './activity';
 	import {
@@ -83,9 +71,8 @@
 	import Plan from '#lib/Plan.svelte';
 
 	import type { WorkoutIntent } from './intent';
-	import type ReferencePlayer from './ReferencePlayer.svelte';
+	import ReferencePlayer from './ReferencePlayer.svelte';
 	let {
-		player: Player,
 		workout,
 		launchIntent,
 		onretry,
@@ -100,7 +87,6 @@
 		planId,
 		quick
 	}: {
-		player?: typeof ReferencePlayer;
 		workout: Workout;
 		launchIntent?: WorkoutIntent;
 		onretry: (next: Workout) => void;
@@ -120,12 +106,12 @@
 	const manual = $state<Partial<Record<Category, Layout>>>({});
 	const layout = $derived(category && (manual[category] ?? defaults[category]));
 	const layouts = {
-		mirror: [m.player_mirror(), m.player_expand_mirror(), PanelLeft],
-		guide: [m.player_guide(), m.player_expand_guide(), PanelRight],
-		equal: [m.player_equal(), m.player_split(), Columns2]
+		mirror: [m.player_mirror(), m.player_expand_mirror(), undefined],
+		guide: [m.player_guide(), m.player_expand_guide(), undefined],
+		equal: [m.player_equal(), m.player_split(), undefined]
 	} as const;
-	function selectLayout(value: string) {
-		if (category && Object.hasOwn(layouts, value)) manual[category] = value as Layout;
+	function selectLayout(value: Layout) {
+		if (category) manual[category] = value;
 	}
 	function measure(node: HTMLElement) {
 		const update = () => {
@@ -207,7 +193,7 @@
 			audio.complete(score);
 		});
 		next.guided = quick && !campaign;
-		next.autoStartNext = !!Player;
+		next.autoStartNext = true;
 		next.morePrep = next.guided && !!currentChoices().morePrep;
 		return next;
 	};
@@ -426,7 +412,6 @@
 				? live.step.exercise
 				: live.nextExercise
 	);
-	const total = $derived(live.total);
 	const remainingFraction = $derived.by(() => {
 		if (breakSeconds !== undefined) return breakSeconds / 30;
 		if (stage === 'rest' && 'rest' in live.step) return live.remaining / live.step.rest;
@@ -1154,7 +1139,7 @@
 >
 	<div class="stable-size" {@attach measure}></div>
 	<div
-		class={recovery || summary ? 'sheet' : Player ? 'reference-shell dark' : 'hud dark'}
+		class={recovery || summary ? 'sheet' : 'reference-shell dark'}
 		class:timer={timer && !summary && !recovery}
 	>
 		{#if recovery}
@@ -1530,16 +1515,14 @@
 				</Dialog.Root>
 			{/if}
 			{#snippet feed()}
-				{#if Player}
-					<video
-						class="backdrop"
-						{@attach attachBackdrop}
-						muted
-						autoplay
-						playsinline
-						aria-hidden="true"
-					></video>
-				{/if}
+				<video
+					class="backdrop"
+					{@attach attachBackdrop}
+					muted
+					autoplay
+					playsinline
+					aria-hidden="true"
+				></video>
 				<video
 					{@attach preview}
 					onplaying={syncBackdrop}
@@ -1564,137 +1547,42 @@
 			{#snippet options()}
 				{#if panel === '' && breakSeconds === undefined}{@render workoutOptions()}{/if}
 			{/snippet}
-			{#snippet enlarge(pane: 'mirror' | 'guide')}
-				{#if dual}
-					{@const target = layout === pane ? (pane === 'mirror' ? 'guide' : 'mirror') : pane}
-					<Button
-						class="enlarge absolute top-1 right-1"
-						variant="ghost"
-						size="icon-lg"
-						aria-label={layouts[target][1]}
-						title={layouts[target][1]}
-						onclick={() => selectLayout(target)}
-					>
-						{#if layout === pane}<ArrowLeftRight />{:else}<Expand />{/if}
-					</Button>
-				{/if}
-			{/snippet}
-			{#if Player}
-				<Player
-					{feed}
-					{audioControl}
-					{instructions}
-					{options}
-					{stage}
-					{activeId}
-					{live}
-					{layout}
-					{layouts}
-					{dual}
-					{timer}
-					{paused}
-					{lost}
-					tracking={stage === 'exercise' && !timer && !paused && signal?.status === 'tracking'}
-					{canPause}
-					{campaign}
-					{swapping}
-					{countdown}
-					{breakSeconds}
-					{remainingFraction}
-					{count}
-					{held}
-					{quality}
-					{selectLayout}
-					{toggleCamera}
-					{confirmFinish}
-					{prepare}
-					{togglePause}
-					{makeEasier}
-					{skip}
-					{focusTitle}
-					busy={!!panel || connecting || !!error}
-					coaching={activeId && signal ? feedback(activeId, signal) : ''}
-					change={changeExercise}
-				/>
-			{:else}
-				<div class="preview mirror" hidden={!dual}>
-					{@render feed()}
-					{#if dual && !lost}<span class="pane-label" aria-hidden="true">
-							{m.player_mirror()}
-						</span>{/if}
-					{@render enlarge('mirror')}
-				</div>
-				<header class="pane" data-testid="session-controls">
-					<div class="transport">
-						<img src="{resolve('/')}icons/icon-192.png" alt="" width="32" height="32" />
-						<span class="elapsed" data-testid="workout-clock">
-							{clock(live.elapsed)}{#if total}<span>/{clock(total)}</span>{/if}
-						</span>
-					</div>
-					{#if dual}
-						<ToggleGroup.Root
-							type="single"
-							class="modes"
-							bind:value={() => layout ?? '', selectLayout}
-							aria-label={m.player_layout()}
-						>
-							{#each Object.entries(layouts) as [key, labels] (key)}
-								<ToggleGroup.Item value={key} data-layout={key} aria-label={labels[1]}>
-									{@const Icon = labels[2]}
-									<Icon aria-hidden="true" />{labels[0]}
-								</ToggleGroup.Item>
-							{/each}
-						</ToggleGroup.Root>
-					{/if}
-					<div class="tools">
-						<Button
-							variant="outline"
-							size="icon-lg"
-							aria-label={m.settings_camera()}
-							title={m.settings_camera()}
-							aria-pressed={!timer}
-							disabled={!!panel}
-							onclick={toggleCamera}
-						>
-							{#if timer || error}<CameraOff />{:else}<Camera />{/if}
-						</Button>
-						{@render audioControl()}
-						<Button variant="outline" aria-label={m.finish()} onclick={confirmFinish}>
-							<Flag data-icon="inline-start" /><span>{m.finish()}</span>
-						</Button>
-					</div>
-					{#if total}<Progress
-							value={(100 * live.elapsed) / total}
-							aria-label={m.active_time()}
-						/>{/if}
-				</header>
-			{/if}
-			{#snippet circuit()}
-				{#if !quick && !prep && panel !== 'end'}
-					<details class="pane circuit">
-						<summary>{m.player_round({ round: live.round, step: live.stepIndex + 1 })}</summary>
-						{#each live.workout.steps as s, i (i)}<p
-								aria-current={i === live.stepIndex ? 'step' : undefined}
-							>
-								{i + 1}. {'exercise' in s ? name(s.exercise) : m.rest_title()} · {'reps' in s
-									? reps(s.reps)
-									: clock('hold' in s ? s.hold : 'rest' in s ? s.rest : s.duration)}
-							</p>{/each}
-					</details>
-				{/if}
-			{/snippet}
-			{#if !Player && activeId}
-				<div class="demonstration">
-					<Demo
-						exercise={activeId}
-						{paused}
-						slow={live.current?.slow}
-						small={live.current?.small}
-					/>
-					<span class="pane-label" aria-hidden="true"><PersonStanding />{m.player_guide()}</span>
-					{@render enlarge('guide')}
-				</div>
-			{/if}
+			<ReferencePlayer
+				{feed}
+				{audioControl}
+				{instructions}
+				{options}
+				{stage}
+				{activeId}
+				{live}
+				{layout}
+				{layouts}
+				{dual}
+				{timer}
+				{paused}
+				{lost}
+				tracking={stage === 'exercise' && !timer && !paused && signal?.status === 'tracking'}
+				{canPause}
+				{campaign}
+				{swapping}
+				{countdown}
+				{breakSeconds}
+				{remainingFraction}
+				{count}
+				{held}
+				{quality}
+				{selectLayout}
+				{toggleCamera}
+				{confirmFinish}
+				{prepare}
+				{togglePause}
+				{makeEasier}
+				{skip}
+				{focusTitle}
+				busy={!!panel || connecting || !!error}
+				coaching={activeId && signal ? feedback(activeId, signal) : ''}
+				change={changeExercise}
+			/>
 			{#if panel === 'swap' && choices && activeId}
 				<ReplacementSheet
 					player
@@ -1742,135 +1630,8 @@
 							</p>{/if}
 					{/if}
 				</ReplacementSheet>
-			{:else if !Player}
-				<div class="pane identity" data-testid="current-exercise">
-					<div class="min-w-0">
-						<div class="phase">
-							{#if breakSeconds !== undefined}<small>
-									{m.rest_title()}
-								</small>{:else if paused && !error}<small>{m.paused()}</small>{:else if prep}<small>
-									{stage === 'ready' && !swapping ? m.studio_first() : m.ready()}
-								</small>{:else if stage === 'exercise'}<small>{m.studio_now()}</small>{/if}
-							{@render circuit()}
-						</div>
-						<div class="flex items-center justify-between gap-1">
-							<h1 class="min-w-0 wrap-anywhere" tabindex="-1" {@attach focusTitle}>
-								{stage === 'rest' ? m.rest_title() : activeId ? name(activeId) : m.ready()}
-							</h1>
-							{#if activeId && stage !== 'rest'}
-								{#key activeId}
-									{@render instructions(activeId)}
-								{/key}
-							{/if}
-						</div>
-					</div>
-					{#if live.current?.slow}<p>{m.studio_slow()}</p>{/if}
-					{#if live.current?.small}<p>
-							{m.studio_small()}
-						</p>{/if}
-				</div>
-				<div class="exercise-actions">
-					{#if stage === 'ready' && activeId && !panel && !connecting && !error}
-						{#if !campaign && !swapping && 'exercise' in live.step}
-							<Button variant="outline" onclick={changeExercise}>
-								<ArrowLeftRight data-icon="inline-start" />{m.player_change()}
-							</Button>
-						{/if}
-						<Button class="primary" onclick={prepare}>
-							<Play data-icon="inline-start" />{m.schedule_start()}
-						</Button>
-					{:else if canPause && breakSeconds === undefined}
-						{#if stage === 'exercise' && !campaign}
-							<Button variant="outline" aria-label={m.studio_easier()} onclick={makeEasier}>
-								<Feather data-icon="inline-start" />
-								{m.player_easier_short()}
-							</Button>
-						{/if}
-						<Button class="primary" onclick={togglePause}>
-							{#if paused}<Play data-icon="inline-start" />{m.resume()}{:else}<Pause
-									data-icon="inline-start"
-								/>{m.pause()}{/if}
-						</Button>
-						{#if stage === 'exercise' && !campaign}
-							<Button variant="outline" onclick={() => skip()}>
-								<SkipForward data-icon="inline-start" />{m.studio_skip()}
-							</Button>
-						{:else if stage === 'countdown'}
-							<Button variant="outline" onclick={() => skip()}>
-								{m.studio_skip_countdown()}
-							</Button>
-						{/if}
-					{/if}
-				</div>
-				{#if !prep && live.nextExercise}
-					<details class="compact-next">
-						<summary>{m.studio_next()}</summary>{name(live.nextExercise)}
-					</details>
-					<p class="upcoming flex min-w-0 items-center gap-2" data-testid="next">
-						<span class="shrink-0 text-muted-foreground">
-							{m.studio_next()}:
-						</span>
-						<span class="truncate font-bold">{name(live.nextExercise)}</span>
-					</p>
-				{/if}
 			{/if}
-			{#if !Player}
-				{#if stage === 'ready' && 'exercise' in live.step}
-					<div class="telemetry">
-						<strong class="digits target">
-							{'reps' in live.step
-								? reps(live.step.reps)
-								: clock('hold' in live.step ? live.step.hold : live.step.duration)}
-						</strong>
-					</div>
-				{:else if stage !== 'ready' && stage !== 'loading'}
-					<div class="pane telemetry" data-testid="exercise-progress">
-						<strong
-							class="digits"
-							class:target={!timer &&
-								stage === 'exercise' &&
-								!live.current?.adjusted &&
-								!('duration' in live.step)}
-							data-testid="counter"
-						>
-							{#if breakSeconds !== undefined}{clock(breakSeconds)}
-							{:else if prep}{Math.ceil(countdown)}
-							{:else if stage === 'rest'}<span data-testid="rest-clock">
-									{clock(live.remaining)}
-								</span>
-							{:else if timer || live.current?.adjusted || 'duration' in live.step}{clock(
-									live.remaining
-								)}
-							{:else if 'reps' in live.step}{m.rep_target({ now: count, target: live.step.reps })}
-							{:else if 'hold' in live.step}{m.hold_target({
-									now: Math.floor(live.current?.continuous ?? 0),
-									target: live.step.hold
-								})}{/if}
-						</strong>
-						{#if stage === 'exercise' && timer && !live.current?.adjusted && 'reps' in live.step}<p>
-								{m.studio_estimated_time({ reps: reps(live.step.reps) })}
-							</p>{/if}
-						{#if !timer && stage === 'exercise'}
-							{#if stage === 'exercise' && 'duration' in live.step && activeId}<strong>
-									{staticExercise(activeId) ? m.held_s({ n: Math.floor(held) }) : reps(count)}
-								</strong>{/if}
-							<div class="quality" data-testid="quality-score" title={m.form_quality()}>
-								<span>{m.form_quality()}: </span>
-								{quality === null ? m.not_scored() : `${quality}/100`}
-							</div>
-							{#if activeId && signal}<p data-testid="feedback" class="coaching" role="status">
-									<span class:sr-only={lost}>{feedback(activeId, signal)}</span>
-								</p>{/if}
-						{/if}
-						{#if remainingFraction !== undefined}
-							<div class="remaining" aria-hidden="true">
-								<i style:transform={`scaleX(${Math.max(0, Math.min(1, remainingFraction))})`}></i>
-							</div>
-						{/if}
-					</div>
-				{/if}
-			{/if}
-			{#if panel !== 'swap' && (!Player || panel === 'end' || breakSeconds !== undefined)}
+			{#if panel === 'end' || (panel !== 'swap' && breakSeconds !== undefined)}
 				<div class="pane options">
 					{#if panel === 'end'}
 						<Dialog.Root
@@ -1909,14 +1670,12 @@
 								{/if}
 							</Dialog.Content>
 						</Dialog.Root>
-					{:else if breakSeconds !== undefined}
+					{:else}
 						<strong tabindex="-1" {@attach focusTitle}>{m.rest_title()}</strong>
 						<Button onclick={play}>{m.resume()}</Button>
 						<Button variant="outline" onclick={finish}>
 							{m.studio_finish()}
 						</Button>
-					{:else}
-						{@render workoutOptions()}
 					{/if}
 				</div>
 			{/if}
@@ -1970,26 +1729,14 @@
 			{#snippet workoutOptions()}
 				{#if connecting}
 					<p role="status">{m.loading()}</p>
-				{:else if stage !== 'loading' && stage !== 'ready'}
-					{#if !Player && stage === 'rest' && !campaign}
-						<Button variant="outline" onclick={() => skip()}>
-							{m.studio_skip_rest()}
-						</Button>
-					{/if}
-					{#if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}<Button
-							variant="outline"
-							onclick={() => skip(true)}
-						>
-							{m.studio_mark_complete()}
-						</Button>{/if}
+				{:else if timer && stage === 'exercise' && ('reps' in live.step || 'hold' in live.step)}
+					<Button variant="outline" onclick={() => skip(true)}>
+						{m.studio_mark_complete()}
+					</Button>
 				{/if}
-				{#if !timer}
-					{#if campaign}<p>
-							{m.studio_no_credit()}
-						</p>{/if}
-				{:else if !Player && stage === 'ready'}<p>
-						{m.studio_no_camera()}
-					</p>{/if}
+				{#if !timer && campaign}
+					<p>{m.studio_no_credit()}</p>
+				{/if}
 			{/snippet}
 		{/if}
 	</div>
@@ -2035,7 +1782,6 @@
 		color: var(--muted-foreground);
 		font-size: 0.92rem;
 	}
-	header,
 	.actions {
 		display: flex;
 		align-items: center;
@@ -2046,8 +1792,7 @@
 	.actions :global(button) {
 		flex: 1;
 	}
-	.player :global(button:not(.workout-surface button)),
-	summary {
+	.player :global(button:not(.workout-surface button)) {
 		min-height: 2.75rem;
 		height: auto;
 		white-space: normal;
@@ -2058,9 +1803,6 @@
 		--primary: #fc9252;
 		--primary-foreground: var(--color-studio-ink);
 		min-height: 3.375rem;
-	}
-	summary {
-		padding-block: 0.65rem;
 	}
 	.digits {
 		font-size: clamp(2rem, 12vw, 5rem);
@@ -2096,98 +1838,6 @@
 		height: 100lvh;
 		visibility: hidden;
 		pointer-events: none;
-	}
-	.mirror,
-	.demonstration {
-		position: relative;
-		min-height: 0;
-		overflow: hidden;
-		border-radius: clamp(0.75rem, 2cqw, 1.5rem);
-		background: #182026;
-		container: visual / size;
-	}
-	.mirror {
-		grid-area: big;
-	}
-	.demonstration {
-		grid-area: small;
-		background:
-			radial-gradient(#a0b7bc33 1px, transparent 1.3px) center / 18px 18px,
-			radial-gradient(ellipse, #2c3a3f, #1d282c);
-	}
-	[data-view='guide'] .mirror {
-		grid-area: small;
-	}
-	[data-view='guide'] .demonstration,
-	[data-view='solo'] .demonstration {
-		grid-area: big;
-	}
-	.pane-label,
-	.hud :global(.enlarge) {
-		position: absolute;
-		top: clamp(4px, 2.4cqh, 20px);
-		border: 1px solid #ffffff24;
-		backdrop-filter: blur(12px);
-		background: #101719ad;
-	}
-	@container visual (width < 200px) {
-		.hud :global(.enlarge) {
-			background: none;
-			border: none;
-			backdrop-filter: none;
-			top: 0;
-			right: 0;
-			align-items: start;
-			justify-content: end;
-			padding: 8px;
-			filter: drop-shadow(0 1px 3px #0009);
-		}
-	}
-	.pane-label {
-		left: clamp(8px, 2.4cqh, 20px);
-		display: flex;
-		align-items: center;
-		gap: 0.55rem;
-		padding-inline: 0.85rem;
-		height: 40px;
-		border-radius: 2rem;
-		font-size: 0.875rem;
-		font-weight: 700;
-		pointer-events: none;
-	}
-	.mirror .pane-label::before {
-		content: '';
-		width: 8px;
-		height: 8px;
-		background: #88e0b5;
-		border-radius: 50%;
-		box-shadow: 0 0 0 3px #88e0b522;
-	}
-	.demonstration .pane-label {
-		padding: 0;
-		background: none;
-		border: none;
-		backdrop-filter: none;
-		color: #d7e0e3;
-	}
-	.pane-label :global(svg) {
-		width: 19px;
-		color: var(--primary);
-	}
-	@container visual (width < 300px) or (height < 180px) {
-		.pane-label {
-			display: none;
-		}
-	}
-	.hud :global(.enlarge) {
-		transition-property: background-color, border-color;
-		right: clamp(4px, 2.4cqh, 20px);
-		border-radius: 50%;
-		width: 44px;
-	}
-	.demonstration :global(.enlarge) {
-		background: #ffffff09;
-		border-color: #ffffff12;
 	}
 	.overlay {
 		pointer-events: none;
@@ -2226,345 +1876,10 @@
 			padding: 3px;
 		}
 	}
-	.hud {
-		--gutter: clamp(0.5rem, min(2.7cqmin, 1.9cqw), 2rem);
-		--primary: #fc9252;
-		--primary-foreground: #172026;
-		color-scheme: dark;
-		color: white;
-		display: grid;
-		grid-template:
-			'bar bar' auto 'big title' auto 'big small' minmax(7rem, 1fr)
-			'big clock' auto 'big next' auto 'big actions' auto 'big options' auto / minmax(0, 1.6fr)
-			minmax(21rem, 1fr);
-		gap: clamp(0.3rem, 1.35cqh, 1.35rem) clamp(0.6rem, 2cqw, 2rem);
-		height: 100%;
-		padding: max(var(--gutter), env(safe-area-inset-top))
-			max(var(--gutter), env(safe-area-inset-right)) max(var(--gutter), env(safe-area-inset-bottom))
-			max(var(--gutter), env(safe-area-inset-left));
-	}
-	:global(body:has(#prototype-action)) .hud {
-		padding-top: calc(1.5rem + max(var(--gutter), env(safe-area-inset-top)));
-	}
-	.hud > * {
-		min-width: 0;
-	}
-	.hud p {
-		color: #ced7dc;
-		line-height: 1.3;
-	}
-	.hud h1:focus {
-		outline: none;
-	}
-	.hud :global(:focus-visible:not(h1)) {
-		outline: 3px solid #ffc789;
-		outline-offset: 2px;
-	}
-	header.pane {
-		grid-area: bar;
-		position: relative;
-		gap: 0.25rem;
-		padding-bottom: 0.45rem;
-	}
-	@container player (width >= 820px) {
-		header.pane {
-			display: grid;
-			grid-template-columns: 1fr auto 1fr;
-		}
-		.tools {
-			grid-column: 3;
-			justify-self: end;
-		}
-		.transport {
-			gap: 1rem;
-		}
-		.elapsed {
-			border-left: 1px solid #384347;
-			padding-left: 1rem;
-		}
-	}
-	.tools :global(button:not(:last-child)) {
-		width: 44px;
-		background: transparent;
-		border-color: transparent;
-		border-radius: 50%;
-		box-shadow: none;
-	}
-	.tools :global(button[aria-pressed='false']) {
-		color: var(--primary);
-	}
-	.tools :global(button:last-child) {
-		border-radius: 0.8rem;
-		border-color: #475257;
-	}
-	.tools :global(button svg) {
-		width: 1.25rem;
-		height: 1.25rem;
-	}
-	.tools :global(button:hover),
-	.hud :global(.enlarge:hover) {
-		background: #344147;
-	}
-	.hud :global(.modes) {
-		background: #202a2e;
-		border-radius: 0.85rem;
-		padding: 2px;
-		max-width: 100%;
-	}
-	.hud :global([data-layout]) {
-		border-radius: 0.7rem;
-		min-width: 44px;
-		padding: 0 clamp(0.4rem, 1.35cqw, 1.7rem);
-		font-weight: 650;
-		color: #bac7cb;
-		line-height: 1.1;
-	}
-	.hud :global([data-layout][data-state='on']) {
-		background: #39454a;
-		color: white;
-		box-shadow:
-			0 1px 3px #0003,
-			inset 0 1px #ffffff12;
-	}
-	.hud :global([data-layout][data-state='on'] svg) {
-		color: var(--primary);
-	}
-	@container player (width < 820px) {
-		.hud :global([data-layout] svg) {
-			display: none;
-		}
-	}
-	.transport,
-	.tools {
-		display: flex;
-		align-items: center;
-		gap: clamp(0px, 2cqi, 0.625rem);
-	}
-	.elapsed {
-		padding-inline: 0.25rem;
-		font-size: clamp(0.8rem, 1.35cqw, 1.125rem);
-		font-weight: 650;
-		font-variant-numeric: tabular-nums;
-	}
-	.elapsed span {
-		color: #b6c3cb;
-	}
-	header :global([role='progressbar']) {
-		position: absolute;
-		inset: auto 0 0;
-		border-radius: 0;
-		height: 0.25rem;
-	}
-	.phase {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		flex-wrap: wrap;
-	}
-	.circuit {
-		font-size: 0.875rem;
-	}
-	.circuit summary {
-		list-style: none;
-		color: var(--primary);
-		font-weight: 700;
-		letter-spacing: 0.045em;
-		text-transform: uppercase;
-		font-size: 0.82rem;
-		padding: 0;
-		min-height: 0;
-		cursor: pointer;
-	}
-	.circuit summary::-webkit-details-marker {
-		display: none;
-	}
-	.circuit summary::after {
-		content: '';
-		display: inline-block;
-		width: 0.44rem;
-		height: 0.44rem;
-		border: solid currentColor;
-		border-width: 0 1.5px 1.5px 0;
-		transform: translateY(-0.2rem) rotate(45deg);
-		margin-left: 0.5rem;
-	}
-	.circuit[open] summary::after {
-		transform: rotate(225deg);
-	}
-	.circuit p {
-		padding-block: 0.35rem;
-	}
-	.circuit [aria-current],
-	small {
-		color: #ffa164;
-		font-weight: 750;
-	}
-	small {
-		font-size: clamp(0.72rem, 1vw, 1rem);
-		text-transform: uppercase;
-		letter-spacing: 0.09em;
-	}
-	.identity {
-		grid-area: title;
-		align-self: center;
-		position: relative;
-	}
-	.phase {
-		padding-right: 42px;
-		gap: 0.45rem;
-		line-height: 1.25;
-		min-height: 20px;
-	}
-	.identity :global(button) {
-		position: absolute;
-		top: -10px;
-		right: 0;
-		color: #b0bec3;
-		width: 44px;
-	}
-	.identity :global(button svg) {
-		width: 20px;
-		height: 20px;
-	}
-	[data-stage='rest'] .phase :is(summary, small) {
-		color: #88e0b5;
-	}
-	.compact-next {
-		display: none;
-	}
-	@container player (height < 362px) {
-		.compact-next {
-			display: block;
-			grid-area: next;
-			font-size: 0.875rem;
-		}
-		.compact-next summary {
-			padding: 0;
-			min-height: 0;
-			cursor: pointer;
-		}
-		.hud .upcoming {
-			display: none;
-		}
-	}
-	.upcoming {
-		grid-area: next;
-	}
-	.hud .upcoming {
-		color: #f7f9f9;
-		font-size: clamp(0.875rem, 1.17cqw, 1.2rem);
-	}
-	.exercise-actions {
-		grid-area: actions;
-		display: flex;
-		gap: 0.375rem;
-		align-self: center;
-	}
-	.exercise-actions :global(button) {
-		flex: 1;
-		min-height: clamp(44px, 6.8cqh, 68px);
-		font-size: clamp(0.875rem, 1.2cqw, 1.25rem);
-		border-radius: 0.8rem;
-		padding-inline: 0.375rem;
-		min-width: 0;
-	}
-	.exercise-actions :global(button:not(.primary)) {
-		background: #222d31;
-		border-color: #39454a;
-	}
-	.exercise-actions :global(button:not(.primary):hover) {
-		background: #344147;
-	}
-	@container player (width >= 760px) and (height > 570px) {
-		.exercise-actions {
-			gap: clamp(8px, 0.8cqw, 14px);
-		}
-		[data-stage='exercise'] .exercise-actions :global(button) {
-			flex: 1 1 auto;
-			padding-inline: 0.25rem;
-		}
-	}
 	.options:not(:has(> *)) {
 		display: none;
 	}
-	.identity h1 {
-		margin-top: 5px;
-		padding-right: 36px;
-		font-size: clamp(1.65rem, 2.95cqw, 3.375rem);
-		letter-spacing: -0.05em;
-	}
-	.telemetry {
-		grid-area: clock;
-		align-self: center;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		align-items: baseline;
-		container-type: inline-size;
-	}
-	.telemetry .digits {
-		font-size: min(20cqi, 13cqh, 8rem);
-		font-weight: 720;
-		overflow-wrap: normal;
-		white-space: nowrap;
-	}
-	.telemetry .digits.target {
-		font-size: min(19cqi, 10cqh, 5rem);
-		white-space: normal;
-	}
-	.telemetry > strong + strong {
-		font-size: clamp(1.2rem, 6cqi, 2.5rem);
-		letter-spacing: -0.04em;
-		text-align: right;
-	}
-	.telemetry p,
-	.remaining {
-		grid-column: 1/-1;
-	}
-	.remaining {
-		order: 1;
-		height: clamp(4px, 0.7cqh, 6px);
-		background: #344044;
-		border-radius: 1rem;
-		margin-block: clamp(3px, 0.8cqh, 10px);
-	}
-	.remaining i {
-		display: block;
-		height: 100%;
-		border-radius: inherit;
-		background: var(--primary);
-		transform-origin: left;
-	}
-	[data-stage='rest'] .remaining i {
-		background: #88e0b5;
-	}
-	.telemetry .coaching {
-		align-self: start;
-		order: 2;
-		grid-column: 1;
-		font-size: 0.875rem;
-		min-height: 1.3em;
-	}
-	.quality {
-		align-self: start;
-		order: 3;
-		grid-column: 2;
-		justify-self: end;
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		font-size: 0.8rem;
-		color: #c4cfd3;
-	}
-	@container (width < 400px) {
-		.quality span {
-			position: absolute;
-			clip-path: inset(50%);
-			width: 1px;
-			overflow: hidden;
-		}
-	}
 	.options {
-		grid-area: options;
 		display: flex;
 		gap: 0.4rem;
 		align-items: center;
@@ -2575,206 +1890,5 @@
 	.options p {
 		font-size: 0.8rem;
 		padding: 0.2rem;
-	}
-	[data-view='equal'] .hud {
-		grid-template:
-			'bar bar bar bar' auto 'big big small small' minmax(7rem, 1fr)
-			'title clock clock actions' auto 'next clock clock actions' auto 'options options options options' auto / minmax(
-				0,
-				2fr
-			)
-			minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
-	}
-	@container player (width < 1080px) and (height > 570px) {
-		[data-view='equal'] .hud {
-			grid-template:
-				'bar bar' auto 'big small' minmax(7rem, 1fr)
-				'title clock' auto 'next clock' auto 'actions actions' auto 'options options' auto / minmax(
-					0,
-					1fr
-				)
-				minmax(0, 1fr);
-		}
-	}
-	@container player (orientation:portrait) or (width < 540px) {
-		.hud {
-			grid-template:
-				'bar bar' auto 'big big' minmax(7rem, 1fr)
-				'title title' auto 'small clock' minmax(19cqh, auto)
-				'next next' auto 'actions actions' auto 'options options' auto / minmax(0, 0.82fr) minmax(
-					0,
-					1.18fr
-				);
-		}
-		[data-view='solo'] .hud {
-			grid-template:
-				'bar' auto 'big' minmax(7rem, 1fr)
-				'title' auto 'clock' auto 'next' auto 'actions' auto 'options' auto / minmax(0, 1fr);
-		}
-		.identity h1 {
-			font-size: clamp(1.45rem, 6.5cqw, 3rem);
-		}
-	}
-	@container player (width < 630px) {
-		[data-view='equal'] .hud {
-			grid-template:
-				'bar bar' auto 'big small' minmax(7rem, 1fr)
-				'title title' auto 'clock clock' auto 'next next' auto 'actions actions' auto 'options options' auto / minmax(
-					0,
-					1fr
-				)
-				minmax(0, 1fr);
-		}
-		.hud :global([data-layout]) {
-			font-size: 0.82rem;
-			padding-inline: 0.38rem;
-		}
-		.tools {
-			gap: 0;
-		}
-		.tools :global(button:last-child) {
-			padding: 0;
-			width: 44px;
-		}
-		.tools :global(button:last-child span) {
-			display: none;
-		}
-		.hud:has(.mirror:not([hidden])) .transport {
-			order: 1;
-			width: 100%;
-			justify-content: end;
-		}
-		.transport img {
-			width: 20px;
-			margin-right: auto;
-		}
-	}
-	@container player (width < 630px) and (orientation:portrait) {
-		.hud {
-			--gutter: clamp(9px, 3cqw, 16px);
-			padding-top: max(4px, env(safe-area-inset-top));
-			column-gap: 3.8cqw;
-		}
-		.hud:has(.mirror:not([hidden])) header {
-			display: grid;
-			grid-template-columns: auto 1fr auto;
-			gap: 2px 6px;
-			padding-bottom: 0;
-		}
-		.hud:has(.mirror:not([hidden])) .transport {
-			display: contents;
-		}
-		.transport img {
-			width: 24px;
-		}
-		.hud:has(.mirror:not([hidden])) .elapsed {
-			grid-area: 2/1/3/-1;
-			justify-self: end;
-			padding: 0;
-		}
-		.hud:has(.mirror:not([hidden])) header :global([role='progressbar']) {
-			width: calc(100% - 7rem);
-			bottom: 7px;
-			border-radius: 6px;
-		}
-		.tools :global(button:last-child) {
-			width: auto;
-			min-width: 44px;
-			background: transparent;
-			border: none;
-		}
-		.tools :global(button:last-child span) {
-			display: inline;
-		}
-		.tools :global(button:last-child svg) {
-			display: none;
-		}
-		.tools :global(button) {
-			font-size: 0.82rem;
-		}
-	}
-	@container player (width < 365px) {
-		.hud:has(.mirror:not([hidden])) header {
-			column-gap: 2px;
-		}
-		.tools :global(button:not(:last-child)) {
-			width: 36px;
-		}
-		.tools :global(button:last-child span) {
-			display: none;
-		}
-		.tools :global(button:last-child svg) {
-			display: block;
-		}
-		.hud :global([data-layout]) {
-			padding-inline: 0.25rem;
-			font-size: 0.75rem;
-		}
-	}
-	@container player (orientation:landscape) and (height <= 570px) and (width >= 540px) {
-		.hud {
-			grid-template:
-				'bar bar bar' auto 'big title title' auto 'big small clock' minmax(min-content, 1fr)
-				'big next next' auto 'big actions actions' auto 'big options options' auto / minmax(
-					0,
-					1.05fr
-				)
-				minmax(0, 0.4fr) minmax(0, 0.65fr);
-			gap: 0.3rem 0.65rem;
-		}
-		[data-view='solo'] .hud {
-			grid-template-areas: 'bar bar bar' 'big title title' 'big clock clock' 'big next next' 'big actions actions' 'big options options';
-		}
-		[data-view='equal'] .hud {
-			grid-template:
-				'bar bar bar bar' auto 'big big small small' minmax(5rem, 1fr)
-				'title clock clock actions' auto 'next clock clock actions' auto 'options options options options' auto / minmax(
-					0,
-					2fr
-				)
-				minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
-		}
-		.identity h1 {
-			font-size: clamp(1.1rem, 2.9cqw, 1.85rem);
-		}
-		.telemetry .coaching {
-			font-size: 0.75rem;
-			min-height: 1.3em;
-		}
-		.hud:has(.mirror:not([hidden])) .transport {
-			order: 0;
-			width: auto;
-		}
-		.exercise-actions :global(button) {
-			padding-inline: 0.2rem;
-			font-size: 0.81rem;
-		}
-		[data-stage='exercise'] .exercise-actions :global(svg) {
-			display: none;
-		}
-	}
-	@container (width < 345px) {
-		.telemetry > strong + strong {
-			grid-column: 1/-1;
-			text-align: left;
-		}
-		.telemetry .digits {
-			grid-column: 1/-1;
-			font-size: min(32cqi, 13cqh);
-		}
-	}
-	@container player (height <= 570px) and (540px <= width < 760px) {
-		[data-view='equal'] .hud {
-			grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.1fr) minmax(0, 0.5fr) minmax(0, 2.4fr);
-		}
-		.exercise-actions :global(button) {
-			font-size: 0.78rem;
-			padding-inline: 0.1rem;
-		}
-	}
-	@container player (width < 370px) {
-		[data-stage='exercise'] .exercise-actions :global(svg) {
-			display: none;
-		}
 	}
 </style>

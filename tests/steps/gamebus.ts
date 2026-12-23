@@ -161,14 +161,16 @@ Then(
 	async ({ page }) => {
 		const child = page.frames().find((frame) => frame.parentFrame())!;
 		const preview = child.getByTestId('workout-preview');
+		await preview.locator('summary').filter({ hasText: 'Workout details' }).click();
 		const exercises = preview.getByRole('listitem');
 		await expect(exercises).toHaveCount(5);
 		expect(new Set(await exercises.locator('strong').allTextContents()).size).toBe(5);
 		await expect(preview).toContainText('Rounds: 2');
-		await expect(preview).toContainText('Between exercises: 0 s');
+		await expect(preview.locator('dl')).toContainText(/Rest between exercises\s*0 s/);
 		await expect(child.getByRole('button', { name: 'Edit circuit' })).toHaveCount(0);
 		await child.getByRole('button', { name: 'Enable camera to start', exact: true }).click();
 		await expect(child.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
+		await expect(child.getByRole('link', { name: 'Alez', exact: true })).toBeVisible();
 	}
 );
 
@@ -219,6 +221,7 @@ Then(
 When('I preview the first exercise in the embed', async ({ page }) => {
 	await embed(page).getByRole('button', { name: 'Start workout', exact: true }).click();
 	await expect(embed(page).getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
+	await expect(embed(page).getByRole('link', { name: 'Alez', exact: true })).toBeVisible();
 });
 Then(
 	'the workout link preserves the generated circuit and GameBus preferences',
@@ -268,7 +271,7 @@ When('I complete both timed exercises', async ({ page }) => {
 		);
 	await advance(5);
 	await perform('squat', 2);
-	await expect(embed(page).getByTestId('rest-clock')).toContainText('00:15');
+	await expect(embed(page).getByTestId('rest-clock')).toHaveText('0:15');
 	expect(await writes(page)).toEqual([]);
 	await advance(15);
 	await perform('jumping-jack', 3);

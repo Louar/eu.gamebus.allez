@@ -27,7 +27,7 @@ Then('the home page and workout player use {string}', async ({ page }, language:
 
 	const workout = { v: 1, steps: [{ exercise: 'squat', duration: 30 }] };
 	const encoded = Buffer.from(JSON.stringify(workout)).toString('base64url');
-	await page.goto(`workouts2/${encoded}/`);
+	await page.goto(`workouts/${encoded}/`);
 	await expect(page.locator('html')).toHaveAttribute('lang', language);
 	await expect(page.locator('summary')).toHaveText(
 		nl ? /Trainingsdetails\s*1 oefening/ : /Workout details\s*1 exercise/

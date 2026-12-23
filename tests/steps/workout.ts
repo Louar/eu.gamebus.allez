@@ -75,11 +75,9 @@ async function enterLive(page: Page, dutch = false) {
 	const previewStart = page
 		.getByTestId('workout-preview')
 		.getByRole('button', { name: dutch ? 'Workout starten' : 'Start workout', exact: true });
-	const direct = await previewStart
-		.waitFor({ state: 'visible', timeout: 3000 })
-		.then(() => true)
-		.catch(() => false);
-	if (direct) await previewStart.click();
+	const ready = page.locator('[data-testid="stage"][data-stage="ready"]');
+	await expect(ready.or(previewStart)).toBeVisible();
+	if (await previewStart.isVisible()) await previewStart.click();
 	await stage(page, 'ready');
 }
 async function beginCountdown(page: Page, dutch = false) {
@@ -197,21 +195,33 @@ When('{int} seconds pass', async ({ page }, seconds: number) => {
 	await advance(page, seconds);
 });
 Then('the counter reads {string}', async ({ page }, text: string) => {
-	await expect(page.getByTestId('counter')).toContainText(text);
+	await expect(page.getByTestId('counter')).toHaveText(
+		text.replace(' / ', '/').replace(/^00:/, '0:')
+	);
+});
+Then('form quality has not been scored yet', async ({ page }) => {
+	await expect(page.getByTestId('quality-score')).toHaveCount(0);
+});
+Then('the live form quality indicator shows a score out of 100', async ({ page }) => {
+	const score = page.getByTestId('quality-score');
+	await expect(score).toHaveAttribute('title', 'Form quality');
+	await expect(score).toHaveText(/^(?:100|\d{1,2})\/100$/);
 });
 Then('the form quality indicator includes {string}', async ({ page }, text: string) => {
 	await expect(page.getByTestId('quality-score')).toContainText(text);
 });
 Then('the interval repetition count reads {string}', async ({ page }, text: string) => {
-	await expect(page.getByTestId('counter').locator('..').locator('strong').last()).toHaveText(text);
+	await expect(page.getByTestId('exercise-progress').locator('.tally.metric')).toHaveText(text);
 });
 Then('I see feedback {string}', async ({ page }, text: string) => {
-	await expect(page.getByTestId('feedback')).toContainText(text);
+	const feedback = text === 'Tracking lost' ? 'tracking-warning' : 'feedback';
+	await expect(page.getByTestId(feedback)).toContainText(text);
 });
 Then('the lost tracking overlay is visible', async ({ page }) => {
 	await expect(page.getByTestId('tracking-overlay')).toBeVisible();
 	await expect(page.getByTestId('tracking-warning')).toBeVisible();
 	await expect(page.getByTestId('tracking-warning')).toHaveText('Tracking lost');
+	await expect(button(page, 'Pose overlay: Not tracking')).toBeVisible();
 	const controls = (await page.getByTestId('session-controls').boundingBox())!;
 	const warning = (await page.getByTestId('tracking-warning').boundingBox())!;
 	expect(warning.y).toBeGreaterThanOrEqual(controls.y + controls.height);
@@ -221,12 +231,12 @@ Then('the lost tracking overlay is hidden', async ({ page }) => {
 	await expect(page.getByTestId('tracking-warning')).toHaveCount(0);
 });
 Then('the circuit clock shows {string}', async ({ page }, text: string) => {
-	await expect(page.getByTestId('workout-clock')).toContainText(text);
+	await expect(page.getByTestId('workout-clock')).toContainText(text.replace(/^00:/, '0:'));
 });
 Then('a {int}-second rest precedes {string}', async ({ page }, seconds: number, next: string) => {
 	await stage(page, 'rest');
 	await expect(page.getByTestId('rest-clock')).toContainText(
-		`00:${String(seconds).padStart(2, '0')}`
+		`0:${String(seconds).padStart(2, '0')}`
 	);
 	await expect(page.getByTestId('next')).toContainText(new RegExp(next, 'i'));
 });
@@ -307,12 +317,10 @@ Given(
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 	}
 );
-Then('I can see the squat key poses without obscuring my counter', async ({ page }) => {
-	const guide = page.getByRole('figure', { name: 'Movement guide' });
+Then('I can see the squat demonstration without obscuring my counter', async ({ page }) => {
+	const guide = page.locator('.demonstration');
 	await expect(guide).toBeVisible();
-	const poses = guide.locator('svg');
-	await expect(poses).toHaveCount(3);
-	for (const pose of await poses.all()) await expect(pose.locator('line').first()).toBeVisible();
+	await expect(guide.locator('.athlete .linework > *').first()).toBeVisible();
 	const counter = page.getByTestId('counter');
 	await expect(counter).toBeVisible();
 	const [a, b] = await Promise.all([guide.boundingBox(), counter.boundingBox()]);
@@ -336,7 +344,7 @@ When(
 		await page.getByLabel('Target 1', { exact: true }).fill(String(target));
 		await button(page, 'Done editing').click();
 		await button(page, 'Start workout').click();
-		await expect(page).toHaveURL(/workouts\/[\w-]+\/\?/);
+		await expect(page).toHaveURL(/\/workouts\/[\w-]+\/\?/);
 		const url = new URL(page.url());
 		expect(url.origin).toBe(new URL(baseURL!).origin);
 		expect(url.pathname).toBe(
@@ -362,7 +370,12 @@ Then(
 	'the editable target is {int} reps of {string}',
 	async ({ page }, target: number, exercise: string) => {
 		if (await button(page, 'Edit circuit').isVisible()) await button(page, 'Edit circuit').click();
-		await expect(page.getByLabel('Target 1', { exact: true })).toHaveValue(String(target));
+		const field = page.getByLabel('Target 1', { exact: true });
+		if (await field.evaluate((element) => element instanceof HTMLInputElement)) {
+			await expect(field).toHaveValue(String(target));
+		} else {
+			await expect(field.locator('.sr-only')).toHaveText(String(target));
+		}
 		const type = page.getByRole('combobox', { name: 'Target type 1', exact: true });
 		await expect(type).toContainText(/repetitions|reps/i);
 		await expect(button(page, 'Exercise 1')).toContainText(

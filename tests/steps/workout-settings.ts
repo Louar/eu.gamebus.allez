@@ -67,11 +67,11 @@ Then('changing tracking and audio keeps the workout position', async ({ page }) 
 	await page.getByRole('button', { name: 'Skip countdown' }).click();
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
 	await advance(page, 5);
-	await expect(page.getByTestId('workout-clock')).toContainText('00:05');
+	await expect(page.getByTestId('workout-clock')).toContainText('0:05');
 	await page.getByRole('button', { name: 'Camera tracking' }).click();
 	await advance(page, 5);
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
-	await expect(page.getByTestId('workout-clock')).toContainText('00:10');
+	await expect(page.getByTestId('workout-clock')).toContainText('0:10');
 	await page
 		.getByTestId('session-controls')
 		.getByRole('button', { name: /^Sound mode/ })

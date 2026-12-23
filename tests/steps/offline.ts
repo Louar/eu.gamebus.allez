@@ -415,15 +415,14 @@ Then('a previously unseen root workout query can start offline', async ({ page }
 		`${state.baseURL}workouts/${encoded}/?model=${state.model}&sound=1`
 	);
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
-	const guide = state.page.getByRole('figure', { name: 'Movement guide' });
+	const guide = state.page.locator('.demonstration .athlete');
 	await expect(guide).toBeVisible();
-	await expect(guide.locator('svg').first()).toBeVisible();
-	await expect(guide.locator('svg').first().locator('line').first()).toBeVisible();
+	await expect(guide.locator('.linework > *').first()).toBeVisible();
 	await state.page.getByRole('button', { name: 'Start now', exact: true }).click();
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
 	await state.page.getByRole('button', { name: 'Skip countdown', exact: true }).click();
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
-	await expect(state.page.getByTestId('counter')).toContainText('0 / 29');
+	await expect(state.page.getByTestId('counter')).toHaveText('0/29');
 });
 
 When('a model shard download is interrupted during preparation', async ({ page }) => {
@@ -708,8 +707,8 @@ When('a new service worker is installed during an active workout', async ({ page
 		replay.advance(2);
 	}, demoFrames('squat'));
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
-	await expect(state.page.getByTestId('counter').locator('..').locator('strong').last()).toHaveText(
-		/\b1\b/
+	await expect(state.page.getByTestId('exercise-progress').locator('.tally.metric')).toHaveText(
+		'1 rep'
 	);
 	state.counterBeforeUpdate = (await state.page.getByTestId('counter').textContent())!.trim();
 	state.versionBeforeUpdate = (await message(state.page, 'STATUS', state.model)).at(-1)!.version;
@@ -756,8 +755,8 @@ Then('the update waits without reloading or replacing the active worker', async 
 	expect(result.waiting, JSON.stringify(result)).toBe('installed');
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
 	await expect(state.page.getByTestId('counter')).toHaveText(state.counterBeforeUpdate!);
-	await expect(state.page.getByTestId('counter').locator('..').locator('strong').last()).toHaveText(
-		/\b1\b/
+	await expect(state.page.getByTestId('exercise-progress').locator('.tally.metric')).toHaveText(
+		'1 rep'
 	);
 	await expect(state.page.getByTestId('pwa-update')).toHaveCount(0);
 });

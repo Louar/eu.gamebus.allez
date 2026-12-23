@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit, expect } from '@playwright/test';
 
-const origin = process.env.PLAYER_URL ?? 'http://localhost:5187/';
-const studio = new URL(origin).pathname.endsWith('/workouts2/');
+const origin = new URL(process.env.PLAYER_URL ?? 'http://localhost:5187/');
+const path = origin.pathname.replace(/\/$/, '');
+origin.pathname = path.endsWith('/workouts') ? `${path}/` : `${path}/workouts/`;
 const routine = Buffer.from(
 	JSON.stringify({
 		v: 1,
@@ -110,9 +111,10 @@ async function setup(browser, locale) {
 		};
 	});
 	await page.goto(`${origin}?workout=${routine}&camera=1&sound=1`);
-	await page.getByTestId(studio ? 'workout-preview' : 'planner-start').waitFor();
+	const preview = page.getByTestId('workout-preview');
+	await preview.waitFor();
 	if (locale === 'nl' && (await page.locator('html').getAttribute('lang')) !== 'nl') {
-		if (studio) await page.getByRole('button', { name: /settings/i }).click();
+		await page.getByRole('button', { name: /settings/i }).click();
 		await page.getByRole('radio', { name: 'Nederlands' }).click();
 	}
 	await expect(page.locator('html')).toHaveAttribute('lang', locale);
@@ -148,11 +150,7 @@ async function setup(browser, locale) {
 			await p.frame(40);
 		};
 	});
-	if (!studio) await page.getByTestId('planner-start').getByRole('button').click();
-	const preview = page.getByTestId('workout-preview');
-	await preview.or(page.getByTestId('stage')).first().waitFor();
-	if (await preview.isVisible())
-		await button(page, locale === 'nl' ? 'Workout starten' : 'Start workout').click();
+	await button(page, locale === 'nl' ? 'Workout starten' : 'Start workout').click();
 	await stage(page, 'ready');
 	await page.evaluate(() => {
 		performance.now = () => window.probe.ms;
@@ -219,8 +217,7 @@ async function select(page, mode) {
 	await control.click();
 	await settle(page);
 	await expect(page.locator('.immersive')).toHaveAttribute('data-view', mode);
-	if ((await control.getAttribute(studio ? 'aria-pressed' : 'aria-checked')) !== 'true')
-		issues.push(`deselected ${mode}`);
+	if ((await control.getAttribute('aria-pressed')) !== 'true') issues.push(`deselected ${mode}`);
 }
 async function inspect(page, label) {
 	await settle(page);
@@ -355,7 +352,7 @@ async function cycle(page, remaining, reps) {
 		true
 	);
 	await expect(page.getByTestId('counter')).toContainText(
-		`${studio ? '0' : '00'}:${String(remaining).padStart(2, '0')}`
+		`0:${String(remaining).padStart(2, '0')}`
 	);
 	await expect(page.getByTestId('exercise-progress')).toContainText(
 		new RegExp(`${reps} (reps|herhalingen)`)
@@ -456,7 +453,7 @@ for (const engine of [chromium, webkit]) {
 	const browser = await engine.launch();
 	try {
 		const locale = engine === chromium ? 'en' : 'nl';
-		const prefix = `${studio ? 'workouts2-' : ''}${engine.name()}-${locale}`;
+		const prefix = `${engine.name()}-${locale}`;
 		const page = await setup(browser, locale);
 		await active(page, locale === 'nl', prefix);
 		if (!process.env.STATES_ONLY) await matrix(page, prefix);
