@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { untrack, type Snippet } from 'svelte';
 	import * as Menu from '#lib/components/ui/dropdown-menu/index.js';
 	import { styles, glyphs, drawGuide } from 'virtual:workout-reference';
@@ -211,7 +212,7 @@
 		>
 			<header class="topbar" data-testid="session-controls">
 				<div class="brand-side">
-					<span class="brand">{@render icon('logo')}</span>
+					<a class="brand" aria-label={m.brand()} href={resolve('/')}>{@render icon('logo')}</a>
 					<div class="session" aria-label={m.active_time()}>
 						<div class="basetime" data-testid="workout-clock">
 							<b>{fmt(live.elapsed)}</b>{#if live.total}<span class="total">

@@ -15,6 +15,40 @@ const stage = (frame: Frame, name: string) =>
 const click = (frame: Frame, name: string) =>
 	frame.getByRole('button', { name, exact: true }).click();
 
+Then(
+	'the studio logo opens home and progress stays visible at {int} by {int}',
+	async ({ page, baseURL }, width: number, height: number) => {
+		await page.setViewportSize({ width, height });
+		const workout = {
+			v: 1,
+			steps: [{ exercise: 'squat', duration: 30 }, { rest: 5 }],
+			repeat: { duration: 60 }
+		};
+		const path = `workouts2/${Buffer.from(JSON.stringify(workout)).toString('base64url')}/`;
+		const frame = page.mainFrame();
+		const home = page.getByRole('link', { name: 'Alez', exact: true });
+		await page.goto(path);
+		await expect(page.getByTestId('workout-preview').locator('.segments')).toBeVisible();
+		await home.click();
+		await expect(page).toHaveURL(baseURL!);
+
+		await page.goto(path);
+		await click(frame, 'Start workout');
+		await stage(frame, 'ready');
+		const meter = page.getByTestId('session-controls').locator('.mini-meter');
+		await expect(meter).toBeVisible();
+		await click(frame, 'Camera tracking');
+		await click(frame, 'Start now');
+		await advance(frame, 5);
+		await stage(frame, 'exercise');
+		await advance(frame, 5);
+		await expect(meter).toBeVisible();
+		await expect(meter.locator('i').first()).not.toHaveCSS('--part', '0');
+		await home.click();
+		await expect(page).toHaveURL(baseURL!);
+	}
+);
+
 async function cycle(frame: Frame) {
 	for (const view of ['mirror', 'guide', 'equal', 'mirror']) {
 		await frame.locator(`[data-layout=${view}]`).click();

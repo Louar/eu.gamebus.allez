@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import WorkoutLaunch from '#lib/WorkoutLaunch.svelte';
 	import ReferencePlayer from '#lib/ReferencePlayer.svelte';
 	import SetupCircuit from '#lib/SetupCircuit.svelte';
@@ -22,9 +23,11 @@
 	{@const first = movements[0]}
 	{#if first}
 		<header class="brand">
-			<svg viewBox="0 0 24 24" width="29" height="29" aria-hidden="true" fill="currentColor">
-				<path d="M.8 21 9.4 3.2c.4-.8 1.1-1.2 2-1.2h5.3L7.6 21zM12.8 14l3.6-7.4L23.5 21h-7.2z" />
-			</svg>
+			<a aria-label={m.brand()} href={resolve('/')}>
+				<svg viewBox="0 0 24 24" width="29" height="29" aria-hidden="true" fill="currentColor">
+					<path d="M.8 21 9.4 3.2c.4-.8 1.1-1.2 2-1.2h5.3L7.6 21zM12.8 14l3.6-7.4L23.5 21h-7.2z" />
+				</svg>
+			</a>
 			{#if workout.repeat && 'duration' in workout.repeat}
 				<span>
 					0:00 <span class="muted">
