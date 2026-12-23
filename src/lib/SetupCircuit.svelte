@@ -19,10 +19,11 @@
 		Pencil,
 		Play,
 		Plus,
+		QrCode,
 		ShieldCheck,
 		Trash2
 	} from '@lucide/svelte';
-	import { tick, untrack } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { dragHandle, dragHandleZone, type DndEvent } from 'svelte-dnd-action';
 	import { flip } from 'svelte/animate';
 	import LocalizedSelect from './LocalizedSelect.svelte';
@@ -38,10 +39,12 @@
 	let {
 		workout,
 		studio = false,
+		qrCode,
 		planner
 	}: {
 		workout: Workout;
 		studio?: boolean;
+		qrCode?: Snippet<[string]>;
 		planner: { model: 'mediapipe' | 'movenet'; sound: boolean };
 	} = $props();
 	type Kind = 'reps' | 'duration' | 'hold' | 'rest';
@@ -85,6 +88,7 @@
 	let model = $state(untrack(() => planner.model)),
 		edit = $state(untrack(() => studio || page.route.id === '/workouts/create/[[workout]]'));
 	let copied = $state(false),
+		qrLink = $state(''),
 		manualLink = $state('');
 	const sound = untrack(() => planner.sound);
 	let invalid = $state(false),
@@ -151,12 +155,14 @@
 		const encoded = encodedWorkout(w);
 		if (encoded) void goto(resolve(plannerPath(encoded)));
 	}
-	async function share() {
+	function workoutLink() {
 		const w = validated();
-		if (!w) return;
-		const encoded = encodedWorkout(w);
-		if (!encoded) return;
-		const link = new URL(resolve(plannerPath(encoded)), location.href).href;
+		const encoded = w && encodedWorkout(w);
+		return encoded ? new URL(resolve(plannerPath(encoded)), location.href).href : '';
+	}
+	async function share() {
+		const link = workoutLink();
+		if (!link) return;
 		try {
 			await navigator.clipboard.writeText(link);
 			copied = true;
@@ -183,6 +189,7 @@
 		else form.querySelector<HTMLButtonElement>('[data-add]')?.focus();
 	}
 	function clear() {
+		qrLink = '';
 		copied = false;
 		manualLink = '';
 		invalid = false;
@@ -583,6 +590,16 @@
 							if (e.currentTarget instanceof HTMLInputElement) e.currentTarget.select();
 						}}
 					/>{/if}
+				{#if qrCode}
+					<Button
+						variant="outline"
+						aria-expanded={!!qrLink}
+						onclick={() => (qrLink = qrLink ? '' : workoutLink())}
+					>
+						<QrCode data-icon="inline-start" />{m.planner_qr()}
+					</Button>
+					{#if qrLink}{@render qrCode(qrLink)}{/if}
+				{/if}
 				{#if edit && tooLong}<p role="alert">{m.setup_too_long()}</p>{/if}
 				<div class="contents">
 					{#snippet modelSettings()}

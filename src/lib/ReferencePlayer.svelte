@@ -307,7 +307,7 @@
 							</Menu.Content>
 						</Menu.Root>
 						{@render expand('mirror')}
-						{#if stage === 'exercise' && !timer}
+						{#if stage === 'exercise' && !timer && (coaching.trim() || quality !== null)}
 							<div class="feedback" class:quiet={lost}>
 								<span data-testid="feedback" role="status">{lost ? '' : coaching}</span>
 								{#if quality !== null}<span data-testid="quality-score" title={m.form_quality()}>
