@@ -479,7 +479,6 @@
 	"setup_sound": "Geluidssignalen",
 	"audio_mode": "Geluidsmodus",
 	"audio_silent": "Stil",
-	"audio_cues": "Alleen tonen",
 	"audio_voice": "Tonen en gesproken coaching",
 	"audio_next": "Schakel over naar {mode}",
 	"settings_temporary": "Deze wijziging geldt alleen voor deze sessie.",

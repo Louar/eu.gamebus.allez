@@ -789,7 +789,7 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	await expect(page.getByRole('radio', { name: 'First visit' })).toBeChecked();
 	await expect(page.getByRole('switch', { name: 'Save workouts locally' })).not.toBeChecked();
 	await page.getByRole('combobox', { name: 'Sound mode' }).click();
-	await page.getByRole('option', { name: 'Cues only' }).click();
+	await page.getByRole('option', { name: 'Silent' }).click();
 	await page.getByRole('radio', { name: 'Sample history (2 years)' }).click();
 	const score = page.locator('.compact .readout strong');
 	await expect(page.getByRole('button', { name: 'Plan for later' })).toBeVisible();
@@ -899,12 +899,17 @@ Then('I can simulate a workout without changing my history', async ({ page }) =>
 	await advanced.click();
 	await toggle.click();
 	await expect(start(page)).toHaveText('Start workout');
-	expect(await page.evaluate(() => localStorage.getItem('alez.speech'))).toBeNull();
+	expect(await page.evaluate(() => localStorage.getItem('alez.sound'))).toBeNull();
 	expect(await savedWorkouts(page)).toHaveLength(0);
 	expect(await page.evaluate(() => sessionStorage.getItem('requested'))).toBeNull();
 });
 
 Then('sound and camera opt-outs survive reload and player navigation', async ({ page }) => {
+	await page.evaluate(() => {
+		localStorage.setItem('alez.sound', '1');
+		localStorage.setItem('alez.speech', '0');
+	});
+	await page.reload();
 	await page.evaluate(() => {
 		Object.defineProperty(speechSynthesis, 'getVoices', {
 			configurable: true,
@@ -917,26 +922,14 @@ Then('sound and camera opt-outs survive reload and player navigation', async ({ 
 	await settings.click();
 	await expect(page.getByRole('switch', { name: 'Camera tracking' })).toBeVisible();
 	const selector = page.getByRole('combobox', { name: 'Sound mode' });
-	await expect(selector).toHaveText('Cues only');
+	await expect(selector).toHaveText('Cues and spoken coaching');
 	await selector.click();
-	const coaching = page.getByRole('option', { name: 'Cues and spoken coaching' });
-	await expect(coaching).toBeDisabled();
-	await expect(page.getByText(/Spoken coaching uses an available voice/)).toHaveCount(0);
+	await expect(page.getByRole('option')).toHaveText(['Silent', 'Cues and spoken coaching']);
+	await expect(page.getByRole('option', { name: 'Cues and spoken coaching' })).toBeEnabled();
 	for (const option of await page.getByRole('option').all())
 		await expect(option.locator('svg').first()).toBeVisible();
-	const loadVoice = () => {
-		Object.defineProperty(speechSynthesis, 'getVoices', {
-			configurable: true,
-			value: () => [{ lang: 'en-GB' }]
-		});
-		speechSynthesis.dispatchEvent(new Event('voiceschanged'));
-	};
-	await page.addInitScript(loadVoice);
-	await page.evaluate(loadVoice);
-	await expect(coaching).toBeEnabled();
-	await expect(selector).toHaveText('Cues and spoken coaching');
-	await page.getByRole('option', { name: 'Cues only' }).click();
-	await expect(selector).toHaveText('Cues only');
+	await page.getByRole('option', { name: 'Silent' }).click();
+	await expect(selector).toHaveText('Silent');
 	const system = page.getByRole('radio', { name: 'System' });
 	await expect(system).toBeChecked();
 	await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
@@ -950,7 +943,7 @@ Then('sound and camera opt-outs survive reload and player navigation', async ({ 
 	await expect(settings).toBeFocused();
 	await page.reload();
 	await settings.click();
-	await expect(selector).toHaveText('Cues only');
+	await expect(selector).toHaveText('Silent');
 	await expect(dark).toBeChecked();
 	await page.getByRole('radio', { name: 'Light', exact: true }).click();
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
@@ -958,12 +951,12 @@ Then('sound and camera opt-outs survive reload and player navigation', async ({ 
 	await start(page).click();
 	await expect(page.getByTestId('session-controls')).toBeVisible();
 	const camera = page.getByRole('button', { name: 'Camera tracking' });
-	await expect(sound).toHaveAccessibleName('Sound mode: Cues only');
+	await expect(sound).toHaveAccessibleName('Sound mode: Silent');
 	await expect(sound).toHaveText('');
 	await expect(sound.locator('svg')).toBeVisible();
 	await page.getByRole('button', { name: 'Start now' }).click();
 	await advance(page, 7);
-	for (const mode of ['Silent', 'Cues and spoken coaching', 'Cues only', 'Silent']) {
+	for (const mode of ['Cues and spoken coaching', 'Silent']) {
 		await sound.click();
 		await expect(sound).toHaveAccessibleName(`Sound mode: ${mode}`);
 		await expect(page.getByTestId('session-controls')).not.toContainText(

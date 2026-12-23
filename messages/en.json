@@ -479,7 +479,6 @@
 	"setup_sound": "Sound cues",
 	"audio_mode": "Sound mode",
 	"audio_silent": "Silent",
-	"audio_cues": "Cues only",
 	"audio_voice": "Cues and spoken coaching",
 	"audio_next": "Switch to {mode}",
 	"settings_temporary": "This change applies only to this session.",

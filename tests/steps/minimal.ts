@@ -228,13 +228,8 @@ Then(
 	'I can toggle workout sound while paused and keep the setting for the next start',
 	async ({ page }) => {
 		const audio = page.getByTestId('session-controls').getByRole('button', { name: /^Sound mode/ });
-		await expect(audio).toHaveAccessibleName(/^Sound mode: /);
-		for (let click = 0; click < 3; click++) {
-			const before = (await audio.getAttribute('aria-label'))!;
-			await audio.click();
-			await expect(audio).not.toHaveAccessibleName(before);
-			if ((await audio.getAttribute('aria-label')) === 'Sound mode: Silent') break;
-		}
+		await expect(audio).toHaveAccessibleName('Sound mode: Cues and spoken coaching');
+		await audio.click();
 		await expect(audio).toHaveAccessibleName('Sound mode: Silent');
 		await stage(page, 'exercise');
 		await page.reload();

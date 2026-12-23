@@ -12,7 +12,7 @@ const advance = (page: Page, seconds: number) =>
 Then('I can mute sound in the preview settings', async ({ page }) => {
 	await page.getByRole('button', { name: 'Settings', exact: true }).click();
 	const sound = page.getByRole('combobox', { name: 'Sound mode' });
-	await expect(sound).toContainText(/Cues only|Cues and spoken coaching/);
+	await expect(sound).toHaveText('Cues and spoken coaching');
 	await sound.click();
 	await page.getByRole('option', { name: 'Silent' }).click();
 	await expect(sound).toContainText('Silent');
@@ -22,9 +22,8 @@ Then('I can mute sound in the preview settings', async ({ page }) => {
 Then('I can toggle sound from the live controls', async ({ page }) => {
 	const audio = page.getByTestId('session-controls').getByRole('button', { name: /^Sound mode/ });
 	await expect(audio).toHaveAccessibleName('Sound mode: Silent');
-	const before = (await audio.getAttribute('aria-label'))!;
 	await audio.click();
-	await expect(audio).not.toHaveAccessibleName(before);
+	await expect(audio).toHaveAccessibleName('Sound mode: Cues and spoken coaching');
 	await expect(page.getByTestId('stage')).toHaveAttribute('data-stage', 'ready');
 });
 

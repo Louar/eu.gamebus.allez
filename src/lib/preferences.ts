@@ -4,46 +4,42 @@ import { workerRequest, type Model } from './offline';
 import { storageKey } from './scenarios.ts';
 import { readDeviceFlag } from './device-preferences.ts';
 
-type Choices = { sound: boolean; camera: boolean; speech: boolean };
 export const saving = writable(false, (set) => set(recording()));
 
 const stored = {
 	sound: readDeviceFlag('sound'),
-	camera: readDeviceFlag('camera'),
-	speech: readDeviceFlag('speech')
+	camera: readDeviceFlag('camera')
 };
-export const preferences = writable({ ...stored });
+// Legacy cues-only devices have sound=1 and speech=0. Sound now controls both.
+export const preferences = writable({ ...stored, speech: stored.sound });
 
-// Keep existing opt-outs and sound=0 links compatible with the three-mode control.
-export function audioMode(sound: boolean, speech: boolean) {
-	return !sound ? 'silent' : speech ? 'voice' : 'cues';
-}
-
-export function setAudioMode(mode: ReturnType<typeof audioMode>, campaign = false) {
-	const sound = mode !== 'silent';
-	const speech = mode === 'voice';
+export function setAudioMode(sound: boolean, campaign = false) {
 	if (campaign) {
 		// Embedded launches must not overwrite the user's own device settings.
-		preferences.update((current) => ({ ...current, sound, speech }));
+		preferences.update((current) => ({ ...current, sound, speech: sound }));
 		return true;
 	}
-	const saved = remember('speech', speech);
-	return remember('sound', sound) && saved;
+	return remember('sound', sound);
 }
 
 // Links can override a choice for one launch without changing device preferences.
 export function applyOverrides(params: Pick<URLSearchParams, 'has' | 'get'>) {
+	const sound = params.has('sound') ? params.get('sound') !== '0' : stored.sound;
 	preferences.set({
-		speech: stored.speech,
-		sound: params.has('sound') ? params.get('sound') !== '0' : stored.sound,
+		speech: sound,
+		sound,
 		camera: stored.camera && params.get('camera') !== '0'
 	});
 	return get(preferences);
 }
 
-export function remember(key: keyof Choices, enabled: boolean) {
+export function remember(key: keyof typeof stored, enabled: boolean) {
 	stored[key] = enabled;
-	preferences.update((current) => ({ ...current, [key]: enabled }));
+	preferences.update((current) =>
+		key === 'sound'
+			? { ...current, sound: enabled, speech: enabled }
+			: { ...current, camera: enabled }
+	);
 	try {
 		localStorage.setItem(storageKey(`alez.${key}`), enabled ? '1' : '0');
 		return true;
