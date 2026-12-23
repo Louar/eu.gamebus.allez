@@ -298,9 +298,7 @@
 										<strong>{date(day, { weekday: 'long', month: 'long', day: 'numeric' })}</strong>
 										<span class="block text-muted-foreground">
 											{recap(entry)}{#if rounds !== undefined}
-												· {rounds === 1
-													? m.dashboard_one_round()
-													: m.dashboard_rounds({ n: rounds })}{/if}
+												{` · ${rounds === 1 ? m.dashboard_one_round() : m.dashboard_rounds({ n: rounds })}`}{/if}
 										</span>
 									</span>
 									{#if goal && meets(entry, goal)}<Check aria-hidden="true" class="size-5" /><span
