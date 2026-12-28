@@ -8,6 +8,7 @@
 	import CircuitEditor from '#lib/CircuitEditor.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { decodeWorkout } from '#lib/workout.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -116,11 +117,14 @@
 			}
 		}
 		if (!qr) return copyLink(link);
+		downloadQR(qr);
+		feedback = { link, message: m.planner_share_download() };
+	}
+	function downloadQR(qr: string) {
 		const download = document.createElement('a');
 		download.href = qr;
 		download.download = 'workout.png';
 		download.click();
-		feedback = { link, message: m.planner_share_download() };
 	}
 </script>
 
@@ -129,28 +133,32 @@
 
 {#snippet qrCode(link: string)}
 	{@const qr = createQR(link)}
-	{@const actionClass =
-		'h-auto min-h-8 justify-start rounded-none border-0 px-2 whitespace-normal shadow-none first:rounded-t-lg last:rounded-b-lg not-last:border-b'}
 	<div class="grid min-w-0 grid-cols-1 items-center gap-2">
 		{#if qr}
 			<img class="mx-auto w-full max-w-80 rounded-lg" src={qr} alt={m.planner_qr()} />
 		{:else}
 			<p role="alert">{m.planner_qr_error()}</p>
 		{/if}
-		<div class="grid min-w-0 self-stretch rounded-lg border shadow-xs">
-			<Button variant="outline" class={actionClass} onclick={() => copyLink(link)}>
-				<Copy data-icon="inline-start" />{m.planner_copy()}
-			</Button>
-			<Button variant="outline" class={actionClass} onclick={() => share(link)}>
-				<Share2 data-icon="inline-start" />{m.planner_share_link()}
-			</Button>
-			<Button variant="outline" class={actionClass} disabled={!qr} onclick={() => share(link, qr)}>
-				<Share2 data-icon="inline-start" />{m.planner_share_qr()}
-			</Button>
-			<Button variant="outline" class={actionClass} disabled={!qr} href={qr} download="workout.png">
-				<Download data-icon="inline-start" />{m.planner_download()}
-			</Button>
-		</div>
+		<DropdownMenu.Group>
+			<DropdownMenu.Item closeOnSelect={false} onSelect={() => void copyLink(link)}>
+				<Copy />{m.planner_copy()}
+			</DropdownMenu.Item>
+			<DropdownMenu.Item closeOnSelect={false} onSelect={() => void share(link)}>
+				<Share2 />{m.planner_share_link()}
+			</DropdownMenu.Item>
+			<DropdownMenu.Item closeOnSelect={false} disabled={!qr} onSelect={() => void share(link, qr)}>
+				<Share2 />{m.planner_share_qr()}
+			</DropdownMenu.Item>
+			<DropdownMenu.Item
+				closeOnSelect={false}
+				disabled={!qr}
+				onSelect={() => {
+					if (qr) downloadQR(qr);
+				}}
+			>
+				<Download />{m.planner_download()}
+			</DropdownMenu.Item>
+		</DropdownMenu.Group>
 		<div role="status" class="col-span-full text-center text-sm empty:hidden">
 			{#if feedback?.link === link}
 				{feedback.message}

@@ -3,12 +3,32 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { ChevronDown, Ellipsis, GripVertical, Pencil, Plus, Share2, Play } from '@lucide/svelte';
+	import {
+		ArrowDown,
+		ArrowUp,
+		ChevronDown,
+		Coffee,
+		Copy,
+		Ellipsis,
+		FilePlus2,
+		GripVertical,
+		History,
+		Pencil,
+		Plus,
+		Share2,
+		Shuffle,
+		Play,
+		SlidersHorizontal,
+		Timer,
+		Trash2
+	} from '@lucide/svelte';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { dragHandle, dragHandleZone, type DndEvent } from 'svelte-dnd-action';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -141,17 +161,8 @@
 	export function redo() {
 		if (canRedo()) restore(session.cursor + 1);
 	}
-	type Panel =
-		| 'timing'
-		| 'target'
-		| 'actions'
-		| 'rest'
-		| 'more'
-		| 'share'
-		| 'previous'
-		| 'swap'
-		| 'name'
-		| 'rules';
+	type Panel = 'target' | 'rest' | 'previous' | 'swap' | 'name';
+	let rulesOpen = $state(false);
 	let panel = $state<Panel>();
 	let picker = $state(false);
 	let index = $state(-1);
@@ -243,10 +254,10 @@
 		open('swap', index);
 		picker = false;
 	}
-	function move(delta: number) {
-		const [entry] = plan.rows.splice(index, 1);
-		plan.rows.splice(index + delta, 0, entry);
-		change();
+	function move(from: number, delta: number) {
+		const [entry] = plan.rows.splice(from, 1);
+		plan.rows.splice(from + delta, 0, entry);
+		commit();
 	}
 	function shuffle() {
 		const moves = plan.rows.filter((r) => 'exercise' in r.step);
@@ -256,7 +267,7 @@
 		}
 		let i = 0;
 		plan.rows = plan.rows.map((r) => ('exercise' in r.step ? moves[i++] : r));
-		change();
+		commit();
 	}
 	function reorder(event: CustomEvent<DndEvent<Row>>) {
 		plan.rows = event.detail.items;
@@ -284,16 +295,11 @@
 		['chair', m.home_chair_available]
 	] as const;
 	const labels = {
-		timing: m.setup_repeat,
 		target: m.setup_target_label,
-		actions: m.creator_actions,
 		rest: m.creator_after,
-		more: m.setup_circuit,
-		share: m.creator_share,
 		previous: m.creator_previous,
 		swap: m.setup_edit,
-		name: m.creator_rename,
-		rules: m.creator_rules
+		name: m.creator_rename
 	};
 </script>
 
@@ -303,6 +309,47 @@
 	<Button variant={populated ? 'outline' : 'default'} size="lg" onclick={() => pick()} data-add>
 		<Plus data-icon="inline-start" />{m.creator_add()}
 	</Button>
+{/snippet}
+{#snippet restrictions(icon: boolean)}
+	<DropdownMenu.Root bind:open={rulesOpen}>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant={icon ? 'ghost' : 'link'}
+					size={icon ? 'icon' : 'default'}
+					aria-label={m.creator_rules()}
+				>
+					{#if icon}<Pencil />{:else}{m.creator_rules()}{/if}
+				</Button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content
+			align={icon ? 'end' : 'center'}
+			class="w-[min(17rem,92vw)]"
+			aria-label={m.creator_rules()}
+		>
+			<DropdownMenu.Group>
+				{#each switches as [key, label], i (key)}
+					{#if i === 3}<DropdownMenu.Separator />{/if}
+					<DropdownMenu.CheckboxItem
+						checked={rules?.[key] ?? (key === 'chair' || key === 'wall')}
+						onCheckedChange={(v: boolean) => {
+							plan.trainer.restrictions = normalizeFilter({
+								wall: true,
+								chair: true,
+								...rules,
+								[key]: v
+							});
+							commit();
+						}}
+					>
+						{label()}
+					</DropdownMenu.CheckboxItem>
+				{/each}
+			</DropdownMenu.Group>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
 {/snippet}
 {#if !plan.rows.length}
 	<section class="flex flex-col items-center gap-4 rounded-2xl border px-3 py-12 text-center">
@@ -316,123 +363,255 @@
 				{m.creator_previous()}
 			</Button>{/if}
 		<Button variant="ghost" onclick={example}>{m.creator_example()}</Button>
-		<Button variant="link" onclick={() => open('rules')}>{m.creator_rules()}</Button>
+		{@render restrictions(false)}
 	</section>
 {:else}
 	<section class="grid min-w-0 gap-3">
-		<div class="flex items-center justify-between gap-1">
-			<Button class="h-auto min-w-0 whitespace-normal" variant="ghost" onclick={() => open('name')}>
-				<span class="text-xl font-semibold wrap-anywhere">
-					{plan.trainer.name || m.setup_circuit()}
-				</span><Pencil data-icon="inline-end" />
-			</Button>
-			<Button
-				variant="outline"
-				size="icon"
-				aria-label={m.setup_circuit()}
-				onclick={() => open('more')}
-			>
-				<Ellipsis />
-			</Button>
-		</div>
-		{#if populated}<CircuitSummary workout={definition} />{/if}
-		<Button
-			data-timing
-			class="h-auto w-full justify-between py-3 whitespace-normal"
-			variant="secondary"
-			onclick={() => open('timing')}
-		>
-			{'rounds' in plan.repeat
-				? plan.repeat.rounds === 1
-					? m.creator_round()
-					: m.dashboard_rounds({ n: plan.repeat.rounds })
-				: clock(plan.repeat.duration)} · {m.creator_timing({
-				work: plan.trainer.work,
-				rest: plan.rest
-			})}<ChevronDown data-icon="inline-end" />
-		</Button>
-		<div
-			class="grid min-w-0 divide-y rounded-xl border"
-			use:dragHandleZone={{ items: plan.rows, flipDurationMs: 0 }}
-			onconsider={reorder}
-			onfinalize={reorder}
-		>
-			{#each plan.rows as r, i (r.id)}
-				{@const s = r.step}
-				<div
-					data-row={r.id}
-					class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1 px-1 py-2 sm:gap-3 sm:px-3"
-				>
-					<button
-						use:dragHandle
-						class="flex cursor-grab flex-col items-center text-xs text-muted-foreground"
-						aria-label={m.setup_reorder_label({ n: i + 1 })}
-					>
-						<GripVertical class="size-4" />{String(i + 1).padStart(2, '0')}
-					</button>
-					<button
-						class="min-h-11 text-left font-medium wrap-anywhere hover:underline"
-						data-movement
-						onclick={() => ('rest' in s ? open('target', i) : pick(i))}
-					>
-						{title(s)}
-					</button>
+		<Card.Root size="sm">
+			<Card.Header class="flex items-center justify-between gap-1">
+				<Card.Title class="min-w-0">
 					<Button
-						variant="outline"
-						data-target
-						class="h-auto max-w-28 whitespace-normal"
-						onclick={() => open('target', i)}
-					>
-						{target(s)}
-					</Button>
-					<Button
-						size="icon"
+						class="h-auto min-w-0 whitespace-normal"
 						variant="ghost"
-						aria-label={m.creator_actions({ n: i + 1 })}
-						onclick={() => open('actions', i)}
+						onclick={() => open('name')}
 					>
-						<Ellipsis />
+						<span class="text-xl font-semibold wrap-anywhere">
+							{plan.trainer.name || m.setup_circuit()}
+						</span><Pencil data-icon="inline-end" />
 					</Button>
-					{#if 'exercise' in s && s.after !== undefined && plan.rows[i + 1] && 'exercise' in plan.rows[i + 1].step}<button
-							class="col-span-3 col-start-2 text-left text-sm text-muted-foreground"
-							onclick={() => open('rest', i)}
-						>
-							{m.setup_rest()} · {m.setup_s({ n: s.after })}
-						</button>{/if}
-					{#if 'exercise' in s && !poolFor(s, rules).length}<button
-							class="col-span-3 col-start-2 text-left text-sm text-destructive underline"
-							onclick={() => open('rules')}
-						>
-							{m.creator_conflict()}
-						</button>{/if}
-				</div>
-			{/each}
-		</div>
-		{#if populated && !conflict && !encoded}<p role="alert">{m.setup_too_long()}</p>{/if}
-		<footer class="flex flex-wrap items-center justify-between gap-2">
-			{@render add()}
-			{#if populated}<div class="flex flex-wrap gap-2">
+				</Card.Title>
+				<Card.Action class="flex shrink-0" role="group" aria-label={m.setup_circuit()}>
+					<Button
+						class="rounded-r-none"
+						variant="outline"
+						size="icon"
+						aria-label={m.creator_new()}
+						title={m.creator_new()}
+						onclick={() => start(circuit())}
+					>
+						<FilePlus2 />
+					</Button>
 					<Button
 						data-testid="trainer-preview"
 						variant="outline"
-						size="lg"
+						size="icon"
+						class="-ml-px rounded-none"
+						aria-label={m.creator_preview()}
+						title={m.creator_preview()}
 						disabled={!encoded}
 						onclick={previewWorkout}
 					>
-						{m.creator_preview()}
-					</Button><Button size="lg" disabled={!encoded} onclick={() => open('share')}>
-						<Share2 data-icon="inline-start" />{m.creator_share()}
+						<Play />
 					</Button>
-				</div>{/if}
-		</footer>
-		<div class="flex flex-wrap justify-between">
-			<Button variant="ghost" onclick={() => open('rules')}>{m.creator_rules()}</Button><Button
-				variant="ghost"
-				onclick={() => start(circuit())}
-			>
-				{m.creator_new()}
-			</Button>
-		</div>
+					<DropdownMenu.Root>
+						<DropdownMenu.Trigger disabled={!encoded}>
+							{#snippet child({ props })}
+								<Button
+									{...props}
+									size="icon"
+									class="-ml-px rounded-l-none"
+									aria-label={m.creator_share()}
+									title={m.creator_share()}
+								>
+									<Share2 />
+								</Button>
+							{/snippet}
+						</DropdownMenu.Trigger>
+						<DropdownMenu.Content
+							align="end"
+							class="w-[min(22rem,92vw)] p-2"
+							aria-label={m.creator_share()}
+						>
+							{@render qrCode(link)}
+						</DropdownMenu.Content>
+					</DropdownMenu.Root>
+				</Card.Action>
+			</Card.Header>
+			{#if populated}
+				<Card.Content>
+					<CircuitSummary workout={definition} />
+					{#if !conflict && !encoded}<p role="alert">{m.setup_too_long()}</p>{/if}
+				</Card.Content>
+			{/if}
+		</Card.Root>
+		<Card.Root size="sm" class="gap-2">
+			<Card.Content class="grid min-w-0 gap-3">
+				<Card.Root size="sm" class="gap-2 py-2 shadow-none">
+					<Card.Header class="flex items-center justify-between gap-2">
+						<Card.Title class="flex items-center gap-2">
+							<SlidersHorizontal class="size-4" />{m.creator_rules()}
+						</Card.Title>
+						<Card.Action>{@render restrictions(true)}</Card.Action>
+					</Card.Header>
+					<Card.Content class="text-muted-foreground">
+						{switches
+							.filter(([key]) => rules?.[key] ?? (key === 'chair' || key === 'wall'))
+							.map(([, label]) => label())
+							.concat(
+								rules && !rules.wall ? [m.batch_no_wall()] : [],
+								rules && !rules.chair ? [m.batch_no_chair()] : []
+							)
+							.join(' · ')}
+					</Card.Content>
+				</Card.Root>
+				<Collapsible.Root>
+					<Collapsible.Trigger>
+						{#snippet child({ props })}
+							<Button
+								{...props}
+								data-timing
+								class="group h-auto w-full justify-start py-2 text-left whitespace-normal"
+								variant="secondary"
+							>
+								<Timer data-icon="inline-start" /><span class="flex-1">
+									{'rounds' in plan.repeat
+										? plan.repeat.rounds === 1
+											? m.creator_round()
+											: m.dashboard_rounds({ n: plan.repeat.rounds })
+										: clock(plan.repeat.duration)} · {m.creator_timing({
+										work: plan.trainer.work,
+										rest: plan.rest
+									})}
+								</span><ChevronDown data-icon="inline-end" class="group-aria-expanded:rotate-180" />
+							</Button>
+						{/snippet}
+					</Collapsible.Trigger>
+					<Collapsible.Content>
+						<div class="grid min-w-0 gap-4 py-3">{@render timing()}</div>
+					</Collapsible.Content>
+				</Collapsible.Root>
+			</Card.Content>
+		</Card.Root>
+		<Card.Root size="sm">
+			<Card.Content class="px-2 sm:px-4">
+				<div
+					class="grid min-w-0 divide-y"
+					use:dragHandleZone={{ items: plan.rows, flipDurationMs: 0 }}
+					onconsider={reorder}
+					onfinalize={reorder}
+				>
+					{#each plan.rows as r, i (r.id)}
+						{@const s = r.step}
+						<div
+							data-row={r.id}
+							class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1 px-1 py-2 sm:gap-3 sm:px-3"
+						>
+							<button
+								use:dragHandle
+								class="flex cursor-grab flex-col items-center text-xs text-muted-foreground"
+								aria-label={m.setup_reorder_label({ n: i + 1 })}
+							>
+								<GripVertical class="size-4" />{String(i + 1).padStart(2, '0')}
+							</button>
+							<button
+								class="min-h-11 text-left font-medium wrap-anywhere hover:underline"
+								data-movement
+								onclick={() => ('rest' in s ? open('target', i) : pick(i))}
+							>
+								{title(s)}
+							</button>
+							<Button
+								variant="outline"
+								data-target
+								class="h-auto max-w-28 whitespace-normal"
+								onclick={() => open('target', i)}
+							>
+								{target(s)}
+							</Button>
+							<DropdownMenu.Root>
+								<DropdownMenu.Trigger>
+									{#snippet child({ props })}
+										<Button
+											{...props}
+											size="icon"
+											variant="ghost"
+											aria-label={m.creator_actions({ n: i + 1 })}
+										>
+											<Ellipsis />
+										</Button>
+									{/snippet}
+								</DropdownMenu.Trigger>
+								<DropdownMenu.Content
+									align="end"
+									class="w-max max-w-[90vw]"
+									onCloseAutoFocus={(event: Event) => {
+										if (panel === 'rest') event.preventDefault();
+									}}
+								>
+									<DropdownMenu.Group>
+										{#if 'exercise' in s}<DropdownMenu.Item
+												onSelect={() => {
+													open('rest', i);
+													trigger = document.querySelector(
+														`[data-row="${r.id}"] [aria-haspopup="menu"]`
+													);
+												}}
+											>
+												<Coffee />{m.creator_after()}
+											</DropdownMenu.Item>{/if}
+										<DropdownMenu.Item disabled={i === 0} onSelect={() => move(i, -1)}>
+											<ArrowUp />{m.creator_up()}
+										</DropdownMenu.Item>
+										<DropdownMenu.Item
+											disabled={i === plan.rows.length - 1}
+											onSelect={() => move(i, 1)}
+										>
+											<ArrowDown />{m.creator_down()}
+										</DropdownMenu.Item>
+										<DropdownMenu.Item
+											onSelect={() => {
+												plan.rows.splice(i + 1, 0, row($state.snapshot(s)));
+												commit();
+											}}
+										>
+											<Copy />{m.creator_duplicate()}
+										</DropdownMenu.Item>
+									</DropdownMenu.Group>
+									<DropdownMenu.Separator />
+									<DropdownMenu.Group>
+										<DropdownMenu.Item
+											variant="destructive"
+											onSelect={() => {
+												plan.rows.splice(i, 1);
+												commit();
+											}}
+										>
+											<Trash2 />{m.planner_remove()}
+										</DropdownMenu.Item>
+									</DropdownMenu.Group>
+								</DropdownMenu.Content>
+							</DropdownMenu.Root>
+							{#if 'exercise' in s && s.after !== undefined && plan.rows[i + 1] && 'exercise' in plan.rows[i + 1].step}<button
+									class="col-span-3 col-start-2 text-left text-sm text-muted-foreground"
+									onclick={() => open('rest', i)}
+								>
+									{m.setup_rest()} · {m.setup_s({ n: s.after })}
+								</button>{/if}
+							{#if 'exercise' in s && !poolFor(s, rules).length}<button
+									class="col-span-3 col-start-2 text-left text-sm text-destructive underline"
+									onclick={() => (rulesOpen = true)}
+								>
+									{m.creator_conflict()}
+								</button>{/if}
+						</div>
+					{/each}
+				</div>
+			</Card.Content>
+			<Card.Footer class="flex-wrap gap-2">
+				{@render add()}
+				<Button
+					variant="outline"
+					size="lg"
+					onclick={() => {
+						plan.rows.push(row({ rest: 15 }));
+						commit();
+						open('target', plan.rows.length - 1);
+					}}
+				>
+					<Coffee data-icon="inline-start" />{m.setup_add_rest()}
+				</Button>
+			</Card.Footer>
+		</Card.Root>
 	</section>
 {/if}
 {#if picker}<BatchPicker
@@ -489,6 +668,48 @@
 		/><Field.Description>{m.creator_public()}</Field.Description>
 	</Field.Field>
 {/snippet}
+{#snippet timing()}
+	<LocalizedSelect
+		label={m.setup_repeat()}
+		options={[
+			{ value: 'rounds', label: m.setup_rounds() },
+			{ value: 'duration', label: m.setup_time() }
+		]}
+		value={'rounds' in plan.repeat ? 'rounds' : 'duration'}
+		onchange={(v) => {
+			plan.repeat = v === 'rounds' ? { rounds: 1 } : { duration: 120 };
+			commit();
+		}}
+	/>
+	{#if 'rounds' in plan.repeat}<QuickCounter
+			label={m.setup_rounds()}
+			max={Number.MAX_SAFE_INTEGER}
+			bind:value={
+				() => ('rounds' in plan.repeat ? plan.repeat.rounds : 1),
+				(rounds: number) => {
+					plan.repeat = { rounds };
+					commit();
+				}
+			}
+		/>
+	{:else}{@render ruler(
+			m.setup_time(),
+			plan.repeat.duration,
+			(duration) => (plan.repeat = { duration }),
+			1,
+			3600,
+			true
+		)}{/if}
+	{@render ruler(m.creator_work(), plan.trainer.work, (n) => defaultWork(plan, n))}
+	{@render ruler(m.setup_auto(), plan.rest, (n) => (plan.rest = n), 0, 600)}
+	{#if 'duration' in plan.repeat || plan.repeat.rounds > 1}{@render ruler(
+			m.setup_round_rest(),
+			plan.roundRest ?? plan.rest,
+			(n) => (plan.roundRest = n),
+			0,
+			600
+		)}{/if}
+{/snippet}
 <Dialog.Root
 	open={!!panel || preview}
 	onOpenChange={(v) => {
@@ -514,47 +735,6 @@
 			<Button data-testid="trainer-test" disabled={$updateLocked || !encoded} onclick={test}>
 				<Play data-icon="inline-start" />{m.planner_test()}
 			</Button>
-		{:else if panel === 'timing'}
-			<LocalizedSelect
-				label={m.setup_repeat()}
-				options={[
-					{ value: 'rounds', label: m.setup_rounds() },
-					{ value: 'duration', label: m.setup_time() }
-				]}
-				value={'rounds' in plan.repeat ? 'rounds' : 'duration'}
-				onchange={(v) => {
-					plan.repeat = v === 'rounds' ? { rounds: 1 } : { duration: 120 };
-					commit();
-				}}
-			/>
-			{#if 'rounds' in plan.repeat}<QuickCounter
-					label={m.setup_rounds()}
-					max={Number.MAX_SAFE_INTEGER}
-					bind:value={
-						() => ('rounds' in plan.repeat ? plan.repeat.rounds : 1),
-						(rounds: number) => {
-							plan.repeat = { rounds };
-							commit();
-						}
-					}
-				/>
-			{:else}{@render ruler(
-					m.setup_time(),
-					plan.repeat.duration,
-					(duration) => (plan.repeat = { duration }),
-					1,
-					3600,
-					true
-				)}{/if}
-			{@render ruler(m.creator_work(), plan.trainer.work, (n) => defaultWork(plan, n))}
-			{@render ruler(m.setup_auto(), plan.rest, (n) => (plan.rest = n), 0, 600)}
-			{#if 'duration' in plan.repeat || plan.repeat.rounds > 1}{@render ruler(
-					m.setup_round_rest(),
-					plan.roundRest ?? plan.rest,
-					(n) => (plan.roundRest = n),
-					0,
-					600
-				)}{/if}
 		{:else if panel === 'target' && step}
 			{#if 'exercise' in step && !('filter' in step || 'group' in step)}
 				<LocalizedSelect
@@ -628,55 +808,6 @@
 			>
 				{m.creator_default()}
 			</Button>
-		{:else if panel === 'actions' && step}
-			{#if 'exercise' in step}<Button
-					variant="outline"
-					class="h-auto whitespace-normal"
-					onclick={() => open('rest', index)}
-				>
-					{m.creator_after()}
-				</Button>{/if}
-			<Button variant="outline" disabled={!index} onclick={() => move(-1)}>{m.creator_up()}</Button>
-			<Button variant="outline" disabled={index === plan.rows.length - 1} onclick={() => move(1)}>
-				{m.creator_down()}
-			</Button>
-			<Button
-				variant="outline"
-				onclick={() => {
-					plan.rows.splice(index + 1, 0, row($state.snapshot(plan.rows[index].step)));
-					change();
-				}}
-			>
-				{m.creator_duplicate()}
-			</Button>
-			<Button
-				variant="destructive"
-				onclick={() => {
-					plan.rows.splice(index, 1);
-					change();
-				}}
-			>
-				{m.planner_remove()}
-			</Button>
-		{:else if panel === 'more'}
-			<Button variant="outline" onclick={shuffle}>{m.home_shuffle()}</Button>
-			<Button
-				variant="outline"
-				onclick={() => {
-					plan.rows.push(row({ rest: 15 }));
-					commit();
-					open('target', plan.rows.length - 1);
-				}}
-			>
-				{m.setup_add_rest()}
-			</Button>
-			{#if previous.length}<Button
-					variant="outline"
-					class="h-auto whitespace-normal"
-					onclick={() => open('previous')}
-				>
-					{m.creator_previous()}
-				</Button>{/if}
 		{:else if panel === 'swap' && proposed}
 			<p>{m.creator_change({ target: target(proposed) })}</p>
 			<Button
@@ -722,34 +853,22 @@
 					</div>
 				</div>
 			{/each}
-		{:else if panel === 'rules'}
-			{#each switches as [key, label] (key)}
-				<Field.Field orientation="horizontal">
-					<Field.Label for={key}>{label()}</Field.Label><Switch
-						id={key}
-						checked={rules?.[key] ?? (key === 'chair' || key === 'wall')}
-						onCheckedChange={(v: boolean) => {
-							plan.trainer.restrictions = normalizeFilter({
-								wall: true,
-								chair: true,
-								...rules,
-								[key]: v
-							});
-							commit();
-						}}
-					/>
-				</Field.Field>
-			{/each}
-		{:else if panel === 'share' || panel === 'name'}
+		{:else if panel === 'name'}
 			{@render fields()}
-			{#if panel === 'share'}{#if encoded}{@render qrCode(link)}{:else}<p role="alert">
-						{m.setup_too_long()}
-					</p>{/if}{/if}
 		{/if}
-		{#if panel && ['name', 'timing', 'rules', 'target', 'rest'].includes(panel)}<Button
-				onclick={close}
-			>
+		{#if panel && ['name', 'target', 'rest'].includes(panel)}<Button onclick={close}>
 				{m.setup_done()}
 			</Button>{/if}
 	</Dialog.Content>
 </Dialog.Root>
+
+<style>
+	[data-row]:global(#dnd-action-dragged-el) {
+		/* The drag library copies the source row's computed styles inline. */
+		background: var(--card) !important;
+		color: var(--card-foreground);
+		border: 1px solid var(--border) !important;
+		border-radius: var(--radius) !important;
+		box-shadow: var(--shadow-lg, 0 10px 24px rgb(0 0 0 / 20%));
+	}
+</style>

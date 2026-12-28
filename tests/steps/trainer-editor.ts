@@ -7,10 +7,10 @@ import { decodeWorkout, normalizeFilter } from '../../src/lib/workout';
 const { Given, When, Then } = createBdd();
 When('I test four exercises for two rounds and return with Back', async ({ page }) => {
 	await page.getByRole('button', { name: 'Step 2 actions' }).click();
-	await page.getByText('Duplicate', { exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Duplicate' }).click();
 	await page.locator('[data-timing]').click();
 	await page.getByRole('button', { name: 'Rounds: increase' }).click();
-	await page.keyboard.press('Escape');
+	await page.locator('[data-timing]').click();
 	await page.getByTestId('trainer-preview').click();
 	await page.getByTestId('trainer-test').click();
 	await expect(page.getByTestId('stage')).toBeVisible();
@@ -21,14 +21,14 @@ Then('I can undo the rounds and adapt an independent copy', async ({ page }) => 
 	await expect(page.locator('[data-timing]')).toContainText('2 rounds');
 	await page.keyboard.press('Control+z');
 	await expect(page.locator('[data-timing]')).toContainText('1 round');
-	await page.getByText('Share workout', { exact: true }).click();
+	await page.getByRole('button', { name: 'Your circuit', exact: true }).click();
 	await page.locator('textarea').fill('Private reminder');
 	await page.keyboard.press('Escape');
-	await page.getByText('New workout', { exact: true }).click();
+	await page.getByRole('button', { name: 'New workout' }).click();
 	await page.getByText('Use a previous workout', { exact: true }).click();
 	await page.getByText('Duplicate', { exact: true }).click();
 	await expect(page.locator('[data-row]')).toHaveCount(4);
-	await page.getByText('Share workout', { exact: true }).click();
+	await page.getByRole('button', { name: 'Your circuit', exact: true }).click();
 	await expect(page.locator('textarea')).toHaveValue('');
 	expect(
 		await page.evaluate(() =>
@@ -57,16 +57,30 @@ Then('I can undo and redo the batch and change timing', async ({ page }) => {
 	const summary = page.locator('[data-circuit-summary]');
 	await expect(movements).toHaveText(['March in place', 'Squat', 'Side steps']);
 	await expect(summary).toContainText('2:00');
+	await page.getByRole('button', { name: 'This workout' }).click();
+	const quiet = page.getByRole('menuitemcheckbox', { name: 'No jumping' });
+	await quiet.click();
+	await expect(quiet).toBeChecked();
+	await quiet.click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Add rest' }).click();
+	await expect(page.getByRole('dialog').getByRole('slider')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(movements.last()).toHaveText('Rest');
+	for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
 	await page.keyboard.press('Control+z');
 	await expect(movements).toHaveCount(0);
 	await page.keyboard.press('Control+Shift+z');
 	await expect(movements).toHaveCount(3);
 	await page.locator('[data-timing]').click();
+	await expect(page.locator('[data-timing]')).toHaveAttribute('aria-expanded', 'true');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Rounds: increase' }).click();
 	await expect(summary).toContainText('4:15');
-	await page.keyboard.press('Escape');
+	await page.locator('[data-timing]').click();
 	await page.getByRole('button', { name: 'Step 2 actions' }).click();
-	await page.getByText('Rest after this exercise').click();
+	await expect(page.getByRole('menuitem').locator('svg')).toHaveCount(5);
+	await page.getByRole('menuitem', { name: 'Rest after this exercise' }).click();
 	const slider = page.getByRole('slider');
 	for (let i = 0; i < 30; i++) await slider.press('ArrowRight');
 	await expect(summary).toContainText('5:15');
@@ -74,7 +88,7 @@ Then('I can undo and redo the batch and change timing', async ({ page }) => {
 	await page.locator('[data-timing]').click();
 	await page.getByRole('slider', { name: 'Rest between rounds' }).press('Home');
 	await expect(summary).toContainText('5:00');
-	await page.keyboard.press('Escape');
+	await page.locator('[data-timing]').click();
 });
 Then('preview and browser Back preserve the changed circuit', async ({ page }) => {
 	await page.getByTestId('trainer-preview').click();
@@ -107,8 +121,12 @@ Then('both rules survive reload and link delivery', async ({ page, browser }) =>
 	await page.locator('#filter-quiet').click();
 	await page.keyboard.press('Escape');
 	await page.context().grantPermissions(['clipboard-write', 'clipboard-read']);
-	await page.getByText('Share workout', { exact: true }).click();
+	await page.getByRole('button', { name: 'Your circuit', exact: true }).click();
 	await page.locator('textarea').fill('Rustig aan! é');
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Share workout' }).click();
+	await expect(page.getByRole('menuitem')).toHaveCount(4);
+	await expect(page.getByRole('menu').locator('input,textarea')).toHaveCount(0);
 	await page.getByText('Copy workout link').click();
 	const url = await page.evaluate(() => navigator.clipboard.readText());
 	const downloading = page.waitForEvent('download');
