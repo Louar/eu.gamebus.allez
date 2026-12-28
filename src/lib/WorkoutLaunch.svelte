@@ -14,7 +14,7 @@
 	import { name } from '#lib/words.js';
 	import { encodeWorkout, type Workout } from '#lib/workout.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
-	import { applyOverrides, preferredModel, remember } from '#lib/preferences.js';
+	import { applyOverrides, preferences, preferredModel, remember } from '#lib/preferences.js';
 	import { recommendation, readChoices, setDraft } from '#lib/today.js';
 	import { scheduledIntent } from '#lib/planning.js';
 	import { plannedSeconds } from '#lib/calendar.js';
@@ -44,6 +44,7 @@
 	let model = $state<'mediapipe' | 'movenet'>('mediapipe');
 	let cameraId = $state('');
 	let embedded = $state(false);
+	let trainerTest = $state(false);
 	let fromGoal = $state(false);
 	let quick = $state(false);
 	let cameraEnabled = $state(true);
@@ -57,11 +58,11 @@
 	function changePreference(key: 'camera' | 'sound', value: boolean) {
 		if (key === 'camera') cameraEnabled = value;
 		else sound = value;
-		if (embedded) return;
+		if (embedded || trainerTest) return;
 		if (page.url.searchParams.has(key)) updateQuery(key, value ? '1' : '0');
 	}
 	function toggleCamera(value: boolean) {
-		if (!embedded) remember('camera', value);
+		if (!embedded && !trainerTest) remember('camera', value);
 		changePreference('camera', value);
 	}
 	function changeModel(value: 'mediapipe' | 'movenet') {
@@ -71,38 +72,46 @@
 	function updateQuery(key: string, value: string) {
 		const url = new URL(page.url.href);
 		url.searchParams.set(key, value);
-		replaceState(url, page.state);
+		// page.url already includes the deployment base; only its query changed.
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void replaceState(url, page.state);
 	}
 	let sound = $state(true);
 	let plannerPath = $derived(
-		workout
-			? (`workouts/create/${encodeWorkout(workout)}/?model=${model}&sound=${sound ? '1' : '0'}` as const)
-			: ('/' as const)
+		workout?.trainer && page.params.workout
+			? (`workouts/create/${page.params.workout}/` as const)
+			: workout
+				? (`workouts/create/${encodeWorkout(workout)}/?model=${model}&sound=${sound ? '1' : '0'}` as const)
+				: ('/' as const)
 	);
 
 	afterNavigate(({ type, from }) => {
 		const current = ++generation;
 		embedded = window.parent !== window;
+		trainerTest = !embedded && page.state.trainerTest === true;
 		unsubscribe?.();
 		document.documentElement.lang = getLocale();
 		const params = page.url.searchParams;
-		const requested = !embedded && page.params.workout ? params.get('plan') : null;
+		const requested = !embedded && !trainerTest && page.params.workout ? params.get('plan') : null;
 		// Old calendar links must not turn a disabled camera or audio back on.
 		const overrides = new SvelteURLSearchParams(params.toString());
 		if (requested) {
 			for (const key of ['camera', 'sound']) if (overrides.get(key) !== '0') overrides.delete(key);
 		}
-		const choices = applyOverrides(overrides);
+		const choices = trainerTest ? $preferences : applyOverrides(overrides);
 		planId = undefined;
-		intent = !embedded && !requested ? page.state.intent : undefined;
+		intent = !embedded && !trainerTest && !requested ? page.state.intent : undefined;
 		substitution = '';
 		blocked = false;
 		const encoded = page.params.workout;
 		invalid = false;
 		entered = false;
 		workout = null;
-		quick = !embedded && (params.get('quick') === '1' || (!encoded && !params.has('workout')));
-		fromGoal = type === 'goto' && from?.route.id === '/goals';
+		quick =
+			!trainerTest &&
+			!embedded &&
+			(params.get('quick') === '1' || (!encoded && !params.has('workout')));
+		fromGoal = !trainerTest && type === 'goto' && from?.route.id === '/goals';
 		const fromPlanner =
 			type === 'goto' &&
 			(from?.route.id === '/' || from?.route.id === '/workouts/create/[[workout]]');
@@ -113,6 +122,7 @@
 			const launch = launchSettings(params, fallback, { sound: choices.sound, ...host });
 			invalid = launch.error;
 			workout = invalid ? null : launch.workout;
+			if (workout?.trainer && !requested) quick = false;
 			if (workout && fromGoal && !intent)
 				intent = { origin: 'goal', seconds: plannedSeconds(workout), routine: routineKey(workout) };
 			if (workout && requested) {
@@ -142,7 +152,10 @@
 			} else ready();
 		};
 		// Planner navigation already carries its compiled (and possibly edited) circuit.
-		if (requested && encoded) {
+		if (trainerTest) {
+			if (!encoded) invalid = true;
+			else configure({}, true);
+		} else if (requested && encoded) {
 			quick = true;
 			void getPlan(requested)
 				.then(async (plan) => {
@@ -222,17 +235,18 @@
 	{#if workout && entered}
 		{#key workout}
 			<Live
+				{trainerTest}
 				{planId}
 				launchIntent={intent}
 				onretry={(next: Workout) => {
 					planId = undefined;
 					intent = { origin: 'unknown', seconds: plannedSeconds(next), routine: routineKey(next) };
 					workout = next;
-					replaceState(resolve(`workouts/${encodeWorkout(next)}/?quick=1`), { intent });
+					void replaceState(resolve(`workouts/${encodeWorkout(next)}/?quick=1`), { intent });
 				}}
 				{workout}
 				{model}
-				onactivity={embed.onactivity}
+				onactivity={trainerTest ? undefined : embed.onactivity}
 				bind:cameraId
 				bind:sound={() => sound, (value: boolean) => changePreference('sound', value)}
 				bind:cameraEnabled={() => cameraEnabled, toggleCamera}
@@ -240,6 +254,7 @@
 				{quick}
 				{fromGoal}
 				onexit={(returnToGoal, completed) => {
+					if (trainerTest) return window.history.back();
 					if (quick || completed) return void goto(resolve('/'));
 					if (!returnToGoal) return void goto(resolve(plannerPath));
 					Object.assign(quickChoices, { model, sound });
@@ -249,7 +264,7 @@
 		{/key}
 	{:else if workout || invalid}
 		<section class="mx-auto max-w-[38rem] px-3 py-6" data-testid="workout-preview">
-			{#if workout}
+			{#if workout && !trainerTest}
 				{@render preview(
 					workout,
 					!embedded && !page.url.searchParams.has('plan') && !blocked,
@@ -259,7 +274,7 @@
 			{/if}
 			<Card.Root class="mx-auto w-full max-w-xl rounded-3xl">
 				<Card.Header>
-					{#if workout}
+					{#if workout && !trainerTest}
 						<Card.Action class="flex flex-wrap justify-end gap-2">
 							<Button
 								variant="ghost"
@@ -304,7 +319,11 @@
 					</Card.Content>{/if}
 				<Card.Footer class="flex w-full  flex-col gap-3">
 					<div class="flex w-full flex-wrap justify-between gap-3 md:flex-nowrap">
-						{#if !embedded}
+						{#if trainerTest}
+							<Button size="lg" variant="outline" onclick={() => window.history.back()}>
+								<ArrowLeft data-icon="inline-start" />{m.back_setup()}
+							</Button>
+						{:else if !embedded}
 							<Button
 								size="lg"
 								class="w-full md:w-fit"

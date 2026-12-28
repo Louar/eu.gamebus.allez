@@ -1,4 +1,4 @@
-import { randomWorkout, workoutDefaults } from './minimal-workout.ts';
+import { quickLimits, randomWorkout, workoutDefaults } from './minimal-workout.ts';
 import {
 	filteredExercises,
 	groups,
@@ -6,6 +6,7 @@ import {
 	members,
 	metadata,
 	muscleGroups,
+	setupOrder,
 	type ExerciseFilter,
 	type Group,
 	type Intensity
@@ -19,7 +20,9 @@ import {
 	type TrackingUpdate
 } from './motion.ts';
 
-type ExerciseStep = { exercise: ExerciseId } & (
+export { normalizeFilter } from './exercise-categories.ts';
+
+type ExerciseStep = { exercise: ExerciseId; after?: number; inherit?: boolean } & (
 	{ reps: number } | { hold: number } | { duration: number; group?: Group; filter?: ExerciseFilter }
 );
 export type Step = ExerciseStep | { rest: number };
@@ -28,6 +31,7 @@ export type Workout = {
 	rest?: number;
 	roundRest?: number;
 	intensity?: Intensity;
+	trainer?: { work: number; name: string; message: string; restrictions?: ExerciseFilter };
 	steps: Step[];
 	repeat?: { rounds: number } | { duration: number };
 };
@@ -82,53 +86,116 @@ function parseFilter(raw: unknown): ExerciseFilter {
 	return filter;
 }
 
-export function parseWorkout(raw: unknown): Workout {
+type Selector = { group: Group } | { filter: ExerciseFilter };
+
+function candidates(step: Step | Selector, restrictions?: ExerciseFilter): ExerciseId[] {
+	if ('rest' in step) return [];
+	const pool =
+		'filter' in step && step.filter
+			? filteredExercises(step.filter)
+			: 'group' in step && step.group
+				? [...members[step.group]]
+				: 'exercise' in step
+					? [step.exercise]
+					: [];
+	if (!restrictions) return pool;
+	const allowed = filteredExercises(restrictions);
+	return pool.filter((id) => allowed.includes(id));
+}
+
+export function poolFor(step: Step, restrictions?: ExerciseFilter): ExerciseId[] {
+	return candidates(step, restrictions);
+}
+
+function parseTrainer(raw: unknown): NonNullable<Workout['trainer']> {
+	if (
+		!record(raw, ['work', 'name', 'message', 'restrictions']) ||
+		typeof raw.name !== 'string' ||
+		typeof raw.message !== 'string'
+	)
+		invalid();
+	return {
+		work: integer(raw.work),
+		name: raw.name,
+		message: raw.message,
+		...('restrictions' in raw ? { restrictions: parseFilter(raw.restrictions) } : {})
+	};
+}
+
+function drawIndex(draw: () => number, length: number) {
+	const value = draw();
+	if (!Number.isFinite(value) || value < 0 || value >= 1 || !length) invalid();
+	return Math.floor(value * length);
+}
+
+export function parseWorkout(raw: unknown, draw = Math.random): Workout {
 	if (
 		record(raw, ['v', 'steps', 'rounds', 'rest']) &&
 		!Array.isArray(raw.steps) &&
 		(!('v' in raw) || raw.v === 1)
 	) {
-		return randomWorkout(
-			'steps' in raw ? integer(raw.steps) : undefined,
-			'rounds' in raw ? integer(raw.rounds) : undefined,
-			'rest' in raw ? integer(raw.rest, 0) : undefined
+		const count = 'steps' in raw ? integer(raw.steps) : workoutDefaults.steps;
+		const rounds = 'rounds' in raw ? integer(raw.rounds) : workoutDefaults.rounds;
+		const rest = 'rest' in raw ? integer(raw.rest, 0) : workoutDefaults.rest;
+		if (draw === Math.random) return randomWorkout(count, rounds, rest);
+		// The legacy shorthand generator uses global randomness. For injected reads,
+		// sample without replacement (the shorthand limit fits in one catalog).
+		if (count > quickLimits.count) invalid();
+		const pool = [...exercises];
+		const selected = Array.from(
+			{ length: count },
+			() => pool.splice(drawIndex(draw, pool.length), 1)[0]
 		);
+		const steps = setupOrder(selected).map((exercise): Step =>
+			exercise === 'plank' || exercise === 'squat-hold'
+				? { exercise, hold: 15 }
+				: { exercise, reps: exercise === 'burpee' ? 4 : 8 }
+		);
+		return { v: 1, rest, repeat: { rounds }, steps };
 	}
 	if (
-		!record(raw, ['v', 'rest', 'roundRest', 'intensity', 'steps', 'repeat']) ||
+		!record(raw, ['v', 'rest', 'roundRest', 'intensity', 'steps', 'repeat', 'trainer']) ||
 		raw.v !== 1 ||
 		!Array.isArray(raw.steps)
 	)
 		invalid();
+	const trainer = 'trainer' in raw ? parseTrainer(raw.trainer) : undefined;
 	const steps = Array.from(raw.steps, (s: unknown): Step => {
 		if (record(s, ['rest'])) return { rest: integer(s.rest) };
+		if (!record(s, ['exercise', 'reps', 'hold', 'duration', 'group', 'filter', 'after', 'inherit']))
+			invalid();
+		const options: { after?: number; inherit?: boolean } = {};
+		if ('after' in s) options.after = integer(s.after, 0);
+		if ('inherit' in s) {
+			if (typeof s.inherit !== 'boolean') invalid();
+			options.inherit = s.inherit;
+		}
+		if (['reps', 'hold', 'duration'].filter((key) => key in s).length !== 1) invalid();
 		// Links carry a selector; a parsed row keeps its draw through preview and tracking.
-		if (record(s, ['group', 'filter', 'duration', 'exercise']) && ('group' in s || 'filter' in s)) {
+		if ('group' in s || 'filter' in s) {
 			if ('group' in s && 'filter' in s) invalid();
+			const duration = integer(s.duration);
 			const selector =
 				'filter' in s
 					? { filter: parseFilter(s.filter) }
 					: { group: groups.find((group) => group === s.group) ?? invalid() };
-			const pool = selector.filter ? filteredExercises(selector.filter) : members[selector.group];
+			const pool = candidates(selector, trainer?.restrictions);
 			if (!pool.length) invalid();
 			const exercise =
-				'exercise' in s
-					? (s.exercise as ExerciseId)
-					: pool[Math.floor(Math.random() * pool.length)];
+				'exercise' in s ? (s.exercise as ExerciseId) : pool[drawIndex(draw, pool.length)];
 			if (!pool.includes(exercise)) invalid();
-			return { exercise, ...selector, duration: integer(s.duration) };
+			return { exercise, ...selector, duration, ...options };
 		}
+		const exercise = s.exercise as ExerciseId;
 		if (
-			!record(s, ['exercise', 'reps', 'hold', 'duration']) ||
-			Object.keys(s).length !== 2 ||
-			!exercises.includes(s.exercise as ExerciseId)
+			!exercises.includes(exercise) ||
+			(trainer?.restrictions && !filteredExercises(trainer.restrictions).includes(exercise))
 		)
 			invalid();
-		const exercise = s.exercise as ExerciseId;
 		const isStatic = exercise === 'plank' || exercise === 'squat-hold';
-		if ('duration' in s) return { exercise, duration: integer(s.duration) };
-		if ('reps' in s && !isStatic) return { exercise, reps: integer(s.reps) };
-		if ('hold' in s && isStatic) return { exercise, hold: integer(s.hold) };
+		if ('duration' in s) return { exercise, duration: integer(s.duration), ...options };
+		if ('reps' in s && !isStatic) return { exercise, reps: integer(s.reps), ...options };
+		if ('hold' in s && isStatic) return { exercise, hold: integer(s.hold), ...options };
 		return invalid();
 	});
 	if (!steps.some((s) => 'exercise' in s)) invalid();
@@ -138,6 +205,7 @@ export function parseWorkout(raw: unknown): Workout {
 		steps
 	};
 	if ('roundRest' in raw) workout.roundRest = integer(raw.roundRest, 0);
+	if (trainer) workout.trainer = trainer;
 	if ('intensity' in raw) {
 		const intensity = intensities.find((level) => level === raw.intensity);
 		if (!intensity) invalid();
@@ -158,18 +226,22 @@ export function restBefore(
 	index: number
 ) {
 	if (index === 0 && roundRest !== undefined) return roundRest;
-	return 'exercise' in steps[index] && 'exercise' in steps[index ? index - 1 : steps.length - 1]
-		? rest
-		: 0;
+	const previous = steps[index ? index - 1 : steps.length - 1];
+	if ('rest' in steps[index] || 'rest' in previous) return 0;
+	return index === 0 ? rest : (previous.after ?? rest);
 }
 
 /** Replay and calendar links keep the selected exercises rather than redrawing them. */
 export function exactWorkout(workout: Workout): Workout {
 	return {
 		...workout,
-		steps: workout.steps.map((s) =>
-			'group' in s || 'filter' in s ? { exercise: s.exercise, duration: s.duration } : s
-		)
+		steps: workout.steps.map((s) => {
+			if (!('group' in s || 'filter' in s)) return s;
+			const fixed = { ...s };
+			delete fixed.group;
+			delete fixed.filter;
+			return fixed;
+		})
 	};
 }
 
@@ -179,18 +251,64 @@ function base64url(bytes: Uint8Array): string {
 		.replaceAll('/', '_')
 		.replace(/=+$/, '');
 }
+// Wire v2 abbreviates field names, never user text or catalog IDs. Keep this table stable.
+const shortKeys = new Map(
+	Object.entries({
+		v: 'v',
+		rest: 'r',
+		roundRest: 'R',
+		steps: 's',
+		repeat: 'p',
+		rounds: 'n',
+		intensity: 'i',
+		trainer: 't',
+		name: 'N',
+		work: 'w',
+		message: 'm',
+		restrictions: 'x',
+		exercise: 'e',
+		duration: 'd',
+		reps: 'c',
+		hold: 'h',
+		group: 'g',
+		filter: 'f',
+		after: 'a',
+		inherit: 'I',
+		standing: 'S',
+		quiet: 'q',
+		easy: 'E',
+		wall: 'W',
+		chair: 'C',
+		excludedGroups: 'G',
+		excludedExercises: 'X'
+	})
+);
+const longKeys = new Map([...shortKeys].map(([key, code]) => [code, key]));
+
+function remap(value: unknown, keys: Map<string, string>): unknown {
+	if (Array.isArray(value)) return value.map((item) => remap(item, keys));
+	if (!value || typeof value !== 'object') return value;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, item]) => [keys.get(key) ?? invalid(), remap(item, keys)])
+	);
+}
+
 export function encodeWorkout(workout: Workout): string {
 	const plan = parseWorkout(workout);
 	const steps = plan.steps.map((s) => {
-		if ('group' in s) return { group: s.group, duration: s.duration };
-		if ('filter' in s) return { filter: s.filter, duration: s.duration };
+		if ('group' in s || 'filter' in s) {
+			const selector: Partial<typeof s> = { ...s };
+			delete selector.exercise;
+			return selector;
+		}
 		return s;
 	});
-	const bytes = new TextEncoder().encode(JSON.stringify({ ...plan, steps }));
+	const payload = plan.trainer ? remap({ ...plan, steps, v: 2 }, shortKeys) : { ...plan, steps };
+	const bytes = new TextEncoder().encode(JSON.stringify(payload));
 	if (Math.ceil((bytes.length * 4) / 3) > maxEncodedLength) invalid();
 	return base64url(bytes);
 }
-export function decodeWorkout(encoded: string): Workout {
+export function decodeWorkout(encoded: string, draw = Math.random): Workout {
 	if (
 		typeof encoded !== 'string' ||
 		!encoded.length ||
@@ -203,7 +321,28 @@ export function decodeWorkout(encoded: string): Workout {
 			c.charCodeAt(0)
 		);
 		if (base64url(bytes) !== encoded) invalid(); // Reject non-zero unused bits, too.
-		return parseWorkout(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+		const payload: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+		if (!payload || typeof payload !== 'object' || !('v' in payload) || payload.v !== 2)
+			return parseWorkout(payload, draw);
+		const plan = remap(payload, longKeys);
+		if (
+			!plan ||
+			typeof plan !== 'object' ||
+			!('trainer' in plan) ||
+			!('steps' in plan) ||
+			!Array.isArray(plan.steps)
+		)
+			invalid();
+		for (const step of plan.steps as unknown[]) {
+			if (
+				step &&
+				typeof step === 'object' &&
+				'exercise' in step &&
+				('group' in step || 'filter' in step)
+			)
+				invalid();
+		}
+		return parseWorkout({ ...plan, v: 1 }, draw);
 	} catch {
 		return invalid();
 	}
@@ -656,10 +795,11 @@ export class Session {
 			const steps: Step[] = [];
 			function append(block: Workout) {
 				return block.steps.map((step, i) => {
-					if (block.rest && i && 'exercise' in step && 'exercise' in block.steps[i - 1]) {
-						steps.push({ rest: block.rest });
-					}
-					return steps.push(step) - 1;
+					const rest = i && restBefore(block, i);
+					if (rest) steps.push({ rest });
+					const copy = { ...step };
+					if ('after' in copy) delete copy.after;
+					return steps.push(copy) - 1;
 				});
 			}
 			const indices = append(this.workout);

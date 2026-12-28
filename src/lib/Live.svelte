@@ -79,6 +79,7 @@
 	import ReferencePlayer from './ReferencePlayer.svelte';
 	let {
 		workout,
+		trainerTest: testing = false,
 		launchIntent,
 		onretry,
 		model: preferredModel,
@@ -93,6 +94,7 @@
 		quick
 	}: {
 		workout: Workout;
+		trainerTest?: boolean;
 		launchIntent?: WorkoutIntent;
 		onretry: (next: Workout) => void;
 		model: 'mediapipe' | 'movenet';
@@ -106,6 +108,8 @@
 		planId?: string;
 		quick: boolean;
 	} = $props();
+	// Teardown must still use this run's policy after navigation changes page state.
+	const trainerTest = untrack(() => testing);
 	const nl = getLocale() === 'nl';
 	let category = $state<Category>();
 	const manual = $state<Partial<Record<Category, Layout>>>({});
@@ -156,7 +160,11 @@
 	function workoutChoices() {
 		return { ...currentChoices(), intensity: workout.intensity };
 	}
-	let permitted = replacementOptions(workoutChoices());
+	const restrictions = untrack(() => workout.trainer?.restrictions);
+	const prescribed = restrictions && filteredExercises(restrictions);
+	let permitted = replacementOptions(workoutChoices()).filter(
+		(id) => !prescribed || prescribed.includes(id)
+	);
 	let swapping = $state(false),
 		exclusion = $state('');
 	let setupSeconds = $state(5);
@@ -200,7 +208,7 @@
 		() => sound && !paused && !gone && !document.hidden,
 		getLocale,
 		name,
-		() => $preferences.speech
+		() => (trainerTest ? sound : $preferences.speech)
 	);
 	let simulating = false;
 	const create = (plan: Workout) => {
@@ -294,7 +302,7 @@
 		return `${label} · ${row.before} → ${saved ? row.after : row.before}/${row.goal.minimumNrOfWorkouts} · ${range}`;
 	}
 	function activity(event: Parameters<ActivityListener>[0]) {
-		if (onactivity && !isPrototype()) onactivity(event, snapshot());
+		if (!trainerTest && onactivity && !isPrototype()) onactivity(event, snapshot());
 	}
 	function draft(): Draft {
 		return {
@@ -340,6 +348,7 @@
 			.catch((error) => console.warn('Could not save workout draft', error));
 	}
 	async function initialize() {
+		if (trainerTest) return begin();
 		canSave = recording();
 		recovery = campaign
 			? await loadDraft<Draft>().catch(() => undefined)
@@ -575,6 +584,7 @@
 		checkpoint();
 	}
 	function run(t: number) {
+		if (leaving) return;
 		if (breakSeconds !== undefined && !helpOpen && !panel)
 			breakSeconds = Math.max(0, Math.ceil(breakUntil - t));
 		if (paused || connecting || error) return;
@@ -762,6 +772,7 @@
 		checkpoint(true);
 	}
 	function avoid(id: ExerciseId) {
+		if (trainerTest) return;
 		const result = avoidExercise(id);
 		if (result !== 'unavailable') {
 			session.reject(id);
@@ -805,7 +816,13 @@
 		if (session.state === 'finished') return;
 		rescue = undefined;
 		const signals = session.signals;
-		if (!campaign && !signals.offered && signals.latest && breakSeconds === undefined) {
+		if (
+			!trainerTest &&
+			!campaign &&
+			!signals.offered &&
+			signals.latest &&
+			breakSeconds === undefined
+		) {
 			gentle = undefined;
 			if (signals.latest === 'gentle' && (session.circuitRemaining ?? 0) >= 60) {
 				const pool = replacementOptions({
@@ -880,6 +897,7 @@
 		recap(t + session.elapsed - before);
 	}
 	function finish() {
+		if (trainerTest) return leave();
 		panel = '';
 		audio.stop();
 		disconnect();
@@ -925,6 +943,7 @@
 		recap(endClock, true);
 	}
 	function recap(finishedAt = now(), confirmed = false) {
+		if (trainerTest) return leave();
 		if ((stage === 'summary' && !confirmed) || stage === 'finalizing') return;
 		if (!campaign) clearTemporary();
 		disconnect();
@@ -1099,6 +1118,7 @@
 		else stage = 'summary';
 	}
 	function leave() {
+		if (leaving) return;
 		leaving = true;
 		audio.stop();
 		disconnect();
@@ -1109,6 +1129,7 @@
 		if (!hidden) return;
 		pause();
 		audio.stop();
+		if (trainerTest) return;
 		checkpoint(true);
 		if (
 			(!canSave || session.state === 'ready' || extended) &&
@@ -1127,6 +1148,7 @@
 		}
 	}
 	beforeNavigate((navigation) => {
+		if (trainerTest) return;
 		if (leaving || summary || recovery || (session.state === 'ready' && stage !== 'countdown'))
 			return;
 		if (navigation.type === 'leave') {
@@ -1209,7 +1231,7 @@
 	</AlertDialog.Root>
 {/snippet}
 
-{#if isPrototype() && !campaign && !summary && !recovery && (stage !== 'loading' || connecting || error)}
+{#if isPrototype() && !trainerTest && !campaign && !summary && !recovery && (stage !== 'loading' || connecting || error)}
 	{@const label = m.studio_simulate_label()}
 	<Portal to="#prototype-action">
 		<div class="flex items-center pl-1">
@@ -1236,6 +1258,7 @@
 	data-view={dual ? layout : 'solo'}
 	class:immersive={!recovery && !summary}
 	data-testid="stage"
+	data-trainer-test={trainerTest || undefined}
 	data-stage={stage}
 	data-immersive="true"
 >
@@ -1613,6 +1636,9 @@
 							<Button class="min-h-11" variant="outline" onclick={() => void connect()}>
 								{m.retry()}
 							</Button>
+							{#if trainerTest}<Button variant="outline" onclick={leave}>
+									{m.back_setup()}
+								</Button>{/if}
 						</div>
 						<Collapsible.Root class="rounded-lg bg-muted">
 							<Collapsible.Trigger>
@@ -1667,12 +1693,13 @@
 					</div>{/if}
 			{/snippet}
 			{#snippet audioControl()}
-				<AudioModeButton bind:sound {campaign} onmodechange={audio.stop} />
+				<AudioModeButton bind:sound {campaign} localOnly={trainerTest} onmodechange={audio.stop} />
 			{/snippet}
 			{#snippet options()}
 				{#if panel === '' && breakSeconds === undefined}{@render workoutOptions()}{/if}
 			{/snippet}
 			<ReferencePlayer
+				onTestExit={trainerTest ? leave : undefined}
 				{feed}
 				{audioControl}
 				{instructions}
@@ -1771,7 +1798,9 @@
 						{#if !choices.suggestions.length}<Button variant="outline" onclick={() => skip()}>
 								{m.studio_skip()}
 							</Button>{/if}
-						{#if !exclusion}{@render avoidAction(activeId)}{:else}<p role="status">
+						{#if !trainerTest && !exclusion}{@render avoidAction(activeId)}{:else if exclusion}<p
+								role="status"
+							>
 								{exclusion}
 							</p>{/if}
 					{/if}

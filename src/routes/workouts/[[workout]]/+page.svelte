@@ -3,6 +3,7 @@
 	import WorkoutLaunch from '#lib/WorkoutLaunch.svelte';
 	import playerStyles from './player.css?raw';
 	import SetupCircuit from '#lib/SetupCircuit.svelte';
+	import CircuitSummary from '#lib/CircuitSummary.svelte';
 	import Demo from '#lib/Demo.svelte';
 	import { name, reps } from '#lib/words.js';
 	import { liveClock, duration } from '#lib/duration.js';
@@ -66,81 +67,89 @@
 			</span>
 		</div>
 	{/if}
-	<details class="plan group w-full rounded-2xl border bg-card text-card-foreground">
-		<summary
-			class="flex cursor-pointer list-none items-center gap-3 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden"
-		>
-			{m.studio_details()}
-			<span class="ml-auto text-sm text-muted-foreground">
-				{movements.length === 1 ? m.hero_one_exercise() : m.hero_exercises({ n: movements.length })}
-			</span>
-			<ChevronDown class="size-4 group-open:rotate-180" />
-		</summary>
-		<div class="flex flex-col gap-3 border-t p-4">
-			<dl class="flex flex-wrap justify-between gap-3 text-sm">
-				<div>
-					<dt class="text-muted-foreground">
-						{workout.repeat && 'duration' in workout.repeat ? m.setup_time() : m.setup_rounds()}
-					</dt>
-					<dd class="font-semibold">
-						{workout.repeat && 'duration' in workout.repeat
-							? duration(workout.repeat.duration)
-							: (workout.repeat?.rounds ?? 1)}
-					</dd>
-				</div>
-				<div>
-					<dt class="text-muted-foreground">{m.setup_auto()}</dt>
-					<dd class="font-semibold">{duration(workout.rest ?? 0)}</dd>
-				</div>
-				{#if workout.roundRest !== undefined}
-					<div>
-						<dt class="text-muted-foreground">{m.setup_round_rest()}</dt>
-						<dd class="font-semibold">{duration(workout.roundRest)}</dd>
-					</div>
-				{/if}
-			</dl>
-			<ol class="divide-y border-y">
-				{#each workout.steps as step, i (i)}
-					<li class="flex items-center gap-3 py-3">
-						<span class="font-mono text-sm text-primary" aria-hidden="true">
-							{String(i + 1).padStart(2, '0')}
-						</span>
-						<strong>{'exercise' in step ? name(step.exercise) : m.rest_title()}</strong>
-						<span class="ml-auto shrink-0 text-sm text-muted-foreground">
-							{'reps' in step
-								? reps(step.reps)
-								: 'hold' in step
-									? `${m.setup_hold()} · ${duration(step.hold)}`
-									: duration('rest' in step ? step.rest : step.duration)}
-						</span>
-					</li>
-				{/each}
-			</ol>
-			{#if editable}
-				{#key workout}
-					<Dialog.Root>
-						<Dialog.Trigger>
-							{#snippet child({ props })}
-								<Button {...props} variant="outline">
-									<Pencil data-icon="inline-start" />{m.setup_edit()}
-								</Button>
-							{/snippet}
-						</Dialog.Trigger>
-						<Dialog.Content
-							class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 p-4 sm:max-w-3xl"
-						>
-							<Dialog.Header class="min-h-8 justify-center pr-10">
-								<Dialog.Title>{m.setup_edit()}</Dialog.Title>
-							</Dialog.Header>
-							<div class="overflow-y-auto overscroll-contain">
-								<SetupCircuit studio {workout} planner={{ model, sound }} />
-							</div>
-						</Dialog.Content>
-					</Dialog.Root>
-				{/key}
-			{/if}
+	{#if workout.trainer}
+		<div class="plan">
+			<CircuitSummary {workout} detailed />
 		</div>
-	</details>
+	{:else}
+		<details class="plan group w-full rounded-2xl border bg-card text-card-foreground">
+			<summary
+				class="flex cursor-pointer list-none items-center gap-3 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden"
+			>
+				{m.studio_details()}
+				<span class="ml-auto text-sm text-muted-foreground">
+					{movements.length === 1
+						? m.hero_one_exercise()
+						: m.hero_exercises({ n: movements.length })}
+				</span>
+				<ChevronDown class="size-4 group-open:rotate-180" />
+			</summary>
+			<div class="flex flex-col gap-3 border-t p-4">
+				<dl class="flex flex-wrap justify-between gap-3 text-sm">
+					<div>
+						<dt class="text-muted-foreground">
+							{workout.repeat && 'duration' in workout.repeat ? m.setup_time() : m.setup_rounds()}
+						</dt>
+						<dd class="font-semibold">
+							{workout.repeat && 'duration' in workout.repeat
+								? duration(workout.repeat.duration)
+								: (workout.repeat?.rounds ?? 1)}
+						</dd>
+					</div>
+					<div>
+						<dt class="text-muted-foreground">{m.setup_auto()}</dt>
+						<dd class="font-semibold">{duration(workout.rest ?? 0)}</dd>
+					</div>
+					{#if workout.roundRest !== undefined}
+						<div>
+							<dt class="text-muted-foreground">{m.setup_round_rest()}</dt>
+							<dd class="font-semibold">{duration(workout.roundRest)}</dd>
+						</div>
+					{/if}
+				</dl>
+				<ol class="divide-y border-y">
+					{#each workout.steps as step, i (i)}
+						<li class="flex items-center gap-3 py-3">
+							<span class="font-mono text-sm text-primary" aria-hidden="true">
+								{String(i + 1).padStart(2, '0')}
+							</span>
+							<strong>{'exercise' in step ? name(step.exercise) : m.rest_title()}</strong>
+							<span class="ml-auto shrink-0 text-sm text-muted-foreground">
+								{'reps' in step
+									? reps(step.reps)
+									: 'hold' in step
+										? `${m.setup_hold()} · ${duration(step.hold)}`
+										: duration('rest' in step ? step.rest : step.duration)}
+							</span>
+						</li>
+					{/each}
+				</ol>
+				{#if editable}
+					{#key workout}
+						<Dialog.Root>
+							<Dialog.Trigger>
+								{#snippet child({ props })}
+									<Button {...props} variant="outline">
+										<Pencil data-icon="inline-start" />{m.setup_edit()}
+									</Button>
+								{/snippet}
+							</Dialog.Trigger>
+							<Dialog.Content
+								class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 p-4 sm:max-w-3xl"
+							>
+								<Dialog.Header class="min-h-8 justify-center pr-10">
+									<Dialog.Title>{m.setup_edit()}</Dialog.Title>
+								</Dialog.Header>
+								<div class="overflow-y-auto overscroll-contain">
+									<SetupCircuit studio {workout} planner={{ model, sound }} />
+								</div>
+							</Dialog.Content>
+						</Dialog.Root>
+					{/key}
+				{/if}
+			</div>
+		</details>
+	{/if}
 {/snippet}
 
 <div class="studio dark text-foreground" {@attach stylesheet}>

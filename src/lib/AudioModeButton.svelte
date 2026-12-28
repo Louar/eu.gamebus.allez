@@ -9,11 +9,13 @@
 	let {
 		sound = $bindable(),
 		campaign = false,
+		localOnly = false,
 		selector = false,
 		onmodechange
 	}: {
 		sound?: boolean;
 		campaign?: boolean;
+		localOnly?: boolean;
 		selector?: boolean;
 		onmodechange?: (enabled: boolean) => void;
 	} = $props();
@@ -30,14 +32,18 @@
 	const ModeIcon = $derived(icons[mode]);
 	let temporary = $state(false);
 	const scope = $derived(
-		temporary ? m.settings_temporary() : campaign ? m.home_temporary() : m.device_scope()
+		temporary
+			? m.settings_temporary()
+			: campaign || localOnly
+				? m.home_temporary()
+				: m.device_scope()
 	);
 
 	function select(value: string) {
 		if (value !== 'silent' && value !== 'voice') return;
 		const enabled = value === 'voice';
 		onmodechange?.(enabled);
-		temporary = !setAudioMode(enabled, campaign);
+		if (!localOnly) temporary = !setAudioMode(enabled, campaign);
 		if (sound !== undefined && sound !== enabled) sound = enabled;
 	}
 </script>

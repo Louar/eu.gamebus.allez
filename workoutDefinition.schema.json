@@ -41,9 +41,19 @@
 				"alternating-toe-taps"
 			]
 		},
+		"after": {
+			"$ref": "#/$defs/nonNegativeInteger",
+			"description": "Override automatic rest before the next adjacent exercise in this round only."
+		},
+		"inherit": {
+			"type": "boolean",
+			"description": "Whether the editor should follow changes to the trainer work default. The stored target is used for execution."
+		},
 		"repetitionStep": {
 			"type": "object",
 			"properties": {
+				"after": { "$ref": "#/$defs/after" },
+				"inherit": { "$ref": "#/$defs/inherit" },
 				"exercise": {
 					"$ref": "#/$defs/exercise",
 					"not": { "$ref": "#/$defs/holdStep/properties/exercise" }
@@ -59,6 +69,8 @@
 		"holdStep": {
 			"type": "object",
 			"properties": {
+				"after": { "$ref": "#/$defs/after" },
+				"inherit": { "$ref": "#/$defs/inherit" },
 				"exercise": { "type": "string", "enum": ["plank", "squat-hold"] },
 				"hold": {
 					"$ref": "#/$defs/positiveInteger",
@@ -71,6 +83,8 @@
 		"timedStep": {
 			"type": "object",
 			"properties": {
+				"after": { "$ref": "#/$defs/after" },
+				"inherit": { "$ref": "#/$defs/inherit" },
 				"exercise": { "$ref": "#/$defs/exercise" },
 				"duration": {
 					"$ref": "#/$defs/positiveInteger",
@@ -84,6 +98,8 @@
 			"type": "object",
 			"description": "Draw one exercise from this group when opening the workout.",
 			"properties": {
+				"after": { "$ref": "#/$defs/after" },
+				"inherit": { "$ref": "#/$defs/inherit" },
 				"group": {
 					"enum": ["upper", "lower", "core", "full", "cardio", "stability", "floor", "standing"]
 				},
@@ -114,6 +130,8 @@
 			"type": "object",
 			"description": "Draw one matching exercise when opening the workout.",
 			"properties": {
+				"after": { "$ref": "#/$defs/after" },
+				"inherit": { "$ref": "#/$defs/inherit" },
 				"filter": { "$ref": "#/$defs/exerciseFilter" },
 				"duration": { "$ref": "#/$defs/positiveInteger" }
 			},
@@ -168,10 +186,28 @@
 				}
 			]
 		},
+		"trainer": {
+			"type": "object",
+			"properties": {
+				"work": {
+					"$ref": "#/$defs/positiveInteger",
+					"description": "Default work interval in seconds."
+				},
+				"name": { "type": "string" },
+				"message": { "type": "string" },
+				"restrictions": {
+					"$ref": "#/$defs/exerciseFilter",
+					"description": "Intersect with every exercise step, including fixed exercises. Each intersection must be nonempty. Omit for unrestricted selection."
+				}
+			},
+			"required": ["work", "name", "message"],
+			"additionalProperties": false
+		},
 		"explicitWorkout": {
 			"type": "object",
 			"properties": {
 				"v": { "const": 1, "description": "Workout format version." },
+				"trainer": { "$ref": "#/$defs/trainer" },
 				"rest": {
 					"$ref": "#/$defs/nonNegativeInteger",
 					"default": 15,

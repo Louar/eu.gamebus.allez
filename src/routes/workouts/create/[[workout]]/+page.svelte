@@ -5,14 +5,14 @@
 	import { Copy, Download, Moon, Redo2, Share2, Sun, Undo2 } from '@lucide/svelte';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { encode } from 'uqr';
-	import SetupCircuit from '#lib/SetupCircuit.svelte';
+	import CircuitEditor from '#lib/CircuitEditor.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { launchSettings } from '#lib/embed.js';
+	import { decodeWorkout } from '#lib/workout.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let ready = $state(false);
-	let editor = $state<ReturnType<typeof SetupCircuit>>();
+	let editor = $state<{ canUndo(): boolean; canRedo(): boolean; undo(): void; redo(): void }>();
 	function handleHistory(event: KeyboardEvent) {
 		if (
 			!editor ||
@@ -47,11 +47,14 @@
 			root.style.colorScheme = scheme;
 		};
 	});
+	const source = $derived(page.params.workout ?? page.url.searchParams.get('workout'));
 	const launch = $derived.by(() => {
 		if (!ready) return;
-		const params = page.url.searchParams;
-		const source = page.params.workout ?? params.get('workout');
-		return launchSettings(params, source || null, {});
+		try {
+			return { workout: source ? decodeWorkout(source, () => 0) : undefined, error: false };
+		} catch {
+			return { error: true, workout: undefined };
+		}
 	});
 	function toggleTheme() {
 		dark = document.documentElement.classList.toggle('dark');
@@ -102,11 +105,15 @@
 				}
 				if (navigator.canShare?.(data) ?? !qr) {
 					await navigator.share(data);
+					feedback = { link, message: m.creator_shared() };
 					return;
 				}
 			}
 		} catch (error) {
-			if (error instanceof Error && error.name === 'AbortError') return;
+			if (error instanceof Error && error.name === 'AbortError') {
+				feedback = { link, message: m.creator_cancelled() };
+				return;
+			}
 		}
 		if (!qr) return copyLink(link);
 		const download = document.createElement('a');
@@ -124,9 +131,9 @@
 	{@const qr = createQR(link)}
 	{@const actionClass =
 		'h-auto min-h-8 justify-start rounded-none border-0 px-2 whitespace-normal shadow-none first:rounded-t-lg last:rounded-b-lg not-last:border-b'}
-	<div class="grid min-w-0 grid-cols-[clamp(8.125rem,40%,10rem)_minmax(0,1fr)] items-center gap-2">
+	<div class="grid min-w-0 grid-cols-1 items-center gap-2">
 		{#if qr}
-			<img class="mx-auto w-full max-w-40 rounded-lg" src={qr} alt={m.planner_qr()} />
+			<img class="mx-auto w-full max-w-80 rounded-lg" src={qr} alt={m.planner_qr()} />
 		{:else}
 			<p role="alert">{m.planner_qr_error()}</p>
 		{/if}
@@ -154,7 +161,7 @@
 {/snippet}
 
 <main
-	class="mx-auto flex max-w-3xl flex-col gap-4 px-3 py-4 sm:px-5 landscape:min-[840px]:max-w-7xl"
+	class="mx-auto flex max-w-3xl flex-col gap-4 px-3 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-5"
 >
 	<header class="flex items-center gap-2 sm:gap-3">
 		<a
@@ -213,13 +220,7 @@
 			</Alert.Root>
 		{/if}
 		{#key launch}
-			<SetupCircuit
-				bind:this={editor}
-				studio
-				workout={launch.workout}
-				planner={launch.planner}
-				{qrCode}
-			/>
+			<CircuitEditor bind:this={editor} workout={launch.workout} {qrCode} />
 		{/key}
 	{/if}
 </main>

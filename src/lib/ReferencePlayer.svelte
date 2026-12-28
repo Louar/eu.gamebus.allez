@@ -29,6 +29,7 @@
 		tracking,
 		canPause,
 		campaign,
+		onTestExit,
 		swapping,
 		countdown,
 		breakSeconds,
@@ -74,6 +75,7 @@
 		tracking: boolean;
 		canPause: boolean;
 		campaign: boolean;
+		onTestExit?: () => void;
 		swapping: boolean;
 		busy: boolean;
 		countdown: number;
@@ -192,7 +194,13 @@
 		>
 			<header class="topbar" data-testid="session-controls">
 				<div class="brand-side">
-					<a class="brand" aria-label={m.brand()} href={resolve('/')}>{@render icon('logo')}</a>
+					{#if onTestExit}
+						<button class="brand" title={m.back_setup()} onclick={onTestExit}>
+							{m.player_test_label()}
+						</button>
+					{:else}
+						<a class="brand" aria-label={m.brand()} href={resolve('/')}>{@render icon('logo')}</a>
+					{/if}
 					<div class="session" aria-label={m.active_time()}>
 						<div class="elapsed flex flex-col">
 							<!-- <span class="text-xs leading-none">{m.studio_elapsed()}</span> -->
@@ -257,7 +265,7 @@
 						class="round"
 						aria-pressed={!timer}
 						aria-label={m.settings_camera()}
-						title={campaign ? m.home_temporary() : m.device_scope()}
+						title={campaign || onTestExit ? m.home_temporary() : m.device_scope()}
 						disabled={busy}
 						onclick={toggleCamera}
 					>

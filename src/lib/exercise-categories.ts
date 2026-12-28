@@ -14,6 +14,20 @@ export type ExerciseFilter = {
 	excludedExercises?: ExerciseId[];
 };
 
+/** A picker snapshot is independent of later edits and device preferences. */
+export function normalizeFilter(filter: ExerciseFilter): Required<ExerciseFilter> {
+	return {
+		intensity: filter.intensity ?? 'random',
+		standing: filter.standing ?? false,
+		quiet: filter.quiet ?? false,
+		easy: filter.easy ?? false,
+		wall: filter.wall ?? false,
+		chair: filter.chair ?? false,
+		excludedGroups: [...(filter.excludedGroups ?? [])],
+		excludedExercises: [...(filter.excludedExercises ?? [])]
+	};
+}
+
 // Typical effort over a timed interval, independent of coordination and technique.
 const intensity = {
 	'march-in-place': 'low',

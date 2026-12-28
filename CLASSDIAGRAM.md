@@ -19,6 +19,11 @@ classDiagram
       createdAt: datetime
       updatedAt: datetime?
   }
+  class Trainer {
+      work: integer
+      name: string
+      message: string
+  }
   class ExerciseFilter {
       intensity: string?
       standing: boolean?
@@ -31,6 +36,8 @@ classDiagram
   }
   class WorkoutStepTemplate {
       order: integer
+      after: integer?
+      inherit: boolean?
       exercise: string?
       muscleGroup: string?
       targetRepetitions: integer?
@@ -71,6 +78,8 @@ classDiagram
       quality: integer?
   }
   WorkoutTemplate "1" -- "*" WorkoutStepTemplate
+  WorkoutTemplate "1" *-- "0..1" Trainer : trainer
+  Trainer "1" *-- "0..1" ExerciseFilter : restrictions
   WorkoutStepTemplate "1" *-- "0..1" ExerciseFilter : filter
   WorkoutTemplate "1" -- "*" Workout
   Workout "1" -- "*" WorkoutStep
@@ -127,6 +136,18 @@ classDiagram
 ```
 
 Durations are seconds. Workout duration includes rest but not pauses; active exercise time excludes both. Explicit rests have step templates without an exercise. Quality is 0–100; workout quality is the rounded mean of scored steps, absent if none were scored.
+
+## Trainer Links
+
+`trainer.work` is the editor default. `inherit` records whether a step follows that default; the player uses the saved target. `after` overrides automatic rest only between adjacent exercises in the same round. Explicit rest rows remain independent, and only `roundRest` overrides the round boundary.
+
+Absent trainer restrictions allow every exercise. A supplied filter requires explicit wall and chair permission. Every fixed exercise must qualify and every selector must have a nonempty intersection with the restrictions. A link stores the selector, not its preview draw. The editor can use the first candidate; the player draws once per selector on opening. Exact replays retain the chosen exercises instead.
+
+The public workout definition remains v1. Trainer links use a compact v2 wire representation with abbreviated keys inside the same base64url envelope. Other links keep the v1 encoding.
+
+Trainer drafts use scoped `alez.creator.v1.<uuid>` local storage entries (`id`, `edited`, `plan` with ordered `{id, step}` rows), with `alez.creator.current` pointing at the current draft. These are independent of recording and results. Navigation retains undo snapshots in tab memory. Reuse creates new IDs and clears the message.
+
+Planned intensity is derived, not stored or used for credit. Registry bands are weighted by prescribed active seconds including holds, excluding preparation and rest, up to a known time cap. A strict majority wins; ties and other splits are mixed. Unresolved selectors contribute once, using guaranteed and possible times. Uncertain pace or draws can make the classification variable. There is no assumed rep speed. Missing ratings yield unavailable intensity.
 
 ## Planning and launch
 
