@@ -153,7 +153,10 @@
 	let gentle: ExerciseId | undefined;
 	let breakSeconds = $state<number>();
 	let breakUntil = 0;
-	let permitted = replacementOptions(currentChoices());
+	function workoutChoices() {
+		return { ...currentChoices(), intensity: workout.intensity };
+	}
+	let permitted = replacementOptions(workoutChoices());
 	let swapping = $state(false),
 		exclusion = $state('');
 	let setupSeconds = $state(5);
@@ -490,7 +493,7 @@
 		togglePause();
 	}
 	function sessionChoices() {
-		const preferences = currentChoices();
+		const preferences = workoutChoices();
 		const restricted = replacementOptions(preferences).filter((id) => !permitted.includes(id));
 		return {
 			...preferences,
@@ -612,6 +615,11 @@
 		const previousSeconds = Math.floor(held);
 		const observation = session.observe(frame, token);
 		if (observation?.status === 'lost') eligible = false;
+		// A target rep can advance the step during observe, before sync replaces the tally.
+		if (observation?.rep)
+			player
+				.querySelector('[data-rep-count]')
+				?.animate([{ color: 'var(--mint)' }, { color: 'var(--mint)', offset: 0.35 }, {}], 220);
 		sync();
 		if (observation?.rep || Math.floor(held) > previousSeconds) audio.rep();
 	}

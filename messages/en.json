@@ -215,6 +215,12 @@
 	"home_preferences": "Preferences",
 	"home_included_groups": "Included muscle groups",
 	"home_included_exercises": "Included exercises",
+	"home_add_all": "Add all",
+	"home_intensity": "Intensity",
+	"intensity_low": "Low",
+	"intensity_medium": "Medium",
+	"intensity_high": "High",
+	"intensity_random": "Random",
 	"home_remove": "Remove {exercise}",
 	"home_no_match": "No matching exercises",
 	"home_allow": "Allow {exercise}",
@@ -950,5 +956,10 @@
 	"ordinal_one": "{n}st",
 	"ordinal_two": "{n}nd",
 	"ordinal_few": "{n}rd",
-	"ordinal_other": "{n}th"
+	"ordinal_other": "{n}th",
+	"setup_rest_each": "Rest after each exercise",
+	"setup_custom_hint": "Turn off to add and reorder custom rest steps.",
+	"setup_separate_rounds": "Set a separate rest between rounds",
+	"setup_round_hint": "Replace the automatic break between rounds. Set it to zero to skip it.",
+	"setup_round_rest": "Rest between rounds"
 }

@@ -25,7 +25,8 @@ function timed(seconds, exercise = 'squat') {
 }
 
 test('replacement filters precede ranking; zero, one and several compatible choices', () => {
-	const options = (allowed) => rankedReplacements('plank', 'squat', [], readChoices(), allowed);
+	const options = (allowed) =>
+		rankedReplacements('plank', 'squat', [], { ...readChoices(), intensity: 'random' }, allowed);
 	assert.deepEqual(options(() => false).suggestions, []);
 	assert.deepEqual(
 		options((id) => id === 'squat').suggestions.map((s) => s.id),

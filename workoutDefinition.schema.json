@@ -146,7 +146,12 @@
 				"rest": {
 					"$ref": "#/$defs/nonNegativeInteger",
 					"default": 15,
-					"description": "Automatic rest in seconds between adjacent exercise steps, including across rounds. Set zero to disable."
+					"description": "Automatic rest in seconds between adjacent exercises, including across rounds unless overridden. Set zero for custom rest steps only."
+				},
+				"intensity": { "enum": ["low", "medium", "high", "random"] },
+				"roundRest": {
+					"$ref": "#/$defs/nonNegativeInteger",
+					"description": "Replace automatic rest at each round boundary with this many seconds. Zero disables it. Explicit rest steps still run."
 				},
 				"steps": {
 					"type": "array",

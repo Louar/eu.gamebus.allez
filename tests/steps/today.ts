@@ -590,6 +590,7 @@ Then('I can customize a workout or set a goal from Today', async ({ page }) => {
 	const preview = modal.getByTestId('customize-preview');
 	const options = modal.getByRole('button', { name: 'More options' });
 	const included = modal.getByRole('combobox', { name: 'Included exercises' });
+	await modal.getByText('Random', { exact: true }).click();
 	await options.click();
 	await included.fill('plan');
 	await expect(modal.getByRole('option', { name: 'Plank', exact: true })).toBeVisible();

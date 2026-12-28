@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { progress, type Goal } from '../src/lib/goals.ts';
+import { plannedSeconds } from '../src/lib/calendar.ts';
 import { eligible, quickWorkout } from '../src/lib/minimal-workout.ts';
 import {
 	Session,
@@ -73,6 +74,64 @@ const squat = { exercise: 'squat', reps: 1 } as const;
 const interval = { exercise: 'squat', duration: 2 } as const;
 const plank = demoFrames('plank')[0];
 const cycle = demoFrames('squat');
+
+test('shared circuits replace exercise rest only at round boundaries and never after the final round', () => {
+	for (const roundRest of [undefined, 0, 7]) {
+		const workout: Workout = {
+			v: 1,
+			steps: [interval, interval],
+			rest: 3,
+			...(roundRest === undefined ? {} : { roundRest }),
+			repeat: { rounds: 2 }
+		};
+		const shared = decodeWorkout(encodeWorkout(workout));
+		assert.deepEqual(shared, workout);
+		const seconds = 14 + (roundRest ?? 3);
+		assert.equal(plannedSeconds(shared), seconds);
+		const session = new Session(shared);
+		session.start(0);
+		session.tick(seconds);
+		assert.equal(session.state, 'finished');
+		assert.equal(session.elapsed, seconds);
+		assert.deepEqual(
+			session.results.map((r) => r.startedAt),
+			[0, 5, seconds - 7, seconds - 2]
+		);
+	}
+	for (const roundRest of [-1, 0.5, '5', null, Number.MAX_SAFE_INTEGER + 1]) {
+		assert.throws(() => parseWorkout({ ...example, roundRest }), /invalid-workout/);
+	}
+});
+
+test('custom rests and a separate round break survive sharing and resuming mid-break', () => {
+	const session = run([interval, { rest: 3 }, interval, interval], {
+		roundRest: 6,
+		repeat: { rounds: 2 }
+	});
+	const shared = decodeWorkout(encodeWorkout(session.workout));
+	assert.equal(plannedSeconds(shared), 24);
+	session.pause(11);
+	const resumed = new Session(shared);
+	resumed.restore(session.checkpoint(), session, 40);
+	assert.deepEqual(resumed.step, { rest: 6 });
+	assert.equal(resumed.remaining, 4);
+	resumed.resume(40);
+	resumed.tick(53);
+	assert.equal(resumed.completedRounds, 2);
+	assert.equal(resumed.elapsed, 24);
+});
+
+test('timed circuits account for round breaks in lookahead and stop within the break', () => {
+	const session = run([interval], { roundRest: 6, repeat: { duration: 7 } });
+	assert.equal(session.nextExercise, null);
+	session.tick(3);
+	assert.equal(session.state, 'rest');
+	assert.equal(session.nextExercise, null);
+	session.tick(8);
+	assert.equal(session.state, 'finished');
+	assert.equal(session.elapsed, 7);
+	assert.equal(session.results.length, 1);
+});
 
 test('guided auto-start credits rest toward setup without a camera confirmation', () => {
 	const floor = { exercise: 'plank', duration: 20 } as const;

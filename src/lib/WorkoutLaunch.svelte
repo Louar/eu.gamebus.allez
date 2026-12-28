@@ -165,6 +165,7 @@
 					const baseline = readChoices();
 					setDraft({
 						...baseline,
+						intensity: plan.routine.workout.intensity,
 						morePrep: options.morePrep,
 						standing: baseline.standing || options.standing,
 						easy: baseline.easy || options.easy,

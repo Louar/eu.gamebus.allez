@@ -5,6 +5,8 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { workoutDefaults } from './minimal-workout';
 	import * as m from '#lib/paraglide/messages.js';
 	import QuickCounter from './QuickCounter.svelte';
 	import { cn } from '#lib/utils.js';
@@ -85,7 +87,25 @@
 	let budget = $state<number | undefined>(
 		seed.repeat && 'duration' in seed.repeat ? seed.repeat.duration : 180
 	);
-	let rest = $state<number | undefined>(seed.rest ?? 0);
+	const custom = untrack(() => studio) && seed.rest === 0;
+	let automatic = $state(!custom);
+	let rest = $state<number | undefined>(
+		custom ? workoutDefaults.rest : (seed.rest ?? workoutDefaults.rest)
+	);
+	let separateRounds = $state(seed.roundRest !== undefined);
+	let roundRest = $state(seed.roundRest ?? (seed.rest || workoutDefaults.rest));
+	let customRows: { row: Row; index: number }[] = [];
+	function toggleRest(enabled: boolean) {
+		automatic = enabled;
+		if (enabled) {
+			customRows = rows.flatMap((row, index) => (row.kind === 'rest' ? [{ row, index }] : []));
+			rows = rows.filter((row) => row.kind !== 'rest');
+		} else {
+			for (const { row, index } of customRows) rows.splice(index, 0, row);
+			customRows = [];
+		}
+		clear();
+	}
 	let model = $state(untrack(() => planner.model)),
 		edit = $state(untrack(() => studio));
 	let copied = $state(false),
@@ -117,6 +137,7 @@
 		try {
 			return parseWorkout({
 				v: 1,
+				...(seed.intensity && { intensity: seed.intensity }),
 				steps: rows.map((r) =>
 					r.kind === 'rest'
 						? { rest: r.value }
@@ -124,7 +145,8 @@
 							? { group: r.group, duration: r.value }
 							: { exercise: r.exercise, [r.kind]: r.value }
 				),
-				...(seed.rest !== undefined || rest ? { rest } : {}),
+				rest: automatic ? rest : 0,
+				...(separateRounds ? { roundRest } : {}),
 				...(seed.repeat || mode === 'duration' || rounds !== 1
 					? { repeat: mode === 'duration' ? { duration: budget } : { rounds } }
 					: {})
@@ -294,18 +316,55 @@
 								}
 							/>
 						{/if}
-						<QuickCounter
-							label={m.setup_auto()}
-							clock="time"
-							max={Math.max(600, rest ?? 0)}
-							bind:value={
-								() => rest ?? 0,
-								(v: number) => {
-									rest = v;
-									clear();
+						<Field.Field orientation="horizontal">
+							<Field.Content>
+								<Field.Label for={`${id}-automatic`}>{m.setup_rest_each()}</Field.Label>
+								<Field.Description>{m.setup_custom_hint()}</Field.Description>
+							</Field.Content>
+							<Switch id={`${id}-automatic`} checked={automatic} onCheckedChange={toggleRest} />
+						</Field.Field>
+						{#if automatic}
+							<QuickCounter
+								label={m.setup_auto()}
+								earliest={1}
+								clock="time"
+								max={Math.max(600, rest ?? 0)}
+								bind:value={
+									() => rest ?? 0,
+									(v: number) => {
+										rest = v;
+										clear();
+									}
 								}
-							}
-						/>
+							/>
+						{/if}
+						{#if mode === 'duration' || (rounds ?? 1) > 1}
+							<Field.Field orientation="horizontal">
+								<Field.Content>
+									<Field.Label for={`${id}-round-rest`}>{m.setup_separate_rounds()}</Field.Label>
+									<Field.Description>{m.setup_round_hint()}</Field.Description>
+								</Field.Content>
+								<Switch
+									id={`${id}-round-rest`}
+									bind:checked={separateRounds}
+									onCheckedChange={clear}
+								/>
+							</Field.Field>
+							{#if separateRounds}
+								<QuickCounter
+									label={m.setup_round_rest()}
+									clock="time"
+									max={Math.max(600, roundRest)}
+									bind:value={
+										() => roundRest,
+										(v: number) => {
+											roundRest = v;
+											clear();
+										}
+									}
+								/>
+							{/if}
+						{/if}
 					{:else}
 						{#if mode === 'rounds'}<Field.Field>
 								<Field.Label for={`${id}-rounds`}>{m.setup_rounds()}</Field.Label><InputGroup.Root>
@@ -559,9 +618,13 @@
 				{#if edit}<div class="flex flex-wrap gap-2">
 						<Button variant="outline" data-add size="sm" onclick={() => add('reps')}>
 							<Plus data-icon="inline-start" />{m.setup_add()}
-						</Button><Button variant="outline" size="sm" onclick={() => add('rest')}>
-							<Coffee data-icon="inline-start" />{m.setup_add_rest()}
-						</Button>
+						</Button>{#if !studio || !automatic}<Button
+								variant="outline"
+								size="sm"
+								onclick={() => add('rest')}
+							>
+								<Coffee data-icon="inline-start" />{m.setup_add_rest()}
+							</Button>{/if}
 					</div>{/if}
 				{#if invalid}<Alert.Root variant="destructive">
 						<Alert.Description>{m.setup_invalid()}</Alert.Description>

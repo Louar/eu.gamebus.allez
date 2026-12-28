@@ -1,4 +1,5 @@
 import type { Choices } from './today.ts';
+import { intensities } from './exercise-categories.ts';
 import { exercises } from './motion.ts';
 import { quickLimits } from './minimal-workout.ts';
 import { storageKey } from './scenarios.ts';
@@ -7,9 +8,21 @@ export const muscleGroups = ['upper', 'lower', 'core', 'full'] as const;
 export const maxSeconds = quickLimits.seconds * quickLimits.rounds;
 const flags = ['standing', 'quiet', 'easy', 'wall', 'chair'] as const;
 export type Preference =
-	(typeof flags)[number] | 'rest' | 'seconds' | 'excludedGroups' | 'excludedExercises';
+	| (typeof flags)[number]
+	| 'intensity'
+	| 'rest'
+	| 'seconds'
+	| 'excludedGroups'
+	| 'excludedExercises';
 type Overrides = Partial<Pick<Choices, Preference>>;
-const keys: Preference[] = [...flags, 'rest', 'seconds', 'excludedGroups', 'excludedExercises'];
+const keys: Preference[] = [
+	...flags,
+	'intensity',
+	'rest',
+	'seconds',
+	'excludedGroups',
+	'excludedExercises'
+];
 type Recommendation = Partial<Pick<Choices, 'list' | 'rest' | 'pacingRest' | 'replay' | 'change'>>;
 type Stored = {
 	version: 2;
@@ -28,6 +41,8 @@ function validRest(value?: number): value is number {
 
 function fields(input: Overrides, keys: readonly Preference[]): Overrides {
 	const result: Overrides = {};
+	if (keys.includes('intensity') && input.intensity && intensities.includes(input.intensity))
+		result.intensity = input.intensity;
 	for (const field of flags) {
 		if (keys.includes(field) && typeof input[field] === 'boolean') result[field] = input[field];
 	}

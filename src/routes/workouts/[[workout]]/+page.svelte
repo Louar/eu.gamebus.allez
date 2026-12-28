@@ -92,6 +92,12 @@
 					<dt class="text-muted-foreground">{m.setup_auto()}</dt>
 					<dd class="font-semibold">{duration(workout.rest ?? 0)}</dd>
 				</div>
+				{#if workout.roundRest !== undefined}
+					<div>
+						<dt class="text-muted-foreground">{m.setup_round_rest()}</dt>
+						<dd class="font-semibold">{duration(workout.roundRest)}</dd>
+					</div>
+				{/if}
 			</dl>
 			<ol class="divide-y border-y">
 				{#each workout.steps as step, i (i)}

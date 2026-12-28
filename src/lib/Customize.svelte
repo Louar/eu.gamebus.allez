@@ -10,12 +10,13 @@
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { members } from './exercise-categories.ts';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { intensities, members } from './exercise-categories.ts';
 	import { exercises, type ExerciseId } from './motion.ts';
 	import { quickLimits } from './minimal-workout.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { duration as lengthOf } from '#lib/duration.js';
-	import { name, groupName, preferenceSummary } from './words.js';
+	import { name, groupName, intensityName, preferenceSummary } from './words.js';
 	import { changedPreferences, storedPreferences } from './today-preferences.ts';
 	import {
 		muscleGroups,
@@ -76,7 +77,7 @@
 	const selectable = $derived(draft ? replacementOptions({ ...draft, excludedExercises: [] }) : []);
 	const prepared = $derived(draft && customize(choices, draft));
 	const count = $derived(
-		Math.max(duration === seconds ? minimum : 1, intervalCount(choices, duration))
+		Math.max(duration === seconds ? minimum : 1, intervalCount(prepared ?? choices, duration))
 	);
 	const limit = $derived(restLimit(count, duration));
 	const timed = $derived(
@@ -105,6 +106,15 @@
 		await tick();
 		row?.focus();
 	}
+	function addAll() {
+		if (!draft || !selectable.length) return;
+		touch();
+		draft.excludedExercises = draft.excludedExercises?.filter((id) => !selectable.includes(id));
+		draft.list = [...new Set([...included, ...selectable])];
+		draft.includeAll = true;
+		const needed = 10 * selectable.length + draft.rest * (selectable.length - 1);
+		duration = Math.max(duration, Math.min(maxSeconds, Math.ceil(needed / 5) * 5));
+	}
 	function updateIncluded(tags: string[]) {
 		if (!draft) return;
 		const removed = included.find((id) => !tags.includes(name(id)));
@@ -125,7 +135,12 @@
 			persist = false;
 			avoided = storedPreferences().explicit.excludedExercises ?? [];
 			selected = undefined;
-			draft = { wall: false, chair: false, ...$state.snapshot(choices) };
+			draft = {
+				wall: false,
+				chair: false,
+				...$state.snapshot(choices),
+				intensity: workout?.intensity ?? choices.intensity ?? 'low'
+			};
 			if (
 				workout?.steps.every((step) => 'duration' in step) &&
 				workout.repeat &&
@@ -197,11 +212,36 @@
 							() => duration,
 							(value: number) => {
 								touch();
+								edit.includeAll = false;
 								duration = value;
 							}
 						}
 						max={maxSeconds}
 					/>
+					<Field.Set class="gap-2">
+						<Field.Legend>{m.home_intensity()}</Field.Legend>
+						<ToggleGroup.Root
+							type="single"
+							variant="outline"
+							class="w-full flex-wrap"
+							aria-label={m.home_intensity()}
+							value={edit.intensity}
+							onValueChange={(value: string) => {
+								const level = intensities.find((level) => level === value);
+								if (!level) return;
+								touch();
+								edit.intensity = level;
+								edit.includeAll = false;
+								edit.list = shuffleSequence(edit, duration);
+							}}
+						>
+							{#each intensities as level (level)}
+								<ToggleGroup.Item value={level} class="min-h-11 flex-1 px-2">
+									{intensityName[level]()}
+								</ToggleGroup.Item>
+							{/each}
+						</ToggleGroup.Root>
+					</Field.Set>
 					<Field.Set class="gap-0">
 						<Field.Legend class="sr-only">{m.home_preferences()}</Field.Legend>
 						{#each filters as [key, label] (key)}
@@ -287,9 +327,19 @@
 									{/each}
 								</Field.Set>
 								<Field.Field>
-									<Field.Label for="included-exercises">
-										{m.home_included_exercises()}
-									</Field.Label>
+									<div class="flex items-center justify-between gap-2">
+										<Field.Label for="included-exercises">
+											{m.home_included_exercises()}
+										</Field.Label>
+										<Button
+											variant="outline"
+											size="sm"
+											onclick={addAll}
+											disabled={selectable.every((id) => included.includes(id))}
+										>
+											{m.home_add_all()}
+										</Button>
+									</div>
 									<TagsInput
 										id="included-exercises"
 										restrictToSuggestions

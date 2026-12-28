@@ -107,6 +107,7 @@
 	const prep = $derived(stage === 'countdown');
 	const rest = $derived(stage === 'rest' || breakSeconds !== undefined);
 	const timed = $derived(timer || live.current?.adjusted || 'duration' in live.step);
+	const repKey = $derived(`${live.round}:${live.stepIndex}`);
 	const unavailable = $derived(
 		!timer &&
 			!count &&
@@ -389,7 +390,8 @@
 										: 'hold' in live.step
 											? live.step.hold
 											: ''}
-								{:else if 'reps' in live.step}{count}/{live.step.reps}
+								{:else if 'reps' in live.step}
+									{#key repKey}<span data-rep-count>{count}/{live.step.reps}</span>{/key}
 								{:else if 'hold' in live.step}{Math.floor(live.current?.continuous ?? 0)}/{live.step
 										.hold}{/if}
 							</span>
@@ -421,7 +423,8 @@
 								</span>
 							{:else if timed && activeId}{#if staticExercise(activeId)}{m.held_s({
 										n: Math.floor(held)
-									})}{:else}{count}
+									})}{:else}
+									{#key repKey}<span data-rep-count>{count}</span>{/key}
 									<span class="unit">{reps(count).replace(/^\d+\s*/, '')}</span>{/if}
 							{:else if 'hold' in live.step}{m.setup_hold()}{/if}
 						</div>

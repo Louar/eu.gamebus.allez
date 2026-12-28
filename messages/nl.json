@@ -215,6 +215,12 @@
 	"home_preferences": "Voorkeuren",
 	"home_included_groups": "Inbegrepen spiergroepen",
 	"home_included_exercises": "Inbegrepen oefeningen",
+	"home_add_all": "Alles toevoegen",
+	"home_intensity": "Intensiteit",
+	"intensity_low": "Laag",
+	"intensity_medium": "Gemiddeld",
+	"intensity_high": "Hoog",
+	"intensity_random": "Willekeurig",
 	"home_remove": "{exercise} verwijderen",
 	"home_no_match": "Geen passende oefeningen",
 	"home_allow": "{exercise} toestaan",
@@ -950,5 +956,10 @@
 	"ordinal_one": "{n}e",
 	"ordinal_two": "{n}e",
 	"ordinal_few": "{n}e",
-	"ordinal_other": "{n}e"
+	"ordinal_other": "{n}e",
+	"setup_rest_each": "Rust na elke oefening",
+	"setup_custom_hint": "Zet dit uit om zelf rustmomenten toe te voegen en te verplaatsen.",
+	"setup_separate_rounds": "Rust tussen rondes apart instellen",
+	"setup_round_hint": "Vervang de automatische pauze tussen rondes. Kies nul om de pauze over te slaan.",
+	"setup_round_rest": "Rust tussen rondes"
 }

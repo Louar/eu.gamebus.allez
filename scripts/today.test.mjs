@@ -95,7 +95,7 @@ test('saved exclusions constrain swaps, stale lists and random generation', (t) 
 		else delete globalThis.localStorage;
 	});
 	const allowed = replacementOptions();
-	assert.ok(allowed.includes('push-up'));
+	assert.ok(allowed.includes('standing-reaches'));
 	assert.ok(
 		allowed.every(
 			(id) => !members.lower.includes(id) && !members.core.includes(id) && id !== 'jumping-jack'

@@ -13,6 +13,7 @@ export function matchesPlan(plan: Scheduled, encoded: string) {
 }
 
 export function reviewPlan(workout: Workout, choices = currentChoices()) {
+	choices = { ...choices, intensity: workout.intensity };
 	const allowed = replacementOptions(choices);
 	const changes: { from: ExerciseId; to: ExerciseId }[] = [];
 	const steps: Step[] = [];

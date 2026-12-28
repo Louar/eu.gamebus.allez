@@ -1,4 +1,4 @@
-import { eligible, members, metadata, setupOrder } from './exercise-categories.ts';
+import { eligible, members, metadata, setupOrder, type Intensity } from './exercise-categories.ts';
 import { storageKey } from './scenarios.ts';
 import { dayOffset, localDay, type Entry, type Goal } from './goals.ts';
 import { quickLimits } from './minimal-workout.ts';
@@ -35,6 +35,8 @@ type Routine = {
 	change?: Adjustment;
 };
 export type Choices = Routine & {
+	intensity?: Intensity;
+	includeAll?: boolean;
 	standing: boolean;
 	quiet: boolean;
 	easy: boolean;
@@ -49,6 +51,7 @@ export type Choices = Routine & {
 };
 const intro: ExerciseId[] = ['march-in-place', 'standing-reaches', 'side-steps'];
 const defaults: Choices = {
+	intensity: 'low',
 	standing: false,
 	quiet: false,
 	easy: false,
@@ -91,6 +94,9 @@ export function replacementOptions(choices = currentChoices()): ExerciseId[] {
 		(id) => {
 			const move = metadata(id);
 			return (
+				(!choices.intensity ||
+					choices.intensity === 'random' ||
+					move.intensity === choices.intensity) &&
 				(!choices.quiet || !move.jumping) &&
 				(!choices.easy || move.difficulty === 1) &&
 				(move.equipment !== 'wall' || choices.wall) &&
@@ -109,7 +115,7 @@ export function compatible(workout: Workout, choices = currentChoices()) {
 	);
 }
 
-// Raw draw without replacement. Only explicit Shuffle should request randomness.
+// Draw without replacement for Shuffle and random intensity.
 export function randomizedSequence(choices: Choices, seconds: number): ExerciseId[] {
 	const pool = replacementOptions(choices);
 	const first = seconds === 30 ? choices.list[0] : undefined;
@@ -120,6 +126,11 @@ export function randomizedSequence(choices: Choices, seconds: number): ExerciseI
 }
 
 export function shuffleSequence(choices: Choices, seconds: number) {
+	if (choices.intensity === 'random') {
+		const draw = randomizedSequence(choices, 0);
+		if (draw.length > 1 && draw[0] === choices.list[0]) [draw[0], draw[1]] = [draw[1], draw[0]];
+		return draw;
+	}
 	const pool = randomizedSequence(choices, seconds).sort(
 		(a, b) => approachability(a) - approachability(b)
 	);
@@ -236,6 +247,11 @@ export function sequence(choices: Choices): ExerciseId[] {
 
 export function readChoices(): Choices {
 	const choices = resolvePreferences(defaults);
+	// Older installations may have excluded every low-intensity option.
+	if (!replacementOptions(choices).length && !storedPreferences().explicit.intensity)
+		choices.intensity = 'random';
+	if (choices.intensity === 'random' && !choices.change)
+		choices.list = randomizedSequence(choices, 0);
 	return { ...choices, list: sequence(choices) };
 }
 
@@ -245,12 +261,13 @@ export function preferencesDiffer(choices: Choices) {
 		(['standing', 'easy', 'quiet', 'chair', 'wall', 'morePrep'] as const).some(
 			(k) => !!choices[k] !== !!saved[k]
 		) ||
+		choices.intensity !== saved.intensity ||
 		choices.rest !== saved.rest ||
 		(choices.seconds ?? 120) !== (saved.seconds ?? 120) ||
 		(['excludedExercises', 'excludedGroups'] as const).some(
 			(k) => [...(choices[k] ?? [])].sort().join() !== [...(saved[k] ?? [])].sort().join()
 		) ||
-		choices.list.join() !== saved.list.join()
+		(choices.intensity !== 'random' && choices.list.join() !== saved.list.join())
 	);
 }
 
@@ -285,7 +302,11 @@ export function allowExercise(id: ExerciseId) {
 
 export function intervalCount(choices: Choices, seconds: number) {
 	const rest = choices.pacingRest ?? choices.rest;
-	return Math.max(1, Math.round((seconds + rest) / (30 + rest)));
+	return Math.max(
+		1,
+		choices.includeAll ? replacementOptions(choices).length : 0,
+		Math.round((seconds + rest) / (30 + rest))
+	);
 }
 
 export function restLimit(count: number, seconds: number) {
@@ -446,7 +467,13 @@ export function circuit(choices: Choices, seconds: number, minimum = 1): Workout
 		exercise: list[i % list.length],
 		duration: firstRoutine ? (i === 2 ? 40 : 30) : interval + Number(!compact && i < active % count)
 	}));
-	return { v: 1, rest: count === 1 ? 0 : rest, steps, repeat: { duration: seconds } };
+	return {
+		v: 1,
+		...(choices.intensity && { intensity: choices.intensity }),
+		rest: count === 1 ? 0 : rest,
+		steps,
+		repeat: { duration: seconds }
+	};
 }
 
 export function extensionSeconds(original: number, elapsed: number, target?: number) {
@@ -492,7 +519,7 @@ export function continuation(
 		list.push(next);
 		history.push(next);
 	}
-	return circuit({ ...choices, list, exact: undefined }, seconds);
+	return circuit({ ...choices, list, exact: undefined, includeAll: false }, seconds);
 }
 
 export function prepareToday(

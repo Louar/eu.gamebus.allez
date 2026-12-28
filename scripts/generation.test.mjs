@@ -75,8 +75,34 @@ test('intro is stable and quiet from preview through the workout link', (t) => {
 	}
 });
 
+test('intensity filters the whole catalog, survives sharing and respects global filters', (t) => {
+	storage(t);
+	assert.equal(readChoices().intensity, 'low');
+	const seen = [];
+	for (const intensity of ['low', 'medium', 'high', 'random']) {
+		rememberPreferences({ intensity }, ['intensity']);
+		const choices = { ...readChoices(), wall: true, chair: true, includeAll: true };
+		assert.equal(choices.intensity, intensity);
+		const pool = replacementOptions(choices);
+		if (intensity === 'random') assert.deepEqual(pool, exercises);
+		else {
+			assert.ok(pool.length && pool.every((id) => metadata(id).intensity === intensity));
+			seen.push(...pool);
+		}
+		const workout = circuit({ ...choices, list: shuffleSequence(choices, 600) }, pool.length * 20);
+		assert.deepEqual(new Set(ids(workout)), new Set(pool));
+		assert.deepEqual(decodeWorkout(encodeWorkout(workout)), workout);
+		assert.ok(replacementOptions({ ...choices, quiet: true }).every((id) => !metadata(id).jumping));
+	}
+	assert.deepEqual(seen.sort(), [...exercises].sort());
+});
+
 test('draft edits preserve the compatible prefix, exact time and repeated positions', () => {
-	const choices = { ...readChoices(), list: ['plank', 'squat', 'front-jack', 'squat', 'plank'] };
+	const choices = {
+		...readChoices(),
+		intensity: 'random',
+		list: ['plank', 'squat', 'front-jack', 'squat', 'plank']
+	};
 	const original = structuredClone(choices);
 	assert.deepEqual(customize(choices, structuredClone(choices)), choices);
 	for (const seconds of [30, 60, 90, 120, 300, 600]) {
@@ -131,12 +157,18 @@ test('shuffle changes even a single interval, and setup ordering improves equiva
 	assert.ok(transitions(ordered) < transitions(draw));
 	assert.deepEqual(ordered.toSorted(), draw.toSorted());
 	assert.deepEqual(
-		ids(decodeWorkout(encodeWorkout(circuit({ ...readChoices(), list: draw }, 230)))),
+		ids(
+			decodeWorkout(
+				encodeWorkout(circuit({ ...readChoices(), intensity: 'random', list: draw }, 230))
+			)
+		),
 		draw
 	);
 });
 
-test('replacement ranking observes authored restrictions, recent moves and easier evidence', () => {
+test('replacement ranking observes authored restrictions, recent moves and easier evidence', (t) => {
+	storage(t);
+	setDraft({ ...readChoices(), intensity: 'random' });
 	assert.equal(exercises.length, 31);
 	assert.deepEqual(Object.keys(alternatives).sort(), [...exercises].sort());
 	for (const id of exercises) {
@@ -171,6 +203,7 @@ test('replacement ranking observes authored restrictions, recent moves and easie
 
 test('explicit avoidance survives reload, Shuffle, feedback and can be undone', (t) => {
 	storage(t);
+	rememberPreferences({ intensity: 'medium' }, ['intensity']);
 	assert.equal(avoidExercise('squat'), 'saved');
 	const choices = readChoices();
 	assert.deepEqual(choices.excludedExercises, ['squat']);
@@ -205,8 +238,13 @@ test('feedback applies once, rebases edits, respects explicit constraints and re
 	saveFeedback('right', 's', workout);
 	assert.deepEqual(next(), workout);
 	rememberPreferences(
-		{ ...choices, easy: true, excludedExercises: exercises.filter((id) => id !== 'squat') },
-		['easy', 'excludedExercises']
+		{
+			...choices,
+			intensity: 'medium',
+			easy: true,
+			excludedExercises: exercises.filter((id) => id !== 'squat')
+		},
+		['intensity', 'easy', 'excludedExercises']
 	);
 	assert.equal(saveFeedback('easy', 'other', next()), 'unavailable');
 	assert.ok(ids(next()).every((id) => id === 'squat'));
@@ -214,7 +252,7 @@ test('feedback applies once, rebases edits, respects explicit constraints and re
 });
 
 test('equipment and posture constrain graph substitutions and extensions', () => {
-	const c = readChoices();
+	const c = { ...readChoices(), intensity: 'random' };
 	const easier = (id, prefs = {}) =>
 		rankedReplacements(id, undefined, [], { ...c, ...prefs }).easier;
 	assert.equal(easier('push-up'), 'standing-reaches');

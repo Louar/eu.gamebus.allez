@@ -35,6 +35,29 @@
 	const open = $derived(focused && matches.length > 0);
 	const invalid = $derived(restrictToSuggestions && !!query.trim() && !matches.length);
 
+	function alignWithKeyboard(input: HTMLInputElement) {
+		const viewport = window.visualViewport;
+		const editor = input.closest<HTMLElement>('.editor');
+		if (!viewport || !editor) return;
+
+		const align = () => {
+			// iOS pans the visual viewport as well as scrolling the focused field.
+			if (viewport.scale !== 1 || innerHeight - viewport.height < 120) return;
+			const keyboard = viewport.offsetTop + viewport.height;
+			const target = Math.min(keyboard, editor.getBoundingClientRect().bottom) - 8;
+			editor.scrollTop += input.getBoundingClientRect().bottom - target;
+		};
+		const observer = new ResizeObserver(align);
+		observer.observe(input.parentElement!);
+		viewport.addEventListener('resize', align);
+		viewport.addEventListener('scroll', align);
+		return () => {
+			observer.disconnect();
+			viewport.removeEventListener('resize', align);
+			viewport.removeEventListener('scroll', align);
+		};
+	}
+
 	function floatList(list: HTMLElement) {
 		if (!open) return;
 		const input = document.getElementById(id)!;
@@ -50,13 +73,14 @@
 			list.style.left = `${left}px`;
 			list.style.width = `${width}px`;
 			list.style.maxHeight = `${Math.max(0, Math.min(220, (flip ? above : below) - 16))}px`;
-			list.style.top = `${flip ? top - list.offsetHeight - 8 : bottom + 8}px`;
+			list.style.top = `${flip ? top - 8 : bottom + 8}px`;
+			list.style.transform = flip ? 'translateY(-100%)' : 'none';
 		}
 		list.showPopover();
 		position();
 		const observer = new ResizeObserver(position);
 		observer.observe(field);
-		observer.observe(list);
+		observer.observe(input);
 		const controller = new AbortController();
 		const options = { capture: true, signal: controller.signal };
 		window.addEventListener('scroll', position, options);
@@ -130,6 +154,7 @@
 	{/each}
 	<input
 		{id}
+		{@attach focused && alignWithKeyboard}
 		role="combobox"
 		autocomplete="off"
 		aria-autocomplete="list"

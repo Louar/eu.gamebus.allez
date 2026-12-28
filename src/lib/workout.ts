@@ -1,5 +1,12 @@
 import { randomWorkout, workoutDefaults } from './minimal-workout.ts';
-import { groups, members, metadata, type Group } from './exercise-categories.ts';
+import {
+	groups,
+	intensities,
+	members,
+	metadata,
+	type Group,
+	type Intensity
+} from './exercise-categories.ts';
 import { variation, signal, type Signals } from './relief.ts';
 import {
 	exercises,
@@ -16,6 +23,8 @@ export type Step = ExerciseStep | { rest: number };
 export type Workout = {
 	v: 1;
 	rest?: number;
+	roundRest?: number;
+	intensity?: Intensity;
 	steps: Step[];
 	repeat?: { rounds: number } | { duration: number };
 };
@@ -59,7 +68,11 @@ export function parseWorkout(raw: unknown): Workout {
 			'rest' in raw ? integer(raw.rest, 0) : undefined
 		);
 	}
-	if (!record(raw, ['v', 'rest', 'steps', 'repeat']) || raw.v !== 1 || !Array.isArray(raw.steps))
+	if (
+		!record(raw, ['v', 'rest', 'roundRest', 'intensity', 'steps', 'repeat']) ||
+		raw.v !== 1 ||
+		!Array.isArray(raw.steps)
+	)
 		invalid();
 	const steps = Array.from(raw.steps, (s: unknown): Step => {
 		if (record(s, ['rest'])) return { rest: integer(s.rest) };
@@ -94,6 +107,12 @@ export function parseWorkout(raw: unknown): Workout {
 		rest: 'rest' in raw ? integer(raw.rest, 0) : workoutDefaults.rest,
 		steps
 	};
+	if ('roundRest' in raw) workout.roundRest = integer(raw.roundRest, 0);
+	if ('intensity' in raw) {
+		const intensity = intensities.find((level) => level === raw.intensity);
+		if (!intensity) invalid();
+		workout.intensity = intensity;
+	}
 	if ('repeat' in raw) {
 		const r = raw.repeat;
 		if (!record(r, ['rounds', 'duration']) || Object.keys(r).length !== 1) invalid();
@@ -101,6 +120,17 @@ export function parseWorkout(raw: unknown): Workout {
 			'rounds' in r ? { rounds: integer(r.rounds) } : { duration: integer(r.duration) };
 	}
 	return workout;
+}
+
+/** Index zero is the transition into another round, never the start of the workout. */
+export function restBefore(
+	{ steps, rest = workoutDefaults.rest, roundRest }: Workout,
+	index: number
+) {
+	if (index === 0 && roundRest !== undefined) return roundRest;
+	return 'exercise' in steps[index] && 'exercise' in steps[index ? index - 1 : steps.length - 1]
+		? rest
+		: 0;
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -240,18 +270,18 @@ export class Session {
 		const { steps, repeat } = this.workout;
 		let delay = this.remaining ?? 0;
 		let index = this.stepIndex + (this.automaticRest ? 0 : 1);
-		let adjacent = 'exercise' in this.step;
+		let resting = this.automaticRest;
 		for (; ; index++) {
 			if (index === steps.length) {
 				if (!repeat || ('rounds' in repeat && this.round >= repeat.rounds)) return null;
 				index = 0;
 			}
+			if (!resting) delay += restBefore(this.workout, index);
+			resting = false;
 			const next = steps[index];
 			if ('exercise' in next) {
-				if (adjacent) delay += this.workout.rest ?? 0;
 				return delay >= (this.circuitRemaining ?? Infinity) ? null : next.exercise;
 			}
-			adjacent = false;
 			delay += next.rest;
 		}
 	}
@@ -320,7 +350,8 @@ export class Session {
 		this.epoch++;
 	}
 	private advance(skip = false) {
-		const { steps, rest, repeat } = this.workout;
+		const { steps, repeat } = this.workout;
+		let rest = 0;
 		const quality = this.current?.quality ?? null;
 		if (this.current) {
 			this.lastWorkEnd = this.elapsed;
@@ -354,15 +385,14 @@ export class Session {
 				this.round++;
 				this.stepIndex = 0;
 			} else this.stepIndex++;
-			this.automaticRest = Boolean(
-				!skip && rest && 'exercise' in this.step && 'exercise' in steps[this.stepIndex]
-			);
+			if (!skip) rest = restBefore(this.workout, this.stepIndex);
+			this.automaticRest = rest > 0;
 		}
 		if (this.circuitRemaining === 0) {
 			this.end();
 			return;
 		}
-		this.enter(this.automaticRest ? { rest: rest! } : steps[this.stepIndex]);
+		this.enter(rest ? { rest } : steps[this.stepIndex]);
 		this.changed = false;
 		const previous = this.results.at(-1);
 		if (this.guided && previous && this.current) {
@@ -596,6 +626,7 @@ export class Session {
 			append(extra);
 			this.workout.steps = steps;
 			this.workout.rest = 0;
+			delete this.workout.roundRest;
 		} else this.stepIndex = this.workout.steps.findIndex((s) => 'exercise' in s);
 		this.workout.repeat = { duration: total };
 		this.limit = undefined;
@@ -656,7 +687,9 @@ export class Session {
 		this.completedRounds = ledger.completedRounds;
 		this.results.push(...ledger.results);
 		this.enter(
-			saved.automaticRest ? { rest: this.workout.rest! } : this.workout.steps[this.stepIndex]
+			saved.automaticRest
+				? { rest: restBefore(this.workout, this.stepIndex) }
+				: this.workout.steps[this.stepIndex]
 		);
 		this.entered = saved.entered;
 		this.intervalLength = saved.intervalLength;

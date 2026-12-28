@@ -138,6 +138,9 @@
 								.rounds} ·
 						{/if}
 						{m.setup_auto_short()}: {duration(workout.rest ?? workoutDefaults.rest)}
+						{#if workout.roundRest !== undefined}
+							· {m.setup_round_rest()}: {duration(workout.roundRest)}
+						{/if}
 					</p>
 					<ol class="max-h-60 divide-y overflow-y-auto tabular-nums">
 						{#each workout.steps as step, i (i)}

@@ -1,5 +1,43 @@
 import { exercises, type ExerciseId } from './motion.ts';
 
+export const intensities = ['low', 'medium', 'high', 'random'] as const;
+export type Intensity = (typeof intensities)[number];
+
+// Typical effort over a timed interval, independent of coordination and technique.
+const intensity = {
+	'march-in-place': 'low',
+	'side-steps': 'low',
+	'heel-raises': 'low',
+	'step-touches': 'low',
+	'standing-heel-curls': 'low',
+	'shoulder-rolls': 'low',
+	'arm-circles': 'low',
+	'wall-push-up': 'low',
+	'sit-to-stand': 'low',
+	'seated-marching': 'low',
+	'standing-reaches': 'low',
+	'standing-side-bends': 'low',
+	'alternating-toe-taps': 'low',
+	'heel-tap': 'low',
+	'glute-bridge': 'low',
+	'alternating-knee-raises': 'low',
+	'standing-side-leg-raises': 'medium',
+	squat: 'medium',
+	'squat-hold': 'medium',
+	'reverse-lunge': 'medium',
+	'forward-lunge': 'medium',
+	plank: 'medium',
+	'dead-bug': 'medium',
+	'sit-up': 'medium',
+	'squat-jump': 'high',
+	'pogo-jump': 'high',
+	'jumping-jack': 'high',
+	'front-jack': 'high',
+	burpee: 'high',
+	'push-up': 'high',
+	'bicycle-crunch': 'high'
+} satisfies Record<ExerciseId, Exclude<Intensity, 'random'>>;
+
 const floor: ExerciseId[] = [
 	'push-up',
 	'plank',
@@ -182,6 +220,7 @@ const movements = {
 export function metadata(id: ExerciseId) {
 	return {
 		...movements[id],
+		intensity: intensity[id],
 		upper: members.upper.includes(id) || members.full.includes(id),
 		lower: members.lower.includes(id) || members.full.includes(id),
 		balance: [

@@ -21,6 +21,7 @@ export function routineKey(workout: Workout) {
 	return JSON.stringify([
 		repeat && 'duration' in repeat ? ['seconds', repeat.duration] : ['rounds', repeat?.rounds ?? 1],
 		rest,
+		...(workout.roundRest === undefined ? [] : [['roundRest', workout.roundRest]]),
 		...workout.steps.map((s) =>
 			'rest' in s
 				? ['rest', s.rest]
@@ -53,6 +54,7 @@ export function longerRoutine(workout: Workout, seconds: number): Workout | unde
 	const rest = workout.rest ?? workoutDefaults.rest;
 	if (
 		seconds <= plannedSeconds(workout) ||
+		workout.roundRest !== undefined ||
 		!workout.steps.length ||
 		!workout.steps.every((s) => 'duration' in s)
 	)

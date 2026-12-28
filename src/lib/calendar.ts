@@ -1,6 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
-import { encodeWorkout, type Workout } from './workout.ts';
-import { workoutDefaults } from './minimal-workout.ts';
+import { encodeWorkout, restBefore, type Workout } from './workout.ts';
 import { randomId } from './scenarios.ts';
 
 // Ordinary share links redraw group exercises. Calendar appointments must not.
@@ -25,18 +24,19 @@ export function workoutTitle(seconds: number, nl: boolean) {
 		: m.calendar_seconds({ n: seconds }, { locale });
 }
 
-export function plannedSeconds({ steps, repeat, rest = workoutDefaults.rest }: Workout) {
+export function plannedSeconds(workout: Workout) {
+	const { steps, repeat } = workout;
 	if (repeat && 'duration' in repeat) return repeat.duration;
 	const rounds = repeat?.rounds ?? 1;
 	let seconds = 0;
 	for (const [i, step] of steps.entries()) {
 		if ('rest' in step) seconds += step.rest;
 		else {
-			if (i && 'exercise' in steps[i - 1]) seconds += rest;
+			if (i) seconds += restBefore(workout, i);
 			seconds += 'duration' in step ? step.duration : 'hold' in step ? step.hold : 3 * step.reps;
 		}
 	}
-	const betweenRounds = 'exercise' in steps[0] && 'exercise' in steps[steps.length - 1] ? rest : 0;
+	const betweenRounds = restBefore(workout, 0);
 	return seconds * rounds + betweenRounds * (rounds - 1);
 }
 

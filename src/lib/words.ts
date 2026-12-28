@@ -27,7 +27,15 @@ const headings = {
 };
 export const groupName = (group: Group) => headings[group]();
 
+export const intensityName = {
+	low: m.intensity_low,
+	medium: m.intensity_medium,
+	high: m.intensity_high,
+	random: m.intensity_random
+};
+
 const preferenceName = {
+	intensity: m.home_intensity,
 	standing: m.home_standing,
 	quiet: m.home_quiet,
 	easy: m.home_easy,
@@ -44,6 +52,7 @@ export function preferenceSummary(keys: Preference[], values: Partial<Choices>) 
 		.map((key) => {
 			const label = preferenceName[key]();
 			const value = values[key];
+			if (typeof value === 'string') return `${label}: ${intensityName[value]()}`;
 			if (typeof value === 'number') return `${label}: ${duration(value)}`;
 			if (value === false) return m.preference_off({ label });
 			return label;
