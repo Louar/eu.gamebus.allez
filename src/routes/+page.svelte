@@ -58,6 +58,7 @@
 	import { CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
 	import { Tabs } from 'bits-ui';
 	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import Calendar from './goals/Calendar.svelte';
 	import GoalEditor from './goals/GoalEditor.svelte';
 	import GoalHero from './goals/GoalHero.svelte';
@@ -97,6 +98,7 @@
 	const plans = $derived(
 		appointments.map(localPlan).sort((a, b) => +a.scheduledAt - +b.scheduledAt)
 	);
+	const mobile = new MediaQuery('(width < 40rem)');
 	const tabs = $derived([
 		{ value: 'today', label: todayLabel, Icon: CalendarDays },
 		{ value: 'progress', label: progress, Icon: ChartNoAxesColumn }
@@ -511,46 +513,53 @@
 		</Dialog.Root>
 	</div>
 {/snippet}
+{#snippet navigation()}
+	<Tabs.List class="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-muted p-1 max-sm:flex-1">
+		{#each tabs as { value, label, Icon } (value)}
+			<Tabs.Trigger {value}>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						variant={tab === value ? 'default' : 'ghost'}
+						class="h-9 rounded-lg max-sm:gap-1 max-sm:px-1 sm:h-11"
+					>
+						<Icon data-icon="inline-start" />{label}
+					</Button>
+				{/snippet}
+			</Tabs.Trigger>
+		{/each}
+	</Tabs.List>
+{/snippet}
 {#if planner}
 	<PlannerPage />
 {:else}
 	<main class="mx-auto max-w-[45.5rem]">
-		<header class="mb-2 flex items-center justify-between">
-			<svg class="size-8 rounded-md" viewBox="0 0 40 40" role="img" aria-label={m.brand()}>
-				<rect width="40" height="40" fill="#f3713c" />
-				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
-			</svg>
-			<TodaySettings
-				hideAudioShortcut
-				onclear={() => {
-					clearAcknowledgements();
-					resetDraft();
-					refresh();
-				}}
-			/>
-		</header>
+		{#snippet homeHeader()}
+			<header class="flex items-center justify-between gap-2 sm:mb-2">
+				<svg class="size-8 rounded-md" viewBox="0 0 40 40" role="img" aria-label={m.brand()}>
+					<rect width="40" height="40" fill="#f3713c" />
+					<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
+				</svg>
+				{#if mobile.current}{@render navigation()}{/if}
+				<TodaySettings
+					hideAudioShortcut
+					onclear={() => {
+						clearAcknowledgements();
+						resetDraft();
+						refresh();
+					}}
+				/>
+			</header>
+		{/snippet}
 		<Tabs.Root bind:value={tab} onValueChange={() => (review = undefined)}>
+			{#if !mobile.current}{@render homeHeader()}{/if}
 			<Card.Root
-				class="mx-auto max-w-xl gap-4 rounded-3xl p-[clamp(1rem,4vw,1.5rem)]"
+				class="gap-4 rounded-none p-[clamp(1rem,4vw,1.5rem)] max-sm:min-h-dvh max-sm:gap-4 max-sm:border-0 max-sm:pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:shadow-none max-sm:ring-0 sm:mx-auto sm:max-w-xl sm:rounded-3xl"
 				data-testid="stage"
 				data-stage="setup"
 			>
 				<Card.Header class="grid-cols-[minmax(0,1fr)] gap-4 px-0">
-					<Tabs.List class="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-muted p-1">
-						{#each tabs as { value, label, Icon } (value)}
-							<Tabs.Trigger {value}>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant={tab === value ? 'default' : 'ghost'}
-										class="h-11 rounded-lg"
-									>
-										<Icon data-icon="inline-start" />{label}
-									</Button>
-								{/snippet}
-							</Tabs.Trigger>
-						{/each}
-					</Tabs.List>
+					{#if mobile.current}{@render homeHeader()}{:else}{@render navigation()}{/if}
 					<h1 class="sr-only">{tabLabel}</h1>
 					{#if plansFailed && !unavailable}<p role="alert">{m.goal_storage_error()}</p>{/if}
 					{#if unavailable}
@@ -819,6 +828,11 @@
 		padding: max(min(2dvh, 0.5rem), env(safe-area-inset-top))
 			max(0.75rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom))
 			max(0.75rem, env(safe-area-inset-left));
+	}
+	@media (width < 40rem) {
+		main {
+			padding: 0;
+		}
 	}
 	@media (min-width: 640px) and (max-height: 500px) {
 		.offer {
