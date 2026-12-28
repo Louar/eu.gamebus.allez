@@ -250,8 +250,8 @@ Then('planner inputs show time and repetition suffixes', async ({ page }) => {
 	);
 	await expect(
 		suffix(page.getByRole('spinbutton', { name: 'Rest between exercises', exact: true }))
-	).toHaveText('s');
-	for (const [i, unit] of ['×', 's', 's', 's'].entries()) {
+	).toHaveText('sec');
+	for (const [i, unit] of ['×', 'sec', 'sec', 'sec'].entries()) {
 		await expect(
 			suffix(circuit(page).locator('[data-row]').nth(i).getByRole('spinbutton'))
 		).toHaveText(unit);
@@ -260,7 +260,7 @@ Then('planner inputs show time and repetition suffixes', async ({ page }) => {
 	await page.getByRole('option', { name: 'Time limit', exact: true }).click();
 	await expect(
 		suffix(page.getByRole('spinbutton', { name: 'Circuit time', exact: true }))
-	).toHaveText('s');
+	).toHaveText('sec');
 	await expect(page.getByText(/\(seconds\)/)).toHaveCount(0);
 });
 

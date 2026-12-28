@@ -46,7 +46,8 @@
 		type Choices
 	} from '#lib/today.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
-	import { clock, name } from '#lib/words.js';
+	import { name } from '#lib/words.js';
+	import { duration as lengthOf } from '#lib/duration.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { CalendarDays, ChartNoAxesColumn, Play, Target } from '@lucide/svelte';
@@ -172,13 +173,6 @@
 				: circuit(active, seconds))
 	);
 	const total = $derived(plannedSeconds(workout));
-	function lengthOf(total: number) {
-		return new Intl.NumberFormat(getLocale(), {
-			style: 'unit',
-			unit: total % 60 ? 'second' : 'minute',
-			unitDisplay: 'long'
-		}).format(total % 60 ? total : total / 60);
-	}
 	const lengthLabel = $derived(lengthOf(total));
 	const usual = $derived(
 		repeat && goal?.minimumDuration && total < goal.minimumDuration
@@ -283,9 +277,7 @@
 				exercises: count === 1 ? m.hero_one_exercise() : m.hero_exercises({ n: count })
 			});
 		}
-		return seconds % 60
-			? `${m.hero_start()} · ${clock(seconds)}`
-			: m.hero_start_minutes({ n: seconds / 60 });
+		return `${m.hero_start()} · ${lengthLabel}`;
 	});
 	let selected = $state('');
 	const day = $derived(index.days.get(selected));
@@ -371,7 +363,7 @@
 </svelte:head>
 {#snippet startButton(label?: string)}
 	<Button
-		class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
+		class="start-workout h-auto min-h-12 w-full scroll-mt-8 scroll-mb-2 gap-2.5 py-1 whitespace-normal"
 		disabled={$updateLocked}
 		onclick={() => startPrepared()}
 	>
@@ -384,7 +376,7 @@
 			disabled={$updateLocked}
 			onclick={() => startPrepared(usual, true)}
 		>
-			{m.home_usual()} · {clock(prepared.suggested)}
+			{m.home_usual()} · {lengthOf(prepared.suggested)}
 		</Button>
 	{:else if !label && repeat}
 		{#if goal?.minimumDuration && total < goal.minimumDuration}
@@ -395,11 +387,7 @@
 				disabled={$updateLocked}
 				onclick={() => startPrepared(usual, true)}
 			>
-				{target % 60
-					? m.home_goal_seconds({ n: target })
-					: target === 60
-						? m.home_goal_minute()
-						: m.home_goal_minutes({ n: target / 60 })}
+				{m.home_goal_workout({ duration: lengthOf(target) })}
 			</Button>
 		{/if}
 		{#if stepUp && longer}
@@ -486,8 +474,8 @@
 {#if planner}
 	<PlannerPage />
 {:else}
-	<main class="mx-auto max-w-302 px-2.5 pt-2 pb-8 sm:px-8 sm:pt-4">
-		<header class="mb-2 flex items-center justify-between px-1 sm:mb-4">
+	<main class="mx-auto max-w-[45.5rem]">
+		<header class="mb-2 flex items-center justify-between">
 			<svg class="size-8 rounded-md" viewBox="0 0 40 40" role="img" aria-label={m.brand()}>
 				<rect width="40" height="40" fill="#f3713c" />
 				<path d="M7 29 18 10h7L14 29zm12 0 8-14 6 14h-7l-1-4-2 4z" fill="#172025" />
@@ -503,11 +491,11 @@
 		</header>
 		<Tabs.Root bind:value={tab} onValueChange={() => (review = undefined)}>
 			<Card.Root
-				class="mx-auto max-w-xl gap-4 rounded-3xl max-sm:py-4"
+				class="mx-auto max-w-xl gap-4 rounded-3xl p-[clamp(1rem,4vw,1.5rem)]"
 				data-testid="stage"
 				data-stage="setup"
 			>
-				<Card.Header class="grid-cols-[minmax(0,1fr)] gap-4 max-sm:px-4">
+				<Card.Header class="grid-cols-[minmax(0,1fr)] gap-4 px-0">
 					<Tabs.List class="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-muted p-1">
 						{#each tabs as { value, label, Icon } (value)}
 							<Tabs.Trigger {value}>
@@ -532,7 +520,7 @@
 					{/if}
 				</Card.Header>
 				<Tabs.Content value="progress">
-					{#if ready && !unavailable}<Card.Content class="flex flex-col gap-4 max-sm:px-4">
+					{#if ready && !unavailable}<Card.Content class="flex flex-col gap-4 px-0">
 							<HomeProgress
 								{index}
 								{data}
@@ -544,108 +532,138 @@
 				</Tabs.Content>
 				<Tabs.Content value="today" class="flex flex-col gap-4">
 					{#if ready}
-						<Card.Content class="flex flex-col gap-4 max-sm:px-4">
-							{#if remembered || undoReset || temporary}
-								<div
-									class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground"
-									role="status"
-								>
-									{#if undoReset}
-										{m.preferences_reset()}
-										<Button
-											variant="link"
-											onclick={() => {
-												undoReset?.();
-												undoReset = undefined;
-												setDraft();
-												resetDraft();
-											}}
+						<Card.Content class="flex flex-col gap-4 px-0">
+							<div class="offer grid gap-4">
+								<div class="flex min-w-0 flex-col gap-4">
+									{#if remembered || undoReset || temporary}
+										<div
+											class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground"
+											role="status"
 										>
-											{m.commit_undo()}
-										</Button>
+											{#if undoReset}
+												{m.preferences_reset()}
+												<Button
+													variant="link"
+													onclick={() => {
+														undoReset?.();
+														undoReset = undefined;
+														setDraft();
+														resetDraft();
+													}}
+												>
+													{m.commit_undo()}
+												</Button>
+											{:else}
+												{temporary ? m.temporary_preferences() : m.usual_preferences()}
+												{#if remembered}· <Button
+														variant="link"
+														onclick={() => {
+															undoReset = resetPreferences();
+															setDraft();
+															resetDraft();
+														}}
+													>
+														{m.reset_preferences()}
+													</Button>{/if}
+											{/if}
+										</div>
+									{/if}
+									{#if suggestion}
+										<section class="rounded-xl border p-3 text-center text-sm" aria-live="polite">
+											<p>{hints[suggestion]()}</p>
+											{#if adjustment}
+												{explanations[adjustment]} · {m.home_temporary()}
+												<Button
+													variant="link"
+													class="min-h-11"
+													onclick={() => adjustment && dismiss(adjustment, trigger)}
+												>
+													{m.commit_undo()}
+												</Button>
+											{:else}
+												<Button
+													class="mt-1 min-h-11"
+													variant="outline"
+													onclick={() => (accepted = suggestion)}
+												>
+													{m.home_try()}
+												</Button>
+												<Button class="min-h-11" variant="ghost" onclick={() => (dismissed = true)}>
+													{m.home_not_now()}
+												</Button>
+											{/if}
+										</section>
+									{/if}
+									{#if goal}
+										{#if row}
+											{@const summary = `${m.home_each({ target: requirement(goal) })}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
+											<div class="goal-banner relative">
+												{#if tab === 'today'}{@render goalCard()}{/if}
+												<GoalHero {goal} {row} {returning} {moved} {summary} />
+												<button
+													type="button"
+													class="absolute inset-0 cursor-pointer rounded-2xl focus-visible:outline-offset-4 disabled:cursor-not-allowed"
+													aria-label={`${m.dashboard_edit_goal()}, ${summary}`}
+													onclick={() => openGoal(true)}
+												></button>
+											</div>
+										{/if}
+										<p class="text-center text-sm text-muted-foreground">
+											{lengthLabel} · {preview}
+										</p>
 									{:else}
-										{temporary ? m.temporary_preferences() : m.usual_preferences()}
-										{#if remembered}· <Button
-												variant="link"
-												onclick={() => {
-													undoReset = resetPreferences();
-													setDraft();
-													resetDraft();
-												}}
-											>
-												{m.reset_preferences()}
-											</Button>{/if}
+										{#if moved}<GoalHero {moved} />{:else}
+											<h2 class="text-center text-2xl font-semibold tracking-tight">
+												{returning ? m.dashboard_returning() : m.home_ready()}
+											</h2>
+										{/if}
+										<div class="text-center">
+											<DurationPicker
+												{total}
+												{lengthLabel}
+												apply={(n: number) => apply(active, n)}
+											/>
+											<p class="text-sm text-muted-foreground">{preview}</p>
+										</div>
 									{/if}
 								</div>
-							{/if}
-							{#if suggestion}
-								<section class="rounded-xl border p-3 text-center text-sm" aria-live="polite">
-									<p>{hints[suggestion]()}</p>
-									{#if adjustment}
-										{explanations[adjustment]} · {m.home_temporary()}
-										<Button
-											variant="link"
-											class="min-h-11"
-											onclick={() => adjustment && dismiss(adjustment, trigger)}
-										>
-											{m.commit_undo()}
-										</Button>
-									{:else}
-										<Button
-											class="mt-1 min-h-11"
-											variant="outline"
-											onclick={() => (accepted = suggestion)}
-										>
-											{m.home_try()}
-										</Button>
-										<Button class="min-h-11" variant="ghost" onclick={() => (dismissed = true)}>
-											{m.home_not_now()}
-										</Button>
-									{/if}
-								</section>
-							{/if}
-							{#if goal}
-								{#if tab === 'today'}{@render goalCard()}{/if}
-								{#if row}
-									<div class="goal-banner relative">
-										<GoalHero
-											{goal}
-											{row}
-											{returning}
-											{moved}
-											summary={`${m.home_each({ target: requirement(goal) })}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
-										/>
-										<button
-											type="button"
-											class="absolute inset-0 cursor-pointer rounded-2xl focus-visible:outline-offset-4 disabled:cursor-not-allowed"
-											aria-label={m.home_manage_goal({ detail: requirement(goal) })}
-											onclick={() => openGoal(true)}
-										></button>
-									</div>
-								{/if}
-								<p class="text-center text-sm text-muted-foreground">{lengthLabel} · {preview}</p>
-								<div data-testid="planner-start" class="flex flex-col gap-2">
+								<div data-testid="planner-start" class="flex min-w-0 flex-col gap-3">
 									{@render startButton()}
-									<div class="mt-1.5 grid grid-cols-2 gap-2">
-										<Customize
-											{workout}
-											choices={active}
-											{seconds}
-											{apply}
-											minimum={seconds === prepared.suggested
-												? goal.minimumNrOfExercises
-												: undefined}
-										/>
-										<Plan
-											{intent}
-											{timerOnly}
-											choices={active}
-											{workout}
-											workouts={data.workouts}
-											nextPeriod={row?.met ? goal : undefined}
-										/>
-									</div>
+									{#if goal}
+										<div class="mt-1.5 grid grid-cols-2 gap-2">
+											<Customize
+												{workout}
+												choices={active}
+												{seconds}
+												{apply}
+												minimum={seconds === prepared.suggested
+													? goal.minimumNrOfExercises
+													: undefined}
+											/>
+											<Plan
+												{intent}
+												{timerOnly}
+												choices={active}
+												{workout}
+												workouts={data.workouts}
+												nextPeriod={row?.met ? goal : undefined}
+											/>
+										</div>
+									{:else}
+										<Customize {workout} choices={active} {seconds} {apply} />
+										{#if prepared.next}
+											<Button
+												variant="link"
+												class="h-auto min-h-11 whitespace-normal"
+												href={overview}
+											>
+												{m.home_manage_goal({ detail: date(prepared.next.start) })}
+											</Button>
+										{/if}
+									{/if}
 								</div>
+							</div>
+							{#if goal}
 								{#if review && $saving && !unavailable && !returning && !moved}
 									{@const prompt = review}
 									{@const increase = prompt.direction === 'up'}
@@ -695,28 +713,6 @@
 											{inspect}
 										/>{/key}
 								</div>
-							{:else}
-								{#if moved}<GoalHero {moved} />{/if}
-								<section class="flex flex-col gap-3 pt-3 text-center">
-									{#if !moved}
-										<h2 class="text-2xl font-semibold tracking-tight">
-											{returning ? m.dashboard_returning() : m.home_ready()}
-										</h2>
-									{/if}
-									<div>
-										<DurationPicker {total} {lengthLabel} apply={(n: number) => apply(active, n)} />
-										<p class="text-sm text-muted-foreground">{preview}</p>
-									</div>
-									<div data-testid="planner-start" class="flex flex-col gap-3">
-										{@render startButton()}
-										<Customize {workout} choices={active} {seconds} {apply} />
-										{#if prepared.next}
-											<Button variant="link" href={overview}>
-												{m.home_manage_goal({ detail: date(prepared.next.start) })}
-											</Button>
-										{/if}
-									</div>
-								</section>
 							{/if}
 							<UpcomingPlans {plans} now={new Date(now)} />
 							{#if noGoal && tab === 'today'}
@@ -780,6 +776,17 @@
 {/if}
 
 <style>
+	main {
+		padding: max(min(2dvh, 0.5rem), env(safe-area-inset-top))
+			max(0.75rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom))
+			max(0.75rem, env(safe-area-inset-left));
+	}
+	@media (min-width: 640px) and (max-height: 500px) {
+		.offer {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			align-items: start;
+		}
+	}
 	.week {
 		--flame: #ff763b;
 		--glow: #ff9158;

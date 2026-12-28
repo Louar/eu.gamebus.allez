@@ -134,10 +134,10 @@ test(
 		await expect(page.getByRole('heading', { name: 'No active goal' })).toBeVisible();
 		await open();
 		await expect(toggle).not.toBeChecked();
-		await expect(page.getByRole('switch', { name: 'Save workouts locally' })).toBeChecked();
+		await expect(page.getByRole('switch', { name: 'Workout history' })).toBeChecked();
 		await expect(theme('Light')).toBeChecked();
 		await expect(sound).toHaveText('Cues and spoken coaching');
-		const saving = page.getByRole('switch', { name: 'Save workouts locally' });
+		const saving = page.getByRole('switch', { name: 'Workout history' });
 		await page.evaluate(() => {
 			const original = Storage.prototype.setItem;
 			Storage.prototype.setItem = function (key, value) {
@@ -147,7 +147,7 @@ test(
 			};
 		});
 		await saving.click();
-		await expect(page.getByText(/Could not update local saving/)).toBeVisible();
+		await expect(page.getByText(/Could not update workout history/)).toBeVisible();
 		await expect(saving).toBeChecked();
 		assert.deepEqual(
 			await page.evaluate(async () => (await import('/src/lib/history.ts')).loadDraft()),
@@ -155,7 +155,7 @@ test(
 		);
 		await saving.click();
 		await expect(saving).not.toBeChecked();
-		await expect(page.getByText(/Could not update local saving/)).toHaveCount(0);
+		await expect(page.getByText(/Could not update workout history/)).toHaveCount(0);
 		await page.evaluate(() => {
 			const original = Storage.prototype.setItem;
 			Storage.prototype.setItem = function (key, value) {

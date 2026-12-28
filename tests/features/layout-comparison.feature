@@ -15,6 +15,8 @@ Feature: Changing the workout view is presentation only
     Examples:
       | width | height |
       | 393   | 852    |
+      | 667   | 375    |
+      | 844   | 390    |
       | 1440  | 800    |
 
   Scenario Outline: Saved workouts match the unswitched run

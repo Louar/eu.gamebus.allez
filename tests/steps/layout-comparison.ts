@@ -45,7 +45,9 @@ Then(
 		await expect(meter).toBeVisible();
 		await expect(meter.locator('i').first()).not.toHaveCSS('--part', '0');
 		await home.click();
-		await expect(page).toHaveURL(baseURL!);
+		await page.getByRole('dialog').getByRole('button', { name: 'Resume', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeFocused();
+		await stage(frame, 'exercise');
 	}
 );
 
@@ -56,6 +58,7 @@ Then(
 		const workout = { v: 1, steps: [{ exercise: 'squat', duration: 30 }] };
 		await page.goto(`workouts/${Buffer.from(JSON.stringify(workout)).toString('base64url')}/`);
 		await page.locator('summary').filter({ hasText: 'Workout details' }).click();
+		await expect(page.getByRole('button', { name: 'Start workout' })).toBeInViewport({ ratio: 1 });
 		const edit = page.getByRole('button', { name: 'Edit circuit', exact: true });
 		await edit.click();
 		const dialog = page.getByRole('dialog', { name: 'Edit circuit' });
@@ -210,7 +213,7 @@ async function run(page: Page, routine: string, switching: boolean) {
 	}
 	await stage(frame, 'summary');
 	if (routine === 'continuation') {
-		await click(frame, 'Continue for 30 more seconds');
+		await click(frame, 'Continue for 30 sec');
 		await checkpoint();
 		await advance(frame, 10);
 		await checkpoint();

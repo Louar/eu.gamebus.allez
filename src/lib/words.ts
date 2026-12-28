@@ -1,4 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
+import { liveClock } from './duration';
 import type { ExerciseId } from './motion';
 import { isGentle, type GentleId } from './gentle-motion';
 import type { Group } from './exercise-categories';
@@ -163,6 +164,5 @@ export const feedback = (id: ExerciseId, u?: { status: string; phase: string } |
 export const reps = (n: number) => (n === 1 ? m.rep_one() : m.rep_many({ n }));
 export { staticExercise } from './motion';
 export function clock(seconds: number) {
-	const n = Math.ceil(Math.max(0, seconds));
-	return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+	return liveClock(seconds).padStart(5, '0');
 }

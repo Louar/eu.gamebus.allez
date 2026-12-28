@@ -41,7 +41,7 @@ Then('the dashboard separates live progress from closed weeks', async ({ page })
 	await expect(page.getByText(/3 workouts completed this week/)).toBeVisible();
 });
 When("I inspect Friday's workout and compare the next goal", async ({ page }) => {
-	const friday = page.getByRole('button', { name: /Fri, Dec 18/ });
+	const friday = page.getByRole('button', { name: /^Fri 18, Friday, December 18/ });
 	await friday.focus();
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('dialog')).toContainText('8 minutes of exercise');
@@ -54,7 +54,7 @@ When("I inspect Friday's workout and compare the next goal", async ({ page }) =>
 When('I plan a Monday workout and reload', async ({ page }) => {
 	await page.clock.setFixedTime(new Date('2026-12-21T12:00:00'));
 	await page.reload();
-	await page.getByRole('button', { name: /Mon, Dec 21/ }).click();
+	await page.getByRole('button', { name: /^Mon 21,/ }).click();
 	await page.locator('#cue').fill('after lunch');
 	await page.getByText('Save plan', { exact: true }).click();
 	await expect(page.getByRole('dialog')).toBeHidden();
@@ -63,10 +63,10 @@ When('I plan a Monday workout and reload', async ({ page }) => {
 Then('a new week begins without credit for the plan', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Ready for your first workout?' })).toBeVisible();
 	await expect(page.getByRole('button', { name: /Workouts counted: 0 of 3/ })).toBeVisible();
-	await expect(page.getByRole('button', { name: /Sun, Dec 27/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Sun 27,/ })).toBeVisible();
 });
 Then('my Monday plan can be edited without counting as a workout', async ({ page }) => {
-	await page.getByRole('button', { name: 'Mon, Dec 21, Planned at 18:00' }).click();
+	await page.getByRole('button', { name: /^Mon 21, .*Planned at 18:00/ }).click();
 	await expect(page.locator('#cue')).toHaveValue('after lunch');
 	await page.locator('#cue').fill('cancelled');
 	await page.keyboard.press('Escape');

@@ -12,6 +12,7 @@
 	import { startWorkout } from './start';
 	import { updateLocked } from './offline';
 	import { name, reps } from './words';
+	import { duration } from './duration';
 	import Editor from './Plan.svelte';
 
 	let { plans, today, now }: { plans: Plan[]; today: string; now: Date } = $props();
@@ -138,7 +139,7 @@
 						{#if workout.repeat && 'rounds' in workout.repeat}{m.setup_rounds()}: {workout.repeat
 								.rounds} ·
 						{/if}
-						{m.setup_auto_short()}: {m.setup_s({ n: workout.rest ?? workoutDefaults.rest })}
+						{m.setup_auto_short()}: {duration(workout.rest ?? workoutDefaults.rest)}
 					</p>
 					<ol class="max-h-60 divide-y overflow-y-auto tabular-nums">
 						{#each workout.steps as step, i (i)}
@@ -150,9 +151,9 @@
 								<span class="text-muted-foreground">
 									{'reps' in step
 										? reps(step.reps)
-										: m.setup_s({
-												n: 'hold' in step ? step.hold : 'rest' in step ? step.rest : step.duration
-											})}
+										: duration(
+												'hold' in step ? step.hold : 'rest' in step ? step.rest : step.duration
+											)}
 								</span>
 							</li>
 						{/each}

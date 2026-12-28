@@ -4,7 +4,8 @@
 	import playerStyles from './player.css?raw';
 	import SetupCircuit from '#lib/SetupCircuit.svelte';
 	import Demo from '#lib/Demo.svelte';
-	import { clock, name, reps } from '#lib/words.js';
+	import { name, reps } from '#lib/words.js';
+	import { liveClock, duration } from '#lib/duration.js';
 	import { ChevronDown, Pencil, PersonStanding } from '@lucide/svelte';
 	import { BitsConfig } from 'bits-ui';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -38,7 +39,7 @@
 			{#if workout.repeat && 'duration' in workout.repeat}
 				<span>
 					0:00 <span class="muted">
-						/ {clock(workout.repeat.duration).replace(/^0(?=\d:)/, '')}
+						/ {liveClock(workout.repeat.duration)}
 					</span>
 				</span>
 			{:else}<span>{m.setup_rounds()}: {workout.repeat?.rounds ?? 1}</span>{/if}
@@ -58,7 +59,7 @@
 			<strong>
 				{'reps' in first
 					? reps(first.reps)
-					: clock('hold' in first ? first.hold : first.duration).replace(/^0(?=\d:)/, '')}
+					: liveClock('hold' in first ? first.hold : first.duration)}
 			</strong>
 			<span class="muted">
 				{'hold' in first ? m.setup_hold() : m.studio_position({ n: 1, total: movements.length })}
@@ -83,16 +84,16 @@
 					</dt>
 					<dd class="font-semibold">
 						{workout.repeat && 'duration' in workout.repeat
-							? clock(workout.repeat.duration)
+							? duration(workout.repeat.duration)
 							: (workout.repeat?.rounds ?? 1)}
 					</dd>
 				</div>
 				<div>
 					<dt class="text-muted-foreground">{m.setup_auto()}</dt>
-					<dd class="font-semibold">{m.setup_s({ n: workout.rest ?? 0 })}</dd>
+					<dd class="font-semibold">{duration(workout.rest ?? 0)}</dd>
 				</div>
 			</dl>
-			<ol class="max-h-[30dvh] divide-y overflow-y-auto border-y">
+			<ol class="divide-y border-y">
 				{#each workout.steps as step, i (i)}
 					<li class="flex items-center gap-3 py-3">
 						<span class="font-mono text-sm text-primary" aria-hidden="true">
@@ -103,8 +104,8 @@
 							{'reps' in step
 								? reps(step.reps)
 								: 'hold' in step
-									? `${m.setup_hold()} · ${m.setup_s({ n: step.hold })}`
-									: m.setup_s({ n: 'rest' in step ? step.rest : step.duration })}
+									? `${m.setup_hold()} · ${duration(step.hold)}`
+									: duration('rest' in step ? step.rest : step.duration)}
 						</span>
 					</li>
 				{/each}
@@ -349,6 +350,15 @@
 		grid-area: plan;
 		min-width: 0;
 	}
+	.plan[open] {
+		min-height: 0;
+		overflow-y: auto;
+		scroll-padding-block: 1rem;
+	}
+	.studio :global([data-testid='workout-preview']:has(.plan[open])) {
+		height: 100dvh;
+		grid-template-rows: auto minmax(0, 1fr) auto auto minmax(8rem, 1fr) auto;
+	}
 	@media (max-width: 460px) {
 		.segments {
 			gap: 2px;
@@ -385,6 +395,9 @@
 		letter-spacing: -0.058em;
 	}
 	@media (orientation: landscape) and (min-width: 540px) {
+		.studio :global([data-testid='workout-preview']:has(.plan[open])) {
+			grid-template-rows: auto minmax(0, 1fr) auto minmax(6rem, 1fr) auto;
+		}
 		.studio :global([data-testid='workout-preview']:has(.intro)) {
 			grid-template:
 				'brand brand settings' auto 'guide title title' 1fr 'guide target target' auto 'plan plan plan' auto 'footer footer footer' auto / minmax(
@@ -401,6 +414,13 @@
 			font-size: clamp(2.5rem, min(8vw, 12dvh), 8rem);
 		}
 		@media (max-height: 500px) {
+			.studio :global([data-testid='workout-preview']:has(.plan[open])) {
+				grid-template-areas: 'brand brand settings' 'plan title title' 'plan target target' 'footer footer footer';
+				grid-template-rows: auto minmax(0, 1fr) auto auto;
+			}
+			.demonstration:has(~ .plan[open]) {
+				display: none;
+			}
 			.brand {
 				min-height: 44px;
 			}

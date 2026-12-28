@@ -213,7 +213,7 @@
 			<h2>{moved && !row.met ? activity : heading.title}</h2>
 			{#if moved}<div class="terms">
 					{row.met ? activity : ''}
-					{duration(moved)} · {m.dashboard_today()}
+					{duration(moved)}
 				</div>{/if}
 			{#if summary}
 				<div class="terms">{summary} · {m.dashboard_edit_goal()}</div>

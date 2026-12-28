@@ -45,13 +45,13 @@ When('I draft three fifteen-minute workouts in {string}', async ({ page }, langu
 		await page.getByRole('radio', { name: 'Nederlands', exact: true }).click();
 	}
 	await expect(page.locator('html')).toHaveAttribute('lang', language);
-	await button(page, nl ? 'Persoonlijk doel stellen' : 'Set a personal goal').click();
+	await button(page, nl ? 'Persoonlijk doel instellen' : 'Set a personal goal').click();
 	const dialog = editor(page);
 	const duration = dialog.getByRole('slider', { name: nl ? 'Duur' : 'Duration', exact: true });
 	await expect(duration).toHaveAttribute('aria-valuenow', '120');
 	await duration.press('Home');
 	await expect(duration).toHaveAttribute('aria-valuenow', '30');
-	await expect(dialog).toContainText('1 min 30 s per week');
+	await expect(dialog).toContainText('1 min 30 sec per week');
 	await duration.press('ArrowRight');
 	for (let i = 0; i < 14; i++) await duration.press('PageUp');
 	await expect(duration).toHaveAttribute('aria-valuenow', '900');

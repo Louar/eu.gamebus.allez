@@ -2,7 +2,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import QuickCounter from '#lib/QuickCounter.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { timeLabel } from './edit-labels.js';
+	import { duration } from '#lib/duration.js';
 
 	let {
 		seconds = $bindable(),
@@ -17,16 +17,8 @@
 				{m.dashboard_time_per_workout()}
 			</Field.Title>{/if}
 		<strong class="text-lg tabular-nums" aria-live={compact ? 'polite' : undefined}>
-			{timeLabel(seconds)}
+			{duration(seconds)}
 		</strong>
 	</div>
-	<QuickCounter
-		inline
-		clock="goal"
-		presets
-		label={m.edit_duration()}
-		valueText={timeLabel(seconds)}
-		bind:value={seconds}
-		{max}
-	/>
+	<QuickCounter inline clock="goal" presets label={m.edit_duration()} bind:value={seconds} {max} />
 </Field.Field>

@@ -235,9 +235,9 @@
 				campaign={embedded}
 				{quick}
 				{fromGoal}
-				onexit={() => {
+				onexit={(returnToGoal) => {
 					if (quick) return void goto(resolve('/'));
-					if (!fromGoal) return void goto(resolve(plannerPath));
+					if (!returnToGoal) return void goto(resolve(plannerPath));
 					Object.assign(quickChoices, { model, sound });
 					void goto(resolve('/goals'), { replace: true });
 				}}

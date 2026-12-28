@@ -5,6 +5,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { clock as formatTime } from '#lib/words.js';
+	import { duration, liveClock } from '#lib/duration.js';
 	import { Minus, Plus } from '@lucide/svelte';
 	import { onDestroy } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -189,7 +190,12 @@
 	</Field.Title>
 	<div class="control" class:clock class:inline>
 		{#if clock}
-			{#if !inline}{@render digits()}{/if}
+			{#if !inline}
+				{#if clock === 'time'}{@render digits()}
+				{:else}<strong class="text-xl tabular-nums" aria-hidden="true">
+						{duration(value)}
+					</strong>{/if}
+			{/if}
 			<div
 				role="slider"
 				tabindex="0"
@@ -197,10 +203,7 @@
 				aria-valuenow={value}
 				aria-valuemin={min}
 				aria-valuemax={max}
-				aria-valuetext={valueText ??
-					(clock === 'time'
-						? display
-						: m.home_counter_time({ minutes: Math.floor(value / 60), seconds: value % 60 }))}
+				aria-valuetext={valueText ?? (clock === 'time' ? display : duration(value))}
 				class="ruler"
 				class:dragging={position !== null}
 				onpointerdown={begin}
@@ -221,7 +224,7 @@
 							class:quarter={tick % (clock === 'rest' ? 5 : clock === 'goal' ? 60 : 15) === 0}
 						>
 							{#if tick % labelInterval === 0 || (tick === min && clock !== 'time')}<small>
-									{clock === 'time' ? formatTime(tick) : formatTime(tick).replace(/^0/, '')}
+									{clock === 'time' ? formatTime(tick) : liveClock(tick)}
 								</small>{/if}
 						</span>
 					{/each}
@@ -259,7 +262,7 @@
 		>
 			{#each [30, 120, 300, 600] as time (time)}
 				<ToggleGroup.Item class="h-11 min-w-0 flex-1 bg-card px-0" value={String(time)}>
-					{time === 30 ? m.home_seconds({ n: time }) : m.hero_minutes({ n: time / 60 })}
+					{duration(time)}
 				</ToggleGroup.Item>
 			{/each}
 		</ToggleGroup.Root>

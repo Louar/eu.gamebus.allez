@@ -1,4 +1,5 @@
 import * as m from '#lib/paraglide/messages.js';
+import { duration } from '#lib/duration.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { localDay, meets, type Goal, type Entry, type Period } from '#lib/goals.ts';
 
@@ -28,16 +29,7 @@ export function range(start: string, end?: string) {
 		timeZone: 'UTC'
 	}).formatRange(new Date(start), new Date(end));
 }
-export function duration(seconds: number) {
-	return (
-		[
-			seconds >= 60 ? m.hero_minutes({ n: Math.floor(seconds / 60) }) : '',
-			seconds % 60 ? m.setup_s({ n: seconds % 60 }) : ''
-		]
-			.filter(Boolean)
-			.join(' ') || m.setup_s({ n: 0 })
-	);
-}
+export { duration };
 export function exercises(n: number) {
 	return n === 1 ? m.hero_one_exercise() : m.hero_exercises({ n });
 }

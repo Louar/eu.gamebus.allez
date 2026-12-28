@@ -12,7 +12,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { dayOffset, monday, type Plan } from '#lib/goals.js';
 	import type { ProgressIndex } from '#lib/progress.js';
-	import { date, full, range } from './labels';
+	import { date, range } from './labels';
 	let {
 		compact = false,
 		history,
@@ -53,7 +53,7 @@
 	);
 </script>
 
-<Card.Root class="min-w-0 gap-4 rounded-[19px] px-3 py-5 min-[701px]:px-6">
+<Card.Root class="min-w-0 gap-4 rounded-[19px] px-2 py-4 min-[375px]:px-3 min-[701px]:px-6">
 	<Card.Header class="flex flex-wrap items-center justify-between gap-1 px-0">
 		<div class="flex flex-wrap items-baseline gap-x-2">
 			<Card.Title>
@@ -64,6 +64,7 @@
 			<Button
 				variant="outline"
 				size="icon"
+				class="size-11"
 				aria-label={m.dash_prev()}
 				disabled={!history.start || start <= history.start}
 				onclick={() => earlier.push(dayOffset(start, -1))}
@@ -72,6 +73,7 @@
 			</Button><Button
 				variant="outline"
 				size="icon"
+				class="size-11"
 				aria-label={m.dash_forward()}
 				disabled={!earlier.length}
 				onclick={() => earlier.pop()}
@@ -83,6 +85,8 @@
 	<Card.Content class="px-0">
 		<div class="days" style:--columns={Math.min(entries.length, 7)}>
 			{#each entries as { day, hits, saved, missed, met } (day)}
+				{@const weekday = date(day, { weekday: 'short' })}
+				{@const numeral = Number(day.slice(-2))}
 				{@const planned = plans
 					.filter((p) => p.day === day && p.status === 'planned')
 					.map((p) => p.time)
@@ -90,6 +94,9 @@
 				{@const available =
 					current && day >= today && day <= current.row.effectiveEnd && !current.row.met}
 				{@const status = [
+					`${weekday} ${numeral}`,
+					day === today ? m.dash_today() : '',
+					date(day, { dateStyle: 'full' }),
 					hits ? m.dash_counted({ n: hits }) : '',
 					missed ? m.dashboard_not_counted({ n: missed }) : '',
 					planned
@@ -106,12 +113,10 @@
 					class="day"
 					class:hit={hits > 0}
 					aria-current={day === today ? 'date' : undefined}
-					aria-label={`${full(day)}, ${status}`}
+					aria-label={status}
 					onclick={() => inspect(day)}
 				>
-					<span>{day === today ? m.dash_today() : date(day, { weekday: 'short' })}</span><b>
-						{Number(day.slice(-2))}
-					</b>
+					<span>{weekday}</span><b>{numeral}</b>
 					<span class="marks" aria-hidden="true">
 						{#if hits}<i class="check">
 								{#if met}
@@ -142,17 +147,17 @@
 		gap: clamp(3px, 0.7vw, 9px);
 	}
 	.day {
-		container-type: inline-size;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
+		justify-content: start;
 		gap: 4px;
 		padding: 10px 0;
-		border-radius: 12px;
+		border-radius: var(--radius);
 		background: var(--muted);
 		color: var(--muted-foreground);
-		font-size: 0.82rem;
+		font-size: 0.75rem;
+		line-height: 1rem;
 		cursor: pointer;
 		min-width: 0;
 		transition:
@@ -184,6 +189,7 @@
 		justify-content: center;
 	}
 	.marks {
+		width: 100%;
 		flex-wrap: wrap;
 		min-height: 19px;
 		gap: 2px;
@@ -232,8 +238,5 @@
 		.day b {
 			font-size: 1rem;
 		}
-	}
-	.day[aria-current] > span:first-child {
-		font-size: min(0.82rem, 21cqi);
 	}
 </style>

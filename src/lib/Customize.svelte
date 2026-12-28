@@ -14,7 +14,7 @@
 	import { exercises, type ExerciseId } from './motion.ts';
 	import { quickLimits } from './minimal-workout.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { duration as lengthOf } from '#lib/duration.js';
 	import { name, groupName } from './words.js';
 	import {
 		muscleGroups,
@@ -85,13 +85,7 @@
 		timed?.steps.flatMap((step) => ('duration' in step ? [step] : [])) ?? []
 	);
 	const included = $derived([...new Set(preview.map((step) => step.exercise))]);
-	const length = $derived(
-		new Intl.NumberFormat(getLocale(), {
-			style: 'unit',
-			unit: duration % 60 ? 'second' : 'minute',
-			unitDisplay: 'long'
-		}).format(duration % 60 ? duration : duration / 60)
-	);
+	const length = $derived(lengthOf(duration));
 	const alternatives = $derived(
 		selected !== undefined &&
 			prepared &&
@@ -164,7 +158,7 @@
 				>
 					<span class="text-muted-foreground">{i + 1}</span>
 					<span>{name(step.exercise)}</span>
-					<span>{m.setup_s({ n: step.duration })}</span>
+					<span>{lengthOf(step.duration)}</span>
 				</Button>
 			</li>
 		{/each}
@@ -180,7 +174,7 @@
 		{/snippet}
 	</Dialog.Trigger>
 	<Dialog.Content
-		class="max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl p-0 [&>[data-slot=dialog-close]]:top-2 [&>[data-slot=dialog-close]]:right-2 [&>[data-slot=dialog-close]]:size-10"
+		class="customize max-h-[92dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl p-0 [&>[data-slot=dialog-close]]:top-2 [&>[data-slot=dialog-close]]:right-2 [&>[data-slot=dialog-close]]:size-10"
 	>
 		<Dialog.Header class="border-b py-4 pr-13 pl-5 text-left">
 			<Dialog.Title>{m.home_customize_title()}</Dialog.Title>
@@ -190,7 +184,7 @@
 		</Dialog.Header>
 		{#if draft}
 			{@const edit = draft}
-			<div class="min-h-0 overflow-y-auto overscroll-contain">
+			<div class="editor min-h-0 scroll-py-5 overflow-y-auto overscroll-contain">
 				<Field.Group class="gap-3 px-5 py-4">
 					<QuickCounter
 						clock
@@ -429,3 +423,28 @@
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>
+
+<style>
+	@media (max-height: 500px) {
+		:global(.customize:has(.editor)) {
+			max-width: 52rem;
+			max-height: calc(100dvh - 1rem);
+		}
+		:global(
+			.customize:has(.editor) > :is([data-slot='dialog-header'], [data-slot='dialog-footer'])
+		) {
+			padding-block: 0.375rem;
+			gap: 0.25rem;
+		}
+		@media (min-width: 640px) {
+			.editor > :global([data-slot='field-group']) {
+				display: grid;
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+				align-items: start;
+			}
+			.editor :global([data-testid='customize-preview']) {
+				grid-column: 1 / -1;
+			}
+		}
+	}
+</style>

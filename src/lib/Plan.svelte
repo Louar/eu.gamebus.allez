@@ -33,6 +33,7 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { preferences } from '#lib/preferences.js';
 	import { clock } from './words';
+	import { duration } from './duration';
 	import type { Workout } from './workout';
 	import { futureStart, localMinute } from './calendar';
 
@@ -87,14 +88,9 @@
 				? m.dash_today()
 				: start.toLocaleDateString(getLocale(), { dateStyle: 'medium' });
 		const { seconds } = scheduledIntent(plan);
-		const duration = new Intl.NumberFormat(getLocale(), {
-			style: 'unit',
-			unit: seconds % 60 ? 'second' : 'minute',
-			unitDisplay: 'long'
-		}).format(seconds % 60 ? seconds : seconds / 60);
 		const estimated = plan.routine.workout.steps.some((step) => 'reps' in step);
 		const when = m.schedule_at({ day, time: localMinute(start).slice(11) });
-		return `${when} · ${estimated ? '≈ ' : ''}${duration}`;
+		return `${when} · ${estimated ? '≈ ' : ''}${duration(seconds)}`;
 	}
 
 	function resetStatus() {

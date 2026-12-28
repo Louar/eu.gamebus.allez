@@ -3,6 +3,7 @@
 	import { onMount, untrack, tick } from 'svelte';
 	import { categoryFor, defaults, type Category, type Layout } from './workout-layout';
 	import { resolve } from '$app/paths';
+	import { beforeNavigate } from '$app/navigation';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -12,11 +13,11 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import { timeLabel } from '../routes/goals/edit-labels';
+	import { duration as timeLabel, liveClock as clock } from './duration';
 	import GoalEditor from '../routes/goals/GoalEditor.svelte';
 	import { exercises, form } from '../routes/goals/labels';
 	import { preferences, saving } from './preferences';
-	import { isPrototype, randomId } from './scenarios';
+	import { isPrototype, randomId, storageKey } from './scenarios';
 	import { Portal } from 'bits-ui';
 	import FastForward from '@lucide/svelte/icons/fast-forward';
 	import { plannedSeconds } from './calendar';
@@ -53,7 +54,7 @@
 	import { camera } from './camera';
 	import { workoutAudio } from './workout-audio';
 	import { workoutBusy } from './offline';
-	import { name, feedback, clock, reps, staticExercise, movementGuide } from './words';
+	import { name, feedback, reps, staticExercise, movementGuide } from './words';
 	import {
 		rankedReplacements,
 		replacementOptions,
@@ -93,7 +94,7 @@
 		model: 'mediapipe' | 'movenet';
 		cameraId?: string;
 		sound: boolean;
-		onexit: () => void;
+		onexit: (returnToGoal: boolean) => void;
 		fromGoal?: boolean;
 		onactivity?: ActivityListener;
 		cameraEnabled: boolean;
@@ -135,6 +136,15 @@
 		error = $state<'' | 'camera' | 'model'>(''),
 		connecting = $state(false);
 	let panel = $state<'end' | 'swap' | ''>('');
+	let helpOpen = $state(false);
+	let leaving = false;
+	let player: HTMLElement;
+	async function focusAction(event?: Event) {
+		if (stage === 'ready' && event) return;
+		event?.preventDefault();
+		await tick();
+		if (!gone && !panel && !helpOpen) player.querySelector<HTMLButtonElement>('.main-btn')?.focus();
+	}
 	let rescue = $state<Rescue>();
 	let gentle: ExerciseId | undefined;
 	let breakSeconds = $state<number>();
@@ -215,6 +225,8 @@
 	let lastSaved = -1,
 		writes = Promise.resolve();
 	type Draft = {
+		countdown?: number;
+		fromGoal?: boolean;
 		permitted?: ExerciseId[];
 		breakSeconds?: number;
 		planId?: string;
@@ -229,7 +241,16 @@
 		campaign: boolean;
 		early?: boolean;
 	};
-	let recovery = $state.raw<{ sessionId: string; state: Draft }>();
+	type Recovery = { sessionId: string; state: Draft };
+	let recovery = $state.raw<Recovery>();
+	const temporaryKey = storageKey('alez.interrupted');
+	function clearTemporary() {
+		try {
+			sessionStorage.removeItem(temporaryKey);
+		} catch {
+			// Storage may be disabled, including in embedded browsers.
+		}
+	}
 	let goalOpen = $state(false);
 	let stored = $state.raw<HistoryData>(),
 		trackingOpen = $state(false);
@@ -266,15 +287,27 @@
 		const label = saved && row.qualified ? m.studio_counts() : m.studio_activity();
 		return `${label} · ${row.before} → ${saved ? row.after : row.before}/${row.goal.minimumNrOfWorkouts} · ${range}`;
 	}
-	function continueLabel(seconds: number) {
-		if (seconds % 60)
-			return seconds === 1 ? m.studio_continue_second() : m.studio_continue_seconds({ n: seconds });
-		return seconds === 60
-			? m.studio_continue_minute()
-			: m.studio_continue_minutes({ n: seconds / 60 });
-	}
 	function activity(event: Parameters<ActivityListener>[0]) {
 		if (onactivity && !isPrototype()) onactivity(event, snapshot());
+	}
+	function draft(): Draft {
+		return {
+			countdown: stage === 'countdown' ? countdown : undefined,
+			fromGoal,
+			permitted,
+			breakSeconds,
+			planId,
+			original,
+			early,
+			effort: rating,
+			snapshot: snapshot(),
+			origin,
+			clock: startClock,
+			end: endClock,
+			state: session.checkpoint(),
+			recipe: encodeWorkout(workout),
+			campaign
+		};
 	}
 	function checkpoint(force = false) {
 		if (
@@ -292,25 +325,11 @@
 		)
 			return;
 		lastSaved = session.elapsed;
-		const draft: Draft = {
-			permitted,
-			breakSeconds,
-			planId,
-			original,
-			early,
-			effort: rating,
-			snapshot: snapshot(),
-			origin,
-			clock: startClock,
-			end: endClock,
-			state: session.checkpoint(),
-			recipe: encodeWorkout(workout),
-			campaign
-		};
+		const state = draft();
 		const id = sessionId;
 		writes = writes
 			.then(async () => {
-				await saveDraft(id, draft);
+				await saveDraft(id, state);
 			})
 			.catch((error) => console.warn('Could not save workout draft', error));
 	}
@@ -323,10 +342,22 @@
 				console.warn('Could not load workout draft', error);
 			}
 			if (gone) return;
-			if (recovery) {
-				stage = 'recover';
-				return;
+		}
+		if (!recovery && !campaign) {
+			try {
+				const raw = sessionStorage.getItem(temporaryKey);
+				if (raw) {
+					const saved = JSON.parse(raw) as Recovery;
+					if (saved.state.recipe === encodeWorkout(workout) && saved.state.planId === planId)
+						recovery = saved;
+				}
+			} catch {
+				clearTemporary();
 			}
+		}
+		if (recovery) {
+			stage = 'recover';
+			return;
 		}
 		begin();
 	}
@@ -334,7 +365,9 @@
 		if (!recovery) return;
 		const { sessionId: id, state: d } = recovery;
 		recovery = undefined;
+		clearTemporary();
 		if (!resume) {
+			if (!canSave) return begin();
 			try {
 				if (d.state.current) d.snapshot.results.push({ ...d.state.current, endedAt: d.end });
 				if (hasEffort(d.snapshot))
@@ -347,6 +380,7 @@
 			return;
 		}
 		sessionId = id;
+		fromGoal = d.fromGoal ?? fromGoal;
 		permitted = d.permitted ?? permitted;
 		breakSeconds = d.breakSeconds;
 		breakUntil = now() + (breakSeconds ?? 0);
@@ -367,13 +401,20 @@
 			if (result?.startedAt !== undefined) result.startedAt += offset;
 			if (result?.endedAt !== undefined) result.endedAt += offset;
 		}
-		session.restore(d.state, d.snapshot, now());
+		if (d.countdown !== undefined && !d.state.setup) {
+			session.useTimer(d.state.timer);
+		} else session.restore(d.state, d.snapshot, now());
 		eligible = false;
 		timer = d.state.timer;
 		if (session.state === 'finished') recap(endClock);
 		else {
 			paused = true;
-			sync();
+			if (d.countdown !== undefined) {
+				countdown = d.countdown;
+				swapping = !!d.state.setup;
+				live = view();
+				stage = 'countdown';
+			} else sync();
 			if (!timer && cameraEnabled) void connect();
 			else useTimer(false);
 		}
@@ -539,7 +580,8 @@
 		checkpoint();
 	}
 	function run(t: number) {
-		if (breakSeconds !== undefined) breakSeconds = Math.max(0, Math.ceil(breakUntil - t));
+		if (breakSeconds !== undefined && !helpOpen && !panel)
+			breakSeconds = Math.max(0, Math.ceil(breakUntil - t));
 		if (paused || connecting || error) return;
 		if (stage === 'countdown') {
 			countdown = Math.max(0, deadline - t);
@@ -593,7 +635,7 @@
 		live = view();
 		countdown = session.setup?.seconds ?? setupSeconds;
 		deadline = now() + countdown;
-		paused = document.hidden || !!panel;
+		paused = document.hidden || !!panel || helpOpen;
 		image = signal = null;
 		quality = null;
 		count = held = 0;
@@ -686,6 +728,7 @@
 		}
 	}
 	function play() {
+		if (helpOpen) return;
 		breakSeconds = undefined;
 		panel = '';
 		if (error || connecting || document.hidden) return;
@@ -755,6 +798,7 @@
 	}
 	function confirmFinish() {
 		if (panel === 'end') return;
+		helpOpen = false;
 		pause();
 		if (session.state === 'finished') return;
 		rescue = undefined;
@@ -838,6 +882,7 @@
 		audio.stop();
 		disconnect();
 		if (session.state === 'ready') {
+			if (!campaign) clearTemporary();
 			leave();
 			return;
 		}
@@ -873,6 +918,7 @@
 	}
 	function recap(finishedAt = now()) {
 		if (stage === 'summary' || stage === 'finalizing') return;
+		if (!campaign) clearTemporary();
 		disconnect();
 		panel = '';
 		stage = 'summary';
@@ -1042,17 +1088,44 @@
 		else stage = 'summary';
 	}
 	function leave() {
+		leaving = true;
 		audio.stop();
 		disconnect();
 		if (campaign) window.parent.postMessage({ type: 'EXIT' }, '*');
-		else onexit();
+		else onexit(fromGoal);
 	}
 	function visibility(hidden: boolean) {
 		if (!hidden) return;
 		pause();
 		audio.stop();
 		checkpoint(true);
+		if (
+			(!canSave || session.state === 'ready') &&
+			!campaign &&
+			!leaving &&
+			!summary &&
+			!recovery &&
+			(stage === 'countdown' || session.state === 'paused')
+		) {
+			try {
+				// A synchronous, tab-only handoff. Never enqueue unsaved activity in history.
+				sessionStorage.setItem(temporaryKey, JSON.stringify({ sessionId, state: draft() }));
+			} catch {
+				clearTemporary();
+			}
+		}
 	}
+	beforeNavigate((navigation) => {
+		if (leaving || summary || recovery || (session.state === 'ready' && stage !== 'countdown'))
+			return;
+		if (navigation.type === 'leave') {
+			// Browser-owned exits cannot show a custom dialog. Save before teardown.
+			visibility(true);
+			return;
+		}
+		navigation.cancel();
+		confirmFinish();
+	});
 	onMount(() => {
 		workoutBusy.set(true);
 		void initialize();
@@ -1130,6 +1203,9 @@
 
 <svelte:window onkeydown={shortcut} />
 <section
+	{@attach (node: HTMLElement) => {
+		player = node;
+	}}
 	class="player"
 	data-view={dual ? layout : 'solo'}
 	class:immersive={!recovery && !summary}
@@ -1150,7 +1226,7 @@
 				<Button onclick={() => void resolveDraft(true)}>{m.resume()}</Button>
 			{/if}
 			<Button variant="outline" onclick={() => void resolveDraft(false)}>
-				{m.studio_start_fresh()}
+				{canSave ? m.studio_start_fresh() : m.studio_discard_fresh()}
 			</Button>
 		{:else if summary}
 			{@const facts = recapFacts(summary, stored?.workouts, summaryStart)}
@@ -1215,7 +1291,7 @@
 							{#if waiting}{m.loading()}{:else}
 								{offer.goal
 									? m.studio_continue_goal({ duration: timeLabel(offer.seconds) })
-									: continueLabel(offer.seconds)}
+									: m.studio_continue_duration({ duration: timeLabel(offer.seconds) })}
 							{/if}
 						</Button>
 					{/if}
@@ -1270,7 +1346,7 @@
 								<AlertDialog.Trigger>
 									{#snippet child({ props })}
 										<Button {...props} variant="outline" disabled={busy}>
-											{m.studio_save()}
+											{m.dashboard_enable()}
 										</Button>
 									{/snippet}
 								</AlertDialog.Trigger>
@@ -1282,7 +1358,7 @@
 										<AlertDialog.Title>
 											{m.studio_enable_prompt()}
 										</AlertDialog.Title>
-										<AlertDialog.Description>{m.goal_local_privacy()}</AlertDialog.Description>
+										<AlertDialog.Description>{m.studio_save_scope()}</AlertDialog.Description>
 									</AlertDialog.Header>
 									{#if failedTracking}
 										<Alert.Root
@@ -1375,7 +1451,9 @@
 								<p>{periodLabel(credit)}</p>
 								<p>
 									{m.studio_target()}:
-									{#if credit.goal.minimumDuration}{timeLabel(credit.goal.minimumDuration)}{/if}
+									{#if credit.goal.minimumDuration}{m.home_each({
+											target: timeLabel(credit.goal.minimumDuration)
+										})}{/if}
 									{#if credit.goal.minimumNrOfExercises}{exercises(
 											credit.goal.minimumNrOfExercises
 										)}{/if}
@@ -1574,10 +1652,16 @@
 				{selectLayout}
 				{toggleCamera}
 				{confirmFinish}
-				{prepare}
+				prepare={() => {
+					prepare();
+					void focusAction();
+				}}
 				{togglePause}
 				{makeEasier}
-				{skip}
+				skip={() => {
+					skip();
+					void focusAction();
+				}}
 				{focusTitle}
 				busy={!!panel || connecting || !!error}
 				coaching={activeId && signal ? feedback(activeId, signal) : ''}
@@ -1641,6 +1725,7 @@
 							}}
 						>
 							<Dialog.Content
+								onCloseAutoFocus={focusAction}
 								showCloseButton={false}
 								class="max-h-[94dvh] overflow-y-auto sm:max-w-md [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal"
 							>
@@ -1673,7 +1758,7 @@
 					{:else}
 						<strong tabindex="-1" {@attach focusTitle}>{m.rest_title()}</strong>
 						<Button onclick={play}>{m.resume()}</Button>
-						<Button variant="outline" onclick={finish}>
+						<Button variant="outline" onclick={confirmFinish}>
 							{m.studio_finish()}
 						</Button>
 					{/if}
@@ -1682,8 +1767,10 @@
 			{#snippet instructions(exercise: ExerciseId)}
 				{@const info = m.studio_instructions()}
 				<Dialog.Root
+					bind:open={helpOpen}
 					onOpenChange={(open) => {
-						if (open && (stage === 'exercise' || stage === 'countdown')) pause();
+						if (open && canPause) pause();
+						if (!open && breakSeconds !== undefined) breakUntil = now() + breakSeconds;
 					}}
 				>
 					<Dialog.Trigger>
@@ -1697,7 +1784,10 @@
 								<Info />
 							</Button>{/snippet}
 					</Dialog.Trigger>
-					<Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-sm">
+					<Dialog.Content
+						onCloseAutoFocus={focusAction}
+						class="max-h-[90dvh] overflow-y-auto sm:max-w-sm"
+					>
 						<Dialog.Header>
 							<Dialog.Title>{name(exercise)}</Dialog.Title>
 							<Dialog.Description>

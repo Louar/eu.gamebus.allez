@@ -32,6 +32,7 @@
 	import type { ExerciseId } from './motion';
 	import { updateLocked } from './offline';
 	import { name, groupName } from './words';
+	import { duration } from './duration';
 	import type { Group } from './exercise-categories';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { encodeWorkout, parseWorkout, type Workout } from './workout';
@@ -368,9 +369,7 @@
 						<dd
 							class="m-0 font-mono text-[clamp(1.1rem,2vw,1.45rem)] leading-tight font-semibold tracking-tight"
 						>
-							{mode === 'duration'
-								? m.setup_s({ n: budget ?? 0 })
-								: `${String(rounds).padStart(2, '0')}`}
+							{mode === 'duration' ? duration(budget ?? 0) : `${String(rounds).padStart(2, '0')}`}
 						</dd>
 					</div>
 					<div class="flex flex-col-reverse items-start gap-1 px-[clamp(8px,1.5vw,20px)]">
@@ -378,7 +377,7 @@
 						<dd
 							class="m-0 font-mono text-[clamp(1.1rem,2vw,1.45rem)] leading-tight font-semibold tracking-tight"
 						>
-							{m.setup_s({ n: rest ?? 0 })}
+							{duration(rest ?? 0)}
 						</dd>
 					</div>
 				</dl>
@@ -549,7 +548,7 @@
 								{#if row.kind === 'rest'}<Coffee data-icon="inline-start" />{/if}{row.kind ===
 								'reps'
 									? `${row.value} ×`
-									: m.setup_s({ n: row.value ?? 0 })}
+									: duration(row.value ?? 0)}
 							</Badge>
 						{/if}
 					</li>

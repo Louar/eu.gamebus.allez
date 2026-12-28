@@ -6,7 +6,8 @@
 	import type { ExerciseId } from './motion';
 	import type { Workout, Step } from './workout';
 	import type { Layout } from './workout-layout';
-	import { clock, name, reps, movementGuide, staticExercise } from './words';
+	import { name, reps, movementGuide, staticExercise } from './words';
+	import { duration, liveClock as fmt } from './duration';
 	import * as m from './paraglide/messages.js';
 	import Demo from './Demo.svelte';
 
@@ -131,11 +132,10 @@
 	const fraction = $derived(
 		ready ? 1 : prep ? Math.min(1, countdown / 5) : (remainingFraction ?? 1)
 	);
-	const fmt = (n: number) => clock(n).replace(/^0(?=\d:)/, '');
-	function target(step: Step) {
+	function target(step: Step, format = duration) {
 		return 'reps' in step
 			? reps(step.reps)
-			: fmt('duration' in step ? step.duration : 'hold' in step ? step.hold : step.rest);
+			: format('duration' in step ? step.duration : 'hold' in step ? step.hold : step.rest);
 	}
 	function animate(node: SVGGElement) {
 		const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -208,10 +208,13 @@
 				<div class="brand-side">
 					<a class="brand" aria-label={m.brand()} href={resolve('/')}>{@render icon('logo')}</a>
 					<div class="session" aria-label={m.active_time()}>
-						<div class="basetime" data-testid="workout-clock">
-							<b>{fmt(live.elapsed)}</b>{#if live.total}<span class="total">
-									/ {fmt(live.total)}
-								</span>{/if}
+						<div class="flex flex-col">
+							<span class="text-xs leading-none">{m.studio_elapsed()}</span>
+							<div class="basetime" data-testid="workout-clock">
+								<b>{fmt(live.elapsed)}</b>{#if live.total}<span class="total">
+										/ {fmt(live.total)}
+									</span>{/if}
+							</div>
 						</div>
 						<div class="mini-meter" aria-hidden="true">
 							{#each parts as part, i (i)}
@@ -371,7 +374,7 @@
 						<div class="tally">
 							<span class="digits" data-testid="counter">
 								{#if breakSeconds !== undefined}{fmt(breakSeconds)}
-								{:else if ready}{target(movements[0])}
+								{:else if ready}{target(movements[0], fmt)}
 								{:else if prep}{Math.ceil(countdown)}
 								{:else if stage === 'rest'}<span data-testid="rest-clock">
 										{fmt(live.remaining)}
@@ -413,9 +416,7 @@
 								{movements.length === 1
 									? m.hero_one_exercise()
 									: m.hero_exercises({ n: movements.length })}
-							</b>{#if live.total}<span class="next-time">
-									{m.studio_total({ time: fmt(live.total) })}
-								</span>{/if}
+							</b>
 						{:else if breakSeconds !== undefined}<span>{m.studio_after_rest()}</span><b>
 								{activeId ? name(activeId) : ''}
 							</b>
@@ -427,16 +428,19 @@
 					</div>
 					<div class="actions">
 						{#if ready && !busy && stage === 'ready'}
+							<button class="main-btn" onclick={prepare}>
+								{@render icon('play')}{m.schedule_start()}
+							</button>
 							{#if !campaign && !swapping && 'exercise' in live.step}<button
 									class="minor adapt"
 									onclick={change}
 								>
 									{@render icon('swap')}{m.player_change()}
 								</button>{/if}
-							<button class="main-btn" onclick={prepare}>
-								{@render icon('play')}{m.schedule_start()}
-							</button>
 						{:else if canPause && breakSeconds === undefined}
+							<button class="main-btn" onclick={togglePause}>
+								{@render icon(paused ? 'play' : 'pause')}{paused ? m.resume() : m.pause()}
+							</button>
 							{#if !campaign && !rest && !prep}<button
 									class="minor adapt"
 									aria-label={m.studio_easier()}
@@ -447,14 +451,11 @@
 										<span class="ease-short">{m.player_easier_short()}</span>
 									</span>
 								</button>{/if}
-							<button class="main-btn" onclick={togglePause}>
-								{@render icon(paused ? 'play' : 'pause')}{paused ? m.resume() : m.pause()}
-							</button>
 							{#if prep || !campaign}<button
 									class="minor"
 									class:skip={!prep && !rest}
 									class:adapt={prep}
-									onclick={() => skip()}
+									onclick={skip}
 								>
 									{@render icon('skip')}{prep
 										? m.studio_skip_countdown()
@@ -613,8 +614,18 @@
 			display: none;
 		}
 	}
+	.workout-surface .player .actions {
+		display: grid;
+		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, 1fr);
+	}
+	.workout-surface .actions .minor:nth-child(2):last-child {
+		grid-column: span 2;
+	}
+	.workout-surface .actions button {
+		white-space: normal;
+		line-height: 1.1;
+	}
 	.workout-surface .actions:lang(nl) button {
-		flex: 1 1 auto;
 		padding-inline: 4px;
 	}
 	@container display (width < 420px) or (height <= 570px) {

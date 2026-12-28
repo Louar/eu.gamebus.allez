@@ -31,7 +31,8 @@
 	} from '#lib/minimal-workout.js';
 	import { updateLocked } from '#lib/offline.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { clock, groupName } from '#lib/words.js';
+	import { groupName } from '#lib/words.js';
+	import { duration as lengthOf } from '#lib/duration.js';
 	import { encodeWorkout } from '#lib/workout.js';
 	import LocalizedSelect from './LocalizedSelect.svelte';
 	import QuickCounter from './QuickCounter.svelte';
@@ -169,7 +170,7 @@
 					>
 						<span class="text-sm font-medium">{m.home_total_time()}</span>
 						<strong class="text-3xl font-semibold tracking-tight tabular-nums">
-							{clock(total)}
+							{lengthOf(total)}
 						</strong>
 						<span class="text-xs">{m.home_includes_rest()}</span>
 					</output>
