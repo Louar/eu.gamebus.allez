@@ -223,7 +223,6 @@
 	"intensity_random": "Random",
 	"home_remove": "Remove {exercise}",
 	"home_no_match": "No matching exercises",
-	"home_allow": "Allow {exercise}",
 	"home_remember": "Use these preferences for future workouts",
 	"home_starts_with": "Starts with {exercise}",
 	"home_mixed": "Includes standing and floor exercises",

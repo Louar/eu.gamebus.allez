@@ -205,3 +205,10 @@
 		</button>
 	{/each}
 </div>
+
+<style>
+	[role='listbox'] {
+		scrollbar-width: thin;
+		scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
+	}
+</style>

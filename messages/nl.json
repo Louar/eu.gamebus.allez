@@ -223,7 +223,6 @@
 	"intensity_random": "Willekeurig",
 	"home_remove": "{exercise} verwijderen",
 	"home_no_match": "Geen passende oefeningen",
-	"home_allow": "{exercise} toestaan",
 	"home_remember": "Deze voorkeuren voor toekomstige trainingen gebruiken",
 	"home_starts_with": "Begint met {exercise}",
 	"home_mixed": "Met staande oefeningen en grondoefeningen",

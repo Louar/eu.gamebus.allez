@@ -353,18 +353,6 @@
 										bind:value={() => included.map(name), updateIncluded}
 									/>
 								</Field.Field>
-								{#each edit.excludedExercises ?? [] as id (id)}
-									<Button
-										variant="outline"
-										class="h-auto min-h-11 whitespace-normal"
-										onclick={() => {
-											edit.excludedExercises = exclusions(edit.excludedExercises, id, true);
-											touch();
-										}}
-									>
-										{m.home_allow({ exercise: name(id) })}
-									</Button>
-								{/each}
 							</Field.Group>
 						</Collapsible.Content>
 					</Collapsible.Root>
