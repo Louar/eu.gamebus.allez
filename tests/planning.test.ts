@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+	duePlan,
 	pendingPlans,
 	planEvent,
 	planTitle,
@@ -10,7 +11,7 @@ import {
 import { matchesPlan, reviewPlan } from '../src/lib/plan-launch.ts';
 import { decodeWorkout, type Workout } from '../src/lib/workout.ts';
 import { plannedSeconds } from '../src/lib/calendar.ts';
-import type { Choices } from '../src/lib/today.ts';
+import { circuit, prepareToday, type Choices } from '../src/lib/today.ts';
 
 const root = new URL('https://example.org/');
 const settings = { sound: true, speech: false, camera: true };
@@ -32,6 +33,50 @@ const workout: Workout = {
 		{ exercise: 'side-steps', duration: 30 }
 	]
 };
+
+test('only a pending appointment due today gets priority over the immediate workout', () => {
+	const now = new Date(2030, 0, 2, 12);
+	const appointments = [-24, -2, 0, 1].map((hours) =>
+		schedule(new Date(+now + hours * 3600000), workout, settings, choices)
+	);
+	appointments[1].status = 'completed';
+	const plans = pendingPlans(appointments, now);
+	assert.equal(duePlan(plans, '2030-01-02', +now - 1), undefined);
+	const due = duePlan(plans, '2030-01-02', +now)!;
+	assert.equal(scheduledIntent(due).planId, appointments[2].id);
+	due.status = 'cancelled';
+	assert.equal(duePlan(plans, '2030-01-02', +now), undefined);
+});
+
+test('quick durations regenerate compatible steps without modifying the goal, preferences or appointment', () => {
+	const start = '2030-01-02';
+	const goal = {
+		start,
+		period: 'weekly' as const,
+		minimumNrOfWorkouts: 1,
+		minimumDuration: 600,
+		createdAt: new Date(start)
+	};
+	const filters: Choices = {
+		...choices,
+		standing: true,
+		quiet: true,
+		excludedExercises: ['squat'],
+		list: ['squat', 'march-in-place']
+	};
+	const initial = structuredClone(filters);
+	const prepared = prepareToday({ goals: [goal], workouts: [] }, start, filters);
+	const plan = schedule(new Date(start), prepared.workout, settings, filters);
+	for (const seconds of [30, 60, 90, 120, 600, 1800]) {
+		const immediate = circuit(filters, seconds);
+		assert.equal(plannedSeconds(immediate), seconds);
+		assert.ok(immediate.steps.every((step) => !('exercise' in step) || step.exercise !== 'squat'));
+		if (seconds === 30) assert.equal(immediate.steps.length, 1);
+	}
+	assert.deepEqual(filters, initial);
+	assert.equal(goal.minimumDuration, 600);
+	assert.equal(scheduledIntent(plan).seconds, 600);
+});
 
 test('a two-minute return keeps its intervals, intent and timer after export, reschedule and reload', () => {
 	const original = structuredClone(workout);

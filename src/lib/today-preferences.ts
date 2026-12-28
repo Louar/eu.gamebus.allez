@@ -9,6 +9,7 @@ const flags = ['standing', 'quiet', 'easy', 'wall', 'chair'] as const;
 export type Preference =
 	(typeof flags)[number] | 'rest' | 'seconds' | 'excludedGroups' | 'excludedExercises';
 type Overrides = Partial<Pick<Choices, Preference>>;
+const keys: Preference[] = [...flags, 'rest', 'seconds', 'excludedGroups', 'excludedExercises'];
 type Recommendation = Partial<Pick<Choices, 'list' | 'rest' | 'pacingRest' | 'replay' | 'change'>>;
 type Stored = {
 	version: 2;
@@ -59,13 +60,7 @@ export function storedPreferences(): Stored {
 			if (!('version' in value)) return { version: 2, explicit: {}, legacy: value };
 			if (value.version !== 2)
 				return { version: 2, explicit: {}, legacy: value as Partial<Choices> };
-			value.explicit = fields(value.explicit ?? {}, [
-				...flags,
-				'rest',
-				'seconds',
-				'excludedGroups',
-				'excludedExercises'
-			]);
+			value.explicit = fields(value.explicit ?? {}, keys);
 			return value;
 		}
 	} catch {
@@ -126,6 +121,14 @@ function changedItems<T>(pool: readonly T[], prior: T[] = [], draft: T[], saved:
 	);
 }
 
+export function changedPreferences(input: Overrides, opened: Overrides) {
+	return keys.filter((key) => {
+		if (key === 'excludedGroups' || key === 'excludedExercises')
+			return [...(input[key] ?? [])].sort().join() !== [...(opened[key] ?? [])].sort().join();
+		return input[key] !== opened[key];
+	});
+}
+
 export function rememberPreferences(
 	input: Partial<Choices>,
 	touched: readonly Preference[],
@@ -154,8 +157,16 @@ export function rememberPreferences(
 	return savePreferences(data);
 }
 
+export function rememberedFields(explicit = storedPreferences().explicit) {
+	return keys.filter((key) => key !== 'excludedExercises' && explicit[key] !== undefined);
+}
+
 export function hasPreferences() {
-	return Object.keys(storedPreferences().explicit).some((k) => k !== 'excludedExercises');
+	return rememberedFields().length > 0;
+}
+
+export function temporaryPreferences() {
+	return temporary.has(key());
 }
 
 export function resetPreferences() {

@@ -10,7 +10,7 @@ Feature: Follow the prescribed circuit on the static site
     When I enter the workout without starting the countdown
     And I perform 1 cycle of "squat"
     And I start the countdown
-    Then the counter reads "0 / 3"
+    Then the counter reads "– / 3"
 
   Scenario: Edit a workout and reopen its address-bar link
     Given my circuit prescribes 3 reps of "squat"
@@ -33,7 +33,7 @@ Feature: Follow the prescribed circuit on the static site
     And I enter the Dutch workout without starting the countdown
     And I perform 1 cycle of "jumping-jack"
     And I start the Dutch countdown
-    Then the counter reads "0 / 2"
+    Then the counter reads "– / 2"
     And I can pause and resume in Dutch
     When I perform 2 cycles of "squat"
     Then I see the summary with 1 result
@@ -89,6 +89,6 @@ Feature: Follow the prescribed circuit on the static site
     And 2 seconds pass
     And the old request delivers a complete squat
     Then the counter reads "00:10"
-    And the interval repetition count reads "0 reps"
+    And the interval repetition count reads "Reps unavailable"
     When I perform 1 cycle of "squat"
     Then the interval repetition count reads "1 rep"

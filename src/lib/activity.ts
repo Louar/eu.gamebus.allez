@@ -2,31 +2,44 @@ import { localDay } from './goals.ts';
 import { members, metadata } from './exercise-categories.ts';
 import { exercises } from './motion.ts';
 
-type Activity = { sessionId?: string; start: Date; duration: number; participation?: string };
+import type { Outcome } from './recap.ts';
+type Activity = {
+	sessionId?: string;
+	start: Date;
+	duration: number;
+	participation?: string;
+	outcome?: Outcome;
+};
 // Transient acknowledgements never enter history, qualification or learning.
 const pending = new Map<string, Activity>();
 
-export function acknowledge(sessionId: string, start: Date, duration: number) {
-	if (duration > 0) pending.set(sessionId, { sessionId, start, duration });
+export function acknowledge(sessionId: string, start: Date, duration: number, outcome?: Outcome) {
+	if (duration > 0) pending.set(sessionId, { sessionId, start, duration, outcome });
 }
 
 export function clearAcknowledgements() {
 	pending.clear();
 }
 
-export function movedToday(saved: Activity[], today: string) {
+export function activityToday(saved: Activity[], today: string) {
 	const seen = new Set<string>();
 	let seconds = 0;
+	let latest: Activity | undefined;
 	for (const entry of [...saved, ...pending.values()]) {
 		if (entry.participation && entry.participation !== 'participated') continue;
-		if (localDay(entry.start) !== today) continue;
+		if (localDay(entry.start) !== today || !(entry.duration > 0)) continue;
 		if (entry.sessionId) {
 			if (seen.has(entry.sessionId)) continue;
 			seen.add(entry.sessionId);
 		}
 		seconds += entry.duration;
+		if (!latest || latest.start < entry.start) latest = entry;
 	}
-	return seconds;
+	return { seconds, outcome: latest?.outcome };
+}
+
+export function movedToday(saved: Activity[], today: string) {
+	return activityToday(saved, today).seconds;
 }
 
 type Evidence = {

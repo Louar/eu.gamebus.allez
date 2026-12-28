@@ -422,7 +422,7 @@ Then('a previously unseen root workout query can start offline', async ({ page }
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'countdown');
 	await state.page.getByRole('button', { name: 'Skip countdown', exact: true }).click();
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'exercise');
-	await expect(state.page.getByTestId('counter')).toHaveText('0/29');
+	await expect(state.page.getByTestId('counter')).toHaveText('–/29');
 });
 
 When('a model shard download is interrupted during preparation', async ({ page }) => {
@@ -773,8 +773,6 @@ Then('the workout finishes with its original repetition count and timer', async 
 		).__alez.advance(20)
 	);
 	await expect(state.page.getByTestId('stage')).toHaveAttribute('data-stage', 'summary');
-	const commit = state.page.getByRole('button', { name: 'Finish workout', exact: true });
-	if (await commit.isVisible()) await commit.click();
 	await expect(state.page.getByTestId('result').locator('strong')).toHaveText(/\b10\b/);
 	await expect(state.page.getByTestId('result')).toContainText('1 rep');
 	await expect(state.page.getByTestId('pwa-update')).toHaveCount(0);
@@ -787,8 +785,6 @@ Then('the workout finishes with its original repetition count and timer', async 
 
 When('I finish reviewing and explicitly apply the update', async ({ page }) => {
 	const state = visitor(page);
-	const commit = state.page.getByRole('button', { name: 'Finish workout', exact: true });
-	if (await commit.isVisible().catch(() => false)) await commit.click();
 	await state.page.getByRole('button', { name: /^(Done|Klaar)$/, exact: true }).click();
 	await expect(state.page.getByTestId('pwa-update')).toBeVisible();
 	await state.context.setOffline(true);

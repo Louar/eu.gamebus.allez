@@ -242,12 +242,7 @@ Then('a {int}-second rest precedes {string}', async ({ page }, seconds: number, 
 });
 Then('I see the summary with {int} result(s)', async ({ page }, results: number) => {
 	await stage(page, 'summary');
-	// The recap first asks to finish; the breakdown appears once the workout is committed.
-	const commit = page.getByRole('button', {
-		name: /^(Finish workout|Training afronden)$/,
-		exact: true
-	});
-	if (await commit.isVisible()) await commit.click();
+	await expect(page.getByRole('button', { name: /^(Done|Klaar)$/ })).toBeVisible();
 	await expect(page.getByTestId('result')).toHaveCount(results);
 });
 Then('the result includes {string}', async ({ page }, text: string) => {
@@ -320,7 +315,9 @@ Given(
 Then('I can see the squat demonstration without obscuring my counter', async ({ page }) => {
 	const guide = page.locator('.demonstration');
 	await expect(guide).toBeVisible();
-	await expect(guide.locator('.athlete .linework > *').first()).toBeVisible();
+	const poses = guide.locator('.poses svg.demo');
+	await expect(poses.first().locator('line').first()).toBeVisible();
+	await expect(poses.nth(1)).toBeVisible();
 	const counter = page.getByTestId('counter');
 	await expect(counter).toBeVisible();
 	const [a, b] = await Promise.all([guide.boundingBox(), counter.boundingBox()]);

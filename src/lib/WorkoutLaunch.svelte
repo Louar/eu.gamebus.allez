@@ -19,7 +19,7 @@
 	import { scheduledIntent } from '#lib/planning.js';
 	import { plannedSeconds } from '#lib/calendar.js';
 	import { routineKey, type WorkoutIntent } from '#lib/intent.js';
-	import { getPlan } from '#lib/history.js';
+	import { getPlan, interruption } from '#lib/history.js';
 	import { matchesPlan, reviewPlan } from '#lib/plan-launch.js';
 	import { primeAudio } from '#lib/start.js';
 	import { afterNavigate, goto, replaceState } from '$app/navigation';
@@ -59,10 +59,6 @@
 		else sound = value;
 		if (embedded) return;
 		if (page.url.searchParams.has(key)) updateQuery(key, value ? '1' : '0');
-	}
-	function mute(value: boolean) {
-		if (!embedded) remember('sound', value);
-		changePreference('sound', value);
 	}
 	function toggleCamera(value: boolean) {
 		if (!embedded) remember('camera', value);
@@ -149,10 +145,17 @@
 		if (requested && encoded) {
 			quick = true;
 			void getPlan(requested)
-				.then((plan) => {
+				.then(async (plan) => {
+					// The original plan can already be fulfilled when an extra block is interrupted.
+					const draft =
+						plan?.status === 'completed' ? await interruption(encoded, requested) : undefined;
+					const extending =
+						draft?.state.snapshot.extended &&
+						draft.state.planId === requested &&
+						draft.state.recipe === encoded;
 					if (current !== generation) return;
 					if (!plan) return configure({}); // Calendar opened on another device.
-					if (!matchesPlan(plan, encoded)) {
+					if (!matchesPlan(extending ? { ...plan, status: 'planned' } : plan, encoded)) {
 						invalid = true;
 						return;
 					}
@@ -230,13 +233,13 @@
 				{model}
 				onactivity={embed.onactivity}
 				bind:cameraId
-				bind:sound={() => sound, mute}
+				bind:sound={() => sound, (value: boolean) => changePreference('sound', value)}
 				bind:cameraEnabled={() => cameraEnabled, toggleCamera}
 				campaign={embedded}
 				{quick}
 				{fromGoal}
-				onexit={(returnToGoal) => {
-					if (quick) return void goto(resolve('/'));
+				onexit={(returnToGoal, completed) => {
+					if (quick || completed) return void goto(resolve('/'));
 					if (!returnToGoal) return void goto(resolve(plannerPath));
 					Object.assign(quickChoices, { model, sound });
 					void goto(resolve('/goals'), { replace: true });
@@ -262,6 +265,7 @@
 								size="icon"
 								class="size-11"
 								aria-label={m.camera_select()}
+								title={embedded ? m.home_temporary() : m.device_scope()}
 								aria-pressed={cameraEnabled}
 								onclick={() => toggleCamera(!cameraEnabled)}
 							>

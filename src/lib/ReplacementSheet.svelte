@@ -18,6 +18,9 @@
 		replace,
 		cancel,
 		cancelLabel,
+		quick,
+		resume,
+		onCloseAutoFocus,
 		relief,
 		explain = false,
 		children
@@ -27,12 +30,17 @@
 		replace: (id: ExerciseId) => void;
 		cancel: () => void;
 		cancelLabel: string;
+		quick?: Snippet;
+		resume?: () => void;
+		onCloseAutoFocus?: (event: Event) => void;
 		relief?: Snippet;
 		explain?: boolean;
 		children?: Snippet;
 	} = $props();
 
 	let expanded = $state(false);
+	let switching = $state(false);
+	const immediate = $derived(explain && !switching);
 	let sheet = $state<HTMLDivElement | null>(null);
 	let group = $state('all');
 	let search = $state<HTMLInputElement | null>(null);
@@ -56,10 +64,15 @@
 		return m.swap_movement();
 	}
 
-	async function expand() {
+	async function navigate(library: boolean, alternatives = true) {
 		const height = sheet?.offsetHeight;
-		expanded = true;
+		switching = alternatives;
+		expanded = library;
 		await tick();
+		if (!library) {
+			sheet?.querySelector<HTMLButtonElement>('button')?.focus();
+			return;
+		}
 		if (height && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
 			sheet?.animate([{ height: `${height}px` }, { height: '100dvh' }], {
 				duration: 360,
@@ -88,12 +101,20 @@
 		data-testid="current-exercise"
 		data-player-sheet={player || undefined}
 		showCloseButton={false}
+		{onCloseAutoFocus}
 		bind:ref={sheet}
 		class="top-auto bottom-0 flex max-h-dvh max-w-full translate-y-0 flex-col gap-3 overflow-hidden rounded-b-none p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
 		style={expanded ? 'height: 100dvh' : undefined}
 	>
 		<Dialog.Header><Dialog.Title>{m.player_better()}</Dialog.Title></Dialog.Header>
-		{#if expanded}
+		{#if immediate}
+			<div class="flex min-h-0 flex-col gap-2 overflow-y-auto p-1">
+				{@render quick?.()}
+				<Button variant="outline" class="min-h-11 shrink-0" onclick={() => navigate(false)}>
+					{m.studio_switch_move()}
+				</Button>
+			</div>
+		{:else if expanded}
 			<Select.Root type="single" items={filters} bind:value={group}>
 				<Select.Trigger aria-label={m.swap_filter()} class="min-h-11 w-full">
 					<Select.Value />
@@ -140,15 +161,24 @@
 					<p>{m.swap_empty()}</p>
 				{/each}
 				{#if choices.more.length}
-					<Button class="min-h-11 shrink-0" onclick={expand}>
+					<Button class="min-h-11 shrink-0" onclick={() => navigate(true)}>
 						<Search data-icon="inline-start" />{m.swap_all()}
 					</Button>
 				{/if}
 				{@render children?.()}
 			</div>
 		{/if}
-		<Dialog.Footer class="shrink-0 border-t pt-2">
-			<Button variant="ghost" class="h-auto min-h-11 w-full whitespace-normal" onclick={cancel}>
+		<Dialog.Footer class="shrink-0 flex-row border-t pt-2">
+			{#if explain && switching}
+				<Button variant="outline" class="min-h-11" onclick={() => navigate(false, expanded)}>
+					{m.studio_swap_back()}
+				</Button>
+			{/if}
+			<Button
+				variant="ghost"
+				class="h-auto min-h-11 flex-1 whitespace-normal"
+				onclick={resume ?? cancel}
+			>
 				{cancelLabel}
 			</Button>
 		</Dialog.Footer>

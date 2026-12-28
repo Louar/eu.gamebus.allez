@@ -1,4 +1,9 @@
 Feature: Today and quick sessions
+  Scenario: Only the scheduled workout fulfills the plan
+    Given Today is open in "en" at 820 pixels
+    When I can schedule tomorrow without changing today's workout
+    Then a quick alternative leaves the plan intact until I start it early and extend it
+
   Scenario: Repeat a gentle return without replacing a ten-minute goal
     Given Today is open in "en" at 320 pixels
     Then I can repeat a two-minute return three times without changing my goal

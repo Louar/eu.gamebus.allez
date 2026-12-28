@@ -221,9 +221,9 @@ async function run(page: Page, routine: string, switching: boolean) {
 		await advance(frame, 30);
 		await stage(frame, 'summary');
 	}
-	if (routine !== 'early finish') await click(frame, 'Finish workout');
+	await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
 	await expect(page.getByTestId('result')).toHaveCount(
-		rounds ? 4 : routine === 'continuation' ? 2 : 1
+		rounds ? 4 : routine === 'continuation' ? 3 : 1
 	);
 	await expect(page.getByTestId('stage')).toContainText('Workout saved.');
 	const recap = await page.getByTestId('stage').innerText();

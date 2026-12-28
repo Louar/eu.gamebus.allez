@@ -15,13 +15,13 @@
 	import { quickLimits } from './minimal-workout.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { duration as lengthOf } from '#lib/duration.js';
-	import { name, groupName } from './words.js';
+	import { name, groupName, preferenceSummary } from './words.js';
+	import { changedPreferences, storedPreferences } from './today-preferences.ts';
 	import {
 		muscleGroups,
 		rememberPreferences,
 		occurrenceOptions,
 		replaceOccurrence,
-		type Preference,
 		circuit,
 		customize,
 		intervalCount,
@@ -56,16 +56,19 @@
 		['chair', m.home_chair_available()]
 	] as const;
 	let persist = $state(false);
-	let touched: Preference[] = [];
+	let opened = $state.raw<Choices>();
+	let avoided = $state.raw<ExerciseId[]>([]);
 	let selected = $state<number>();
 	let row: HTMLElement | undefined;
-	function touch(key: Preference) {
-		if (!touched.includes(key)) touched.push(key);
+	function touch() {
 		if (draft) draft.exact = undefined;
 	}
 	let open = $state(false);
 	let draft = $state<Choices>();
 	let duration = $state(30);
+	const changes = $derived(
+		draft && opened ? changedPreferences({ ...draft, seconds: duration }, opened) : []
+	);
 	const options = $derived(draft ? replacementOptions(draft) : []);
 	const compatible = $derived(
 		draft ? replacementOptions({ ...draft, excludedExercises: [], excludedGroups: [] }) : []
@@ -106,13 +109,12 @@
 		if (!draft) return;
 		const removed = included.find((id) => !tags.includes(name(id)));
 		if (removed) {
-			touch('excludedExercises');
+			touch();
 			draft.excludedExercises = exclusions(draft.excludedExercises, removed, false);
 			return;
 		}
 		const added = selectable.find((id) => !included.includes(id) && tags.includes(name(id)));
 		if (!added) return;
-		if (draft.excludedExercises?.includes(added)) touch('excludedExercises');
 		draft.exact = undefined;
 		// Keep the new exercise inside the timed portion, ahead of any reserve exercises.
 		draft.excludedExercises = exclusions(draft.excludedExercises, added, true);
@@ -121,7 +123,7 @@
 	function changeOpen(value: boolean) {
 		if (value) {
 			persist = false;
-			touched = [];
+			avoided = storedPreferences().explicit.excludedExercises ?? [];
 			selected = undefined;
 			draft = { wall: false, chair: false, ...$state.snapshot(choices) };
 			if (
@@ -135,6 +137,7 @@
 				if (workout.steps.length > 1 && workout.rest !== undefined) draft.rest = workout.rest;
 			}
 			duration = Math.min(maxSeconds, seconds);
+			opened = { ...$state.snapshot(draft), seconds: duration };
 		}
 		open = value;
 	}
@@ -193,7 +196,7 @@
 						bind:value={
 							() => duration,
 							(value: number) => {
-								touch('seconds');
+								touch();
 								duration = value;
 							}
 						}
@@ -210,7 +213,7 @@
 									id="filter-{key}"
 									checked={edit[key]}
 									onCheckedChange={(value: boolean) => {
-										touch(key);
+										touch();
 										edit[key] = value;
 									}}
 								/>
@@ -243,7 +246,7 @@
 											id="equipment-{key}"
 											checked={edit[key]}
 											onCheckedChange={(value: boolean) => {
-												touch(key);
+												touch();
 												edit[key] = value;
 											}}
 										/>
@@ -256,7 +259,7 @@
 									bind:value={
 										() => edit.rest,
 										(value: number) => {
-											touch('rest');
+											touch();
 											edit.rest = value;
 										}
 									}
@@ -276,7 +279,7 @@
 												disabled={!available}
 												checked={available && !edit.excludedGroups?.includes(group)}
 												onCheckedChange={(checked: boolean) => {
-													touch('excludedGroups');
+													touch();
 													edit.excludedGroups = exclusions(edit.excludedGroups, group, checked);
 												}}
 											/>
@@ -306,7 +309,7 @@
 										class="h-auto min-h-11 whitespace-normal"
 										onclick={() => {
 											edit.excludedExercises = exclusions(edit.excludedExercises, id, true);
-											touch('excludedExercises');
+											touch();
 										}}
 									>
 										{m.home_allow({ exercise: name(id) })}
@@ -315,12 +318,28 @@
 							</Field.Group>
 						</Collapsible.Content>
 					</Collapsible.Root>
+					{#if avoided.length}
+						<Field.Description>
+							{m.saved_exclusions()}: {avoided.map(name).join(', ')}
+						</Field.Description>
+					{/if}
 					<Field.Field orientation="horizontal">
 						<Field.Label for="remember-preferences" class="min-h-11 flex-1 cursor-pointer">
 							{m.home_remember()}
 						</Field.Label>
-						<Checkbox id="remember-preferences" bind:checked={persist} />
+						<Checkbox
+							id="remember-preferences"
+							aria-describedby="save-scope"
+							bind:checked={persist}
+						/>
 					</Field.Field>
+					<Field.Description id="save-scope" aria-live="polite">
+						{persist && changes.length
+							? m.save_fields({
+									fields: preferenceSummary(changes, { ...edit, seconds: duration })
+								})
+							: m.home_temporary()}
+					</Field.Description>
 					{#if preview.length}
 						<div data-testid="customize-preview">
 							{#if preview.length > 4}
@@ -377,7 +396,7 @@
 						variant="outline"
 						class="min-h-11 w-full"
 						onclick={() => {
-							touch('rest');
+							touch();
 							edit.rest = limit;
 						}}
 					>
@@ -400,7 +419,7 @@
 					disabled={!options.length || edit.rest > limit}
 					onclick={() => {
 						if (!prepared?.list.length || edit.rest > limit) return;
-						if (persist) rememberPreferences({ ...prepared, seconds: duration }, touched, choices);
+						if (persist) rememberPreferences({ ...prepared, seconds: duration }, changes, opened);
 						apply($state.snapshot(prepared), duration);
 						open = false;
 					}}

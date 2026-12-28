@@ -104,24 +104,28 @@ Then(
 	/^confirming Finish ends the workout once with history (on|off)$/,
 	async ({ page }, history: string) => {
 		await expect(page.getByTestId('workout-clock')).toContainText('0:18');
+		// No pose frames were supplied. Switch to timer mode before recording effort.
+		await button(page, 'Camera tracking').click();
+		await advance(page, 12);
 		await button(page, 'Finish').click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Finish workout' }).click();
 		await stage(page, 'summary');
 		await expect(page.getByRole('dialog')).toBeHidden();
-		const count = await page.evaluate(
-			() =>
-				new Promise<number>((resolve, reject) => {
-					const open = indexedDB.open('alez');
-					open.onerror = () => reject(new Error(open.error?.message));
-					open.onsuccess = () => {
-						const rows = open.result.transaction('workouts').objectStore('workouts').count();
-						rows.onsuccess = () => resolve(rows.result);
-						rows.onerror = () => reject(new Error(rows.error?.message));
-						open.result.close();
-					};
-				})
-		);
-		expect(count).toBe(history === 'on' ? 1 : 0);
+		const count = () =>
+			page.evaluate(
+				() =>
+					new Promise<number>((resolve, reject) => {
+						const open = indexedDB.open('alez');
+						open.onerror = () => reject(new Error(open.error?.message));
+						open.onsuccess = () => {
+							const rows = open.result.transaction('workouts').objectStore('workouts').count();
+							rows.onsuccess = () => resolve(rows.result);
+							rows.onerror = () => reject(new Error(rows.error?.message));
+							open.result.close();
+						};
+					})
+			);
+		await expect.poll(count).toBe(history === 'on' ? 1 : 0);
 		expect(await page.evaluate(() => localStorage.getItem('alez.saveWorkouts'))).toBe(history);
 	}
 );

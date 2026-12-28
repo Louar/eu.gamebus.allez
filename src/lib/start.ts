@@ -7,6 +7,12 @@ import { exactWorkout } from './calendar';
 import { getLocale } from './paraglide/runtime.js';
 import { coachingVoice } from './workout-audio';
 import type { WorkoutIntent } from './intent';
+import { scheduledIntent, type Scheduled } from './planning';
+
+export function startPlan(plan: Scheduled) {
+	const { workout, timerOnly, preferences } = plan.routine;
+	startWorkout(workout, plan.id, timerOnly || !preferences.camera, scheduledIntent(plan));
+}
 
 export function primeAudio() {
 	if (!get(preferences).speech) return;

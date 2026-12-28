@@ -1,5 +1,6 @@
 import * as m from '#lib/paraglide/messages.js';
-import { liveClock } from './duration';
+import { duration, liveClock } from './duration';
+import type { Choices, Preference } from './today';
 import type { ExerciseId } from './motion';
 import { isGentle, type GentleId } from './gentle-motion';
 import type { Group } from './exercise-categories';
@@ -25,6 +26,30 @@ const headings = {
 	standing: m.picker_standing
 };
 export const groupName = (group: Group) => headings[group]();
+
+const preferenceName = {
+	standing: m.home_standing,
+	quiet: m.home_quiet,
+	easy: m.home_easy,
+	wall: m.home_wall_available,
+	chair: m.home_chair_available,
+	seconds: m.home_workout_duration,
+	rest: m.setup_auto,
+	excludedGroups: m.home_included_groups,
+	excludedExercises: m.saved_exclusions
+};
+
+export function preferenceSummary(keys: Preference[], values: Partial<Choices>) {
+	return keys
+		.map((key) => {
+			const label = preferenceName[key]();
+			const value = values[key];
+			if (typeof value === 'number') return `${label}: ${duration(value)}`;
+			if (value === false) return m.preference_off({ label });
+			return label;
+		})
+		.join(', ');
+}
 
 const names = {
 	'march-in-place': m.exercise_march_in_place,
@@ -112,6 +137,39 @@ const phases: Record<string, () => string> = {
 	plank: m.phase_plank
 };
 export const name = (id: ExerciseId) => names[id]();
+export const movementCue: Record<ExerciseId, () => string> = {
+	'march-in-place': m.cue_march,
+	'side-steps': m.cue_side_steps,
+	'heel-raises': m.cue_heel_raises,
+	'alternating-knee-raises': m.cue_knees,
+	'step-touches': m.cue_touches,
+	'standing-heel-curls': m.cue_curls,
+	'standing-side-leg-raises': m.cue_side_leg,
+	'shoulder-rolls': m.cue_shoulders,
+	'arm-circles': m.cue_circles,
+	'wall-push-up': m.cue_wall,
+	'sit-to-stand': m.cue_chair,
+	'seated-marching': m.cue_seated,
+	'standing-reaches': m.cue_reaches,
+	'standing-side-bends': m.cue_bends,
+	'alternating-toe-taps': m.cue_taps,
+	'bicycle-crunch': m.cue_bicycle,
+	'heel-tap': m.cue_heel_tap,
+	'forward-lunge': m.cue_lunge,
+	'reverse-lunge': m.cue_reverse,
+	'glute-bridge': m.cue_bridge,
+	'pogo-jump': m.cue_pogo,
+	'squat-jump': m.cue_squat_jump,
+	'dead-bug': m.cue_dead_bug,
+	'push-up': m.cue_push_up,
+	squat: m.cue_squat,
+	'jumping-jack': m.cue_jumping_jack,
+	'front-jack': m.cue_front_jack,
+	'sit-up': m.cue_sit_up,
+	'squat-hold': m.cue_squat_hold,
+	burpee: m.cue_burpee,
+	plank: m.cue_plank
+};
 const framing: Record<GentleId, () => string> = {
 	'march-in-place': m.tip_gentle_front,
 	'side-steps': m.tip_gentle_front,

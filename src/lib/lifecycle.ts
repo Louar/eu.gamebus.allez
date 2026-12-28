@@ -3,6 +3,7 @@ import type { Goal, Entry } from './goals.ts';
 import { extensionSeconds } from './today.ts';
 import { isGentle } from './gentle-motion.ts';
 import type { WorkoutIntent } from './intent.ts';
+import { unverified } from './evidence.ts';
 
 /** An extension buys time, not guaranteed reps or a measured technique score. */
 export function continuation(entry: Entry, goal?: Goal, original = entry.duration) {
@@ -34,7 +35,7 @@ export type ActivitySnapshot = {
 };
 
 export function activeSeconds({ results }: ActivitySnapshot) {
-	return Math.floor(results.reduce((sum, r) => sum + r.elapsed, 0) + 1e-8);
+	return Math.floor(results.reduce((sum, r) => sum + (unverified(r) ? 0 : r.elapsed), 0) + 1e-8);
 }
 
 export function hasEffort(snapshot: ActivitySnapshot) {
@@ -45,7 +46,7 @@ export function verificationEligible(snapshot: ActivitySnapshot) {
 	return (
 		snapshot.verificationEligible === true &&
 		snapshot.results.length > 0 &&
-		snapshot.results.every((r) => r.source === 'camera' && !isGentle(r.exercise))
+		snapshot.results.every((r) => r.source === 'camera' && !unverified(r) && !isGentle(r.exercise))
 	);
 }
 
@@ -54,10 +55,11 @@ export function activityEntry(snapshot: ActivitySnapshot, start: Date) {
 	const scores = snapshot.results.flatMap((r) =>
 		r.source && r.source !== 'camera' ? [] : (r.quality ?? [])
 	);
+	const missing = snapshot.results.filter(unverified).reduce((sum, r) => sum + r.elapsed, 0);
 	return {
 		start,
-		duration: Math.floor(snapshot.elapsed + 1e-8),
-		exercises: snapshot.results.filter((r) => !r.partial).length,
+		duration: Math.max(0, Math.floor(snapshot.elapsed - missing + 1e-8)),
+		exercises: snapshot.results.filter((r) => !r.partial && !unverified(r)).length,
 		quality: scores.length
 			? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
 			: undefined

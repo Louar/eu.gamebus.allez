@@ -1,11 +1,11 @@
 export type Layout = 'mirror' | 'guide' | 'equal';
 
 export const defaults = {
-	phonePortrait: 'mirror',
+	phonePortrait: 'guide',
 	tabletPortrait: 'equal',
 	phoneLandscape: 'guide',
 	tabletLandscape: 'equal',
-	desktop: 'mirror'
+	desktop: 'equal'
 } as const;
 
 export type Category = keyof typeof defaults;

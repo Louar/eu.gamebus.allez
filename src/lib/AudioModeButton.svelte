@@ -29,6 +29,9 @@
 	const next = $derived(mode === 'silent' ? 'voice' : 'silent');
 	const ModeIcon = $derived(icons[mode]);
 	let temporary = $state(false);
+	const scope = $derived(
+		temporary ? m.settings_temporary() : campaign ? m.home_temporary() : m.device_scope()
+	);
 
 	function select(value: string) {
 		if (value !== 'silent' && value !== 'voice') return;
@@ -66,7 +69,7 @@
 		size="icon-lg"
 		class="size-11"
 		aria-label={m.settings_audio_current({ mode: labels[mode] })}
-		title={m.audio_next({ mode: labels[next] })}
+		title={`${m.audio_next({ mode: labels[next] })}. ${scope}`}
 		onclick={() => select(next)}
 	>
 		<ModeIcon aria-hidden="true" />

@@ -2,6 +2,7 @@
 	import { Activity, CalendarDays, Check, Clock, Dumbbell, Play, Target } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { Goal, progress } from '#lib/goals.js';
+	import type { Outcome } from '#lib/recap.js';
 	import { duration, goalHeading } from './labels';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -13,6 +14,8 @@
 		summary,
 		returning = false,
 		moved = 0,
+		prior = false,
+		outcome,
 		plan,
 		start,
 		planLater,
@@ -20,6 +23,8 @@
 	}: {
 		returning?: boolean;
 		moved?: number;
+		prior?: boolean;
+		outcome?: Outcome;
 		plan?: { day: string; time: string; cue: string };
 	} & (
 		| {
@@ -53,7 +58,13 @@
 	const full = new Intl.DateTimeFormat(getLocale(), { ...options, weekday: 'short' });
 	const range = $derived(row ? short.formatRange(new Date(row.start), new Date(row.end)) : '');
 	const total = $derived(goal?.minimumNrOfWorkouts ?? 1);
-	const activity = m.dashboard_activity();
+	const feedback = {
+		return: m.home_returned,
+		shortened: m.home_shortened,
+		partial: m.home_partial,
+		complete: m.home_complete
+	};
+	const activity = $derived(outcome ? feedback[outcome]() : m.dashboard_activity());
 	const minutes = $derived((goal?.minimumDuration ?? 0) / 60);
 	const exercises = $derived(
 		goal?.minimumNrOfExercises === 1
@@ -193,9 +204,6 @@
 	<section class:compact={!goal || !!summary} class:celebrating>
 		<canvas aria-hidden="true" {@attach wave}></canvas>
 		{#if !goal || !row}
-			<div class="goal-period">
-				<Activity /><span>{m.dash_today()}</span>
-			</div>
 			<h2>{activity}</h2>
 			<div class="terms">
 				<span>
@@ -210,7 +218,13 @@
 				<span class="overline">{periods[goal.period]()}</span>
 				<span class="dates">· <span class="overline">{range}</span></span>
 			</div>
-			<h2>{moved && !row.met ? activity : heading.title}</h2>
+			<h2>
+				{moved && !row.met
+					? activity
+					: prior && !row.count && !returning
+						? m.home_first_goal()
+						: heading.title}
+			</h2>
 			{#if moved}<div class="terms">
 					{row.met ? activity : ''}
 					{duration(moved)}

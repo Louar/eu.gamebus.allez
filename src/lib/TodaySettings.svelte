@@ -173,6 +173,7 @@
 		<Field.Group class="min-h-0 gap-4 overflow-y-auto overscroll-contain px-5 py-4">
 			<Field.Group class="gap-2">
 				<h2 class="font-semibold">{m.live()}</h2>
+				<Field.Description>{campaign ? m.home_temporary() : m.device_scope()}</Field.Description>
 				<Field.Field orientation="horizontal">
 					<Field.Label class="min-h-11 flex-1" for="camera">
 						{m.settings_camera()}

@@ -47,6 +47,13 @@ export type Scheduled = {
 };
 export type Plan = Scheduled & { day: string; time: string };
 
+// Old missed plans remain available without displacing today's offer.
+export function duePlan(plans: Plan[], today: string, now: number) {
+	return plans.find(
+		(plan) => plan.status === 'planned' && plan.day === today && +plan.scheduledAt <= now
+	);
+}
+
 export function localPlan(plan: Scheduled): Plan {
 	const [day, time] = localMinute(plan.scheduledAt).split('T');
 	return { ...plan, day, time };

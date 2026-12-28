@@ -11,8 +11,8 @@ import { localPlan, type Scheduled } from './planning.ts';
 import { goalChange } from './goal-edit.ts';
 import { simulateHistory } from './goal-preview.ts';
 import { scenario, storageKey } from './scenarios.ts';
-import type { Participation } from './evidence.ts';
-import { recapFacts } from './recap.ts';
+import { measuredReps, unverified, type Participation } from './evidence.ts';
+import { recapFacts, type Outcome } from './recap.ts';
 import { routineKey } from './intent.ts';
 
 const preference = storageKey('alez.saveWorkouts');
@@ -67,6 +67,7 @@ type Timing = {
 };
 export type Effort = 'too-easy' | 'just-right' | 'too-hard';
 type Workout = Timing & {
+	outcome?: Outcome;
 	intent?: ActivitySnapshot['intent'];
 	participation?: Participation;
 	preciseDuration?: number;
@@ -76,7 +77,10 @@ type Workout = Timing & {
 	extended?: boolean;
 	shortened?: boolean;
 	completedRounds?: number;
-	completedSteps?: Pick<Step, 'exercise' | 'duration' | 'round' | 'repetitions' | 'quality'>[];
+	completedSteps?: Pick<
+		Step,
+		'exercise' | 'duration' | 'round' | 'repetitions' | 'quality' | 'coverage' | 'source'
+	>[];
 	exercises?: number;
 	effort?: Effort;
 	id?: number;
@@ -91,6 +95,7 @@ type Step = Timing & {
 	exercise: string;
 	model?: string;
 	source?: ActivitySnapshot['results'][number]['source'];
+	coverage?: ActivitySnapshot['results'][number]['coverage'];
 	round: number;
 	order: number;
 	status: 'completed' | 'skipped' | 'aborted';
@@ -151,11 +156,21 @@ export async function clearLocalData() {
 	if (!cleared) throw new Error('preferences-unavailable');
 }
 
-export async function saveDraft<T>(sessionId: string, state: T) {
+export async function saveDraft(
+	sessionId: string,
+	state: { snapshot: ActivitySnapshot } | ActivitySnapshot
+) {
 	if (!recording() || !sessionId) return false;
 	const draft = structuredClone({ sessionId, state });
+	const snapshot = 'snapshot' in state ? state.snapshot : state;
 	return db.transaction('rw', db.drafts, db.workouts, async () => {
-		if ((await db.workouts.get({ sessionId })) || !recording()) return false;
+		const previous = await db.workouts.get({ sessionId });
+		if (
+			!recording() ||
+			(previous &&
+				(!snapshot.extended || snapshot.elapsed < (previous.preciseDuration ?? previous.duration)))
+		)
+			return false;
 		await db.drafts.clear();
 		await db.drafts.put(draft);
 		return true;
@@ -166,6 +181,31 @@ export async function loadDraft<T>() {
 	if (!recording()) return;
 	const draft = await db.drafts.toCollection().first();
 	if (draft && recording()) return { sessionId: draft.sessionId, state: draft.state as T };
+}
+
+export const temporaryKey = storageKey('alez.interrupted');
+
+export async function interruption<
+	T extends { recipe: string; planId?: string; snapshot: ActivitySnapshot }
+>(recipe: string, planId?: string) {
+	const draft = await loadDraft<T>().catch(() => undefined);
+	try {
+		const raw = sessionStorage.getItem(temporaryKey);
+		if (raw) {
+			const tab = JSON.parse(raw) as { sessionId: string; state: T };
+			if (
+				tab.state.recipe === recipe &&
+				tab.state.planId === planId &&
+				(!draft ||
+					(draft.sessionId === tab.sessionId &&
+						draft.state.snapshot.elapsed <= tab.state.snapshot.elapsed))
+			)
+				return tab;
+		}
+	} catch {
+		// Tab storage is optional. Fall back to the last durable checkpoint.
+	}
+	return draft;
 }
 
 export function discardDraft(sessionId: string) {
@@ -255,9 +295,26 @@ async function storeWorkout(
 		'rw',
 		[workoutTemplates, workoutStepTemplates, workouts, workoutSteps, db.scheduled, db.drafts],
 		async () => {
-			if (sessionId && (await workouts.get({ sessionId }))) return false;
+			const previous = sessionId ? await workouts.get({ sessionId }) : undefined;
+			// An extension checkpoint contains the entire ledger, not just the new block.
+			// Keep the row linked to the plan and never replace it with an older draft.
+			if (
+				previous &&
+				(!snapshot.extended || snapshot.elapsed <= (previous.preciseDuration ?? previous.duration))
+			) {
+				if (sessionId) await db.drafts.delete(sessionId);
+				return false;
+			}
 			if (sessionId) await db.drafts.delete(sessionId);
-			const workoutTemplateId = await workoutTemplates.add({
+			if (previous) {
+				await workoutSteps.where('workoutId').equals(previous.id!).delete();
+				await workoutStepTemplates
+					.where('workoutTemplateId')
+					.equals(previous.workoutTemplateId)
+					.delete();
+			}
+			const workoutTemplateId = await workoutTemplates.put({
+				...(previous && { id: previous.workoutTemplateId }),
 				createdAt,
 				isVisible: true,
 				restDuration: plan.rest,
@@ -278,6 +335,8 @@ async function storeWorkout(
 				{ allKeys: true }
 			);
 			const workout: Workout = {
+				...(previous && { id: previous.id }),
+				outcome: facts.outcome,
 				workoutTemplateId,
 				intent: snapshot.intent,
 				participation: facts.state,
@@ -296,7 +355,7 @@ async function storeWorkout(
 				end: date(endClock),
 				activeExerciseTime: activeSeconds(snapshot)
 			};
-			const workoutId = await workouts.add(workout);
+			const workoutId = await workouts.put(workout);
 			await workoutSteps.bulkAdd(
 				results.map((r): Step => ({
 					workoutId,
@@ -306,13 +365,11 @@ async function storeWorkout(
 					model: r.source && r.source !== 'camera' ? undefined : (r.model ?? model),
 					round: r.round,
 					order: r.stepIndex + 1,
-					status: r.skipped ? 'skipped' : r.partial ? 'aborted' : 'completed',
-					repetitions:
-						(r.source && r.source !== 'camera') || ['plank', 'squat-hold'].includes(r.exercise)
-							? undefined
-							: r.reps,
+					status: r.skipped ? 'skipped' : r.partial || unverified(r) ? 'aborted' : 'completed',
+					coverage: r.coverage,
+					repetitions: measuredReps(r),
 					duration: Math.floor(r.elapsed),
-					activeExerciseTime: Math.floor(r.elapsed),
+					activeExerciseTime: unverified(r) ? 0 : Math.floor(r.elapsed),
 					start: date(r.startedAt ?? startClock),
 					end: date(r.endedAt ?? endClock),
 					quality: r.source && r.source !== 'camera' ? undefined : (r.quality ?? undefined)
@@ -411,12 +468,22 @@ export function history() {
 			const skipped = new Map<number, string[]>();
 			const results = new Map<number, NonNullable<Workout['completedSteps']>>();
 			await db.workoutSteps.each(
-				({ status, workoutId, exercise, duration, round, repetitions, quality }) => {
+				({
+					status,
+					workoutId,
+					exercise,
+					duration,
+					round,
+					repetitions,
+					quality,
+					coverage,
+					source
+				}) => {
 					if (status === 'skipped')
 						skipped.set(workoutId, [...(skipped.get(workoutId) ?? []), exercise]);
 					if (status !== 'completed') return;
 					const steps = results.get(workoutId) ?? [];
-					steps.push({ exercise, duration, round, repetitions, quality });
+					steps.push({ exercise, duration, round, repetitions, quality, coverage, source });
 					results.set(workoutId, steps);
 				}
 			);

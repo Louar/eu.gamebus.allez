@@ -13,12 +13,12 @@
 	import { declineReview, reviewPrompt, showReview, type Review } from '#lib/goal-review.js';
 	import {
 		clearAcknowledgements,
-		movedToday,
+		activityToday,
 		suggestions,
 		type Suggestion
 	} from '#lib/activity.js';
 	import UpcomingPlans from '#lib/UpcomingPlans.svelte';
-	import { localPlan, type Scheduled } from '#lib/planning.js';
+	import { duePlan, localPlan, type Scheduled } from '#lib/planning.js';
 	import DurationPicker from './DurationPicker.svelte';
 	import { history, openPlans, recording, type HistoryData } from '#lib/history.js';
 	import { updateLocked } from '#lib/offline.js';
@@ -28,7 +28,8 @@
 	import PlannerPage from '#lib/PlannerPage.svelte';
 	import { applyOverrides, preferences, saving } from '#lib/preferences.js';
 	import { progressIndex } from '#lib/progress.js';
-	import { startWorkout } from '#lib/start.js';
+	import { startPlan, startWorkout } from '#lib/start.js';
+	import { cn } from '#lib/utils.js';
 	import {
 		circuit,
 		feasibility,
@@ -38,7 +39,6 @@
 		sequence,
 		setDraft,
 		shuffleSequence,
-		hasPreferences,
 		preferencesDiffer,
 		resetPreferences,
 		dismissSuggestion,
@@ -46,7 +46,12 @@
 		type Choices
 	} from '#lib/today.js';
 	import TodaySettings from '#lib/TodaySettings.svelte';
-	import { name } from '#lib/words.js';
+	import { name, preferenceSummary } from '#lib/words.js';
+	import {
+		rememberedFields,
+		storedPreferences,
+		temporaryPreferences
+	} from '#lib/today-preferences.js';
 	import { duration as lengthOf } from '#lib/duration.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -97,7 +102,12 @@
 		{ value: 'progress', label: progress, Icon: ChartNoAxesColumn }
 	]);
 	const index = $derived(progressIndex(data, today));
-	const moved = $derived(movedToday(data.workouts, today));
+	const { seconds: moved, outcome } = $derived(activityToday(data.workouts, today));
+	const prior = $derived(
+		data.workouts.some(
+			(w) => w.duration > 0 && (!w.participation || w.participation === 'participated')
+		)
+	);
 	const returning = $derived(!moved && index.returning && $saving && !unavailable);
 	const gentle = $derived({ ...choices, easy: true, quiet: true, standing: true });
 	const offerReturn = $derived(returning && duration === undefined && sequence(gentle).length > 0);
@@ -141,6 +151,8 @@
 				})
 	);
 	const adjustment = $derived(accepted === suggestion ? accepted : undefined);
+	const due = $derived(duePlan(plans, today, now));
+	const deliberate = $derived(duration !== undefined || !!adjustment);
 	const adjusted = $derived(
 		adjustment === 'standing' || adjustment === 'quiet' || adjustment === 'morePrep'
 			? { ...choices, [adjustment]: true }
@@ -228,10 +240,16 @@
 	}
 	const intent = $derived(launchIntent(workout));
 	let undoReset = $state.raw<(() => void) | undefined>();
-	const remembered = $derived(choices && hasPreferences());
+	const remembered = $derived.by(() => {
+		if (!choices) return '';
+		const { explicit } = storedPreferences();
+		return preferenceSummary(rememberedFields(explicit), explicit);
+	});
+	const sessionOnly = $derived(choices && temporaryPreferences());
 	const temporary = $derived(
-		preferencesDiffer(active) ||
-			(duration !== undefined && duration !== (readChoices().seconds ?? prepared.suggested))
+		duration !== undefined &&
+			(preferencesDiffer(active) ||
+				duration !== (goal ? prepared.suggested : (readChoices().seconds ?? 120)))
 	);
 	const explanations = $derived({
 		standing: m.home_change_standing(),
@@ -266,9 +284,9 @@
 	});
 	const row = $derived(index.days.get(today)?.slot?.row);
 	const startLabel = $derived.by(() => {
-		if (repeat) return `${m.home_again()} · ${lengthLabel}`;
+		if (repeat) return m.home_again();
 		if (!goal && moved) return m.home_start_another();
-		if (offerReturn) return `${m.home_gentle()} · ${lengthLabel}`;
+		if (offerReturn) return m.home_gentle();
 		if (!goal) return m.hero_start();
 		if (row?.met) return m.home_another();
 		const count = goal?.minimumNrOfExercises;
@@ -277,7 +295,7 @@
 				exercises: count === 1 ? m.hero_one_exercise() : m.hero_exercises({ n: count })
 			});
 		}
-		return `${m.hero_start()} · ${lengthLabel}`;
+		return m.hero_start();
 	});
 	let selected = $state('');
 	const day = $derived(index.days.get(selected));
@@ -361,9 +379,30 @@
 			content="#f8f8f4"
 		/>{/if}
 </svelte:head>
+{#snippet scheduledButton()}
+	{#if due}
+		{@const plan = due}
+		<Button
+			variant={deliberate ? 'outline' : 'default'}
+			class={cn('h-auto min-h-12 w-full py-1 whitespace-normal', !deliberate && 'start-workout')}
+			disabled={$updateLocked}
+			onclick={() => startPlan(plan)}
+		>
+			<CalendarDays data-icon="inline-start" />{m.home_due({
+				time: plan.time,
+				duration: lengthOf(plannedSeconds(plan.routine.workout))
+			})}
+		</Button>
+	{/if}
+{/snippet}
 {#snippet startButton(label?: string)}
+	{@const quiet = !label && !deliberate && !!(moved || row?.met || due)}
 	<Button
-		class="start-workout h-auto min-h-12 w-full scroll-mt-8 scroll-mb-2 gap-2.5 py-1 whitespace-normal"
+		variant={quiet ? 'outline' : 'default'}
+		class={cn(
+			'h-auto min-h-12 w-full scroll-mt-8 scroll-mb-2 gap-2.5 py-1 whitespace-normal',
+			!quiet && 'start-workout'
+		)}
 		disabled={$updateLocked}
 		onclick={() => startPrepared()}
 	>
@@ -376,7 +415,8 @@
 			disabled={$updateLocked}
 			onclick={() => startPrepared(usual, true)}
 		>
-			{m.home_usual()} · {lengthOf(prepared.suggested)}
+			{m.home_usual()}{#if total !== prepared.suggested && goal?.minimumDuration !== prepared.suggested}
+				· {lengthOf(prepared.suggested)}{/if}
 		</Button>
 	{:else if !label && repeat}
 		{#if goal?.minimumDuration && total < goal.minimumDuration}
@@ -535,11 +575,12 @@
 						<Card.Content class="flex flex-col gap-4 px-0">
 							<div class="offer grid gap-4">
 								<div class="flex min-w-0 flex-col gap-4">
-									{#if remembered || undoReset || temporary}
+									{#if remembered || undoReset || temporary || sessionOnly}
 										<div
 											class="flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground"
 											role="status"
 										>
+											{#if sessionOnly}{m.settings_temporary()}{/if}
 											{#if undoReset}
 												{m.preferences_reset()}
 												<Button
@@ -554,8 +595,10 @@
 													{m.commit_undo()}
 												</Button>
 											{:else}
-												{temporary ? m.temporary_preferences() : m.usual_preferences()}
-												{#if remembered}· <Button
+												{#if temporary}{m.temporary_preferences()}{/if}
+												{#if remembered}
+													{sessionOnly ? remembered : m.usual_preferences({ fields: remembered })}
+													<Button
 														variant="link"
 														onclick={() => {
 															undoReset = resetPreferences();
@@ -599,7 +642,7 @@
 											{@const summary = `${m.home_each({ target: requirement(goal) })}${goal.minimumQuality !== undefined ? ` · ${form(goal)}` : ''}`}
 											<div class="goal-banner relative">
 												{#if tab === 'today'}{@render goalCard()}{/if}
-												<GoalHero {goal} {row} {returning} {moved} {summary} />
+												<GoalHero {goal} {row} {returning} {moved} {outcome} {prior} {summary} />
 												<button
 													type="button"
 													class="absolute inset-0 cursor-pointer rounded-2xl focus-visible:outline-offset-4 disabled:cursor-not-allowed"
@@ -608,27 +651,23 @@
 												></button>
 											</div>
 										{/if}
-										<p class="text-center text-sm text-muted-foreground">
-											{lengthLabel} · {preview}
-										</p>
 									{:else}
-										{#if moved}<GoalHero {moved} />{:else}
+										{#if moved}<GoalHero {moved} {outcome} />{:else}
 											<h2 class="text-center text-2xl font-semibold tracking-tight">
 												{returning ? m.dashboard_returning() : m.home_ready()}
 											</h2>
 										{/if}
-										<div class="text-center">
-											<DurationPicker
-												{total}
-												{lengthLabel}
-												apply={(n: number) => apply(active, n)}
-											/>
-											<p class="text-sm text-muted-foreground">{preview}</p>
-										</div>
 									{/if}
+									<div class="text-center">
+										{#if due}<p class="mb-1 text-sm font-medium">{m.home_immediate()}</p>{/if}
+										<DurationPicker {total} {lengthLabel} apply={(n: number) => apply(active, n)} />
+										<p class="text-sm text-muted-foreground">{preview}</p>
+									</div>
 								</div>
 								<div data-testid="planner-start" class="flex min-w-0 flex-col gap-3">
+									{#if !deliberate}{@render scheduledButton()}{/if}
 									{@render startButton()}
+									{#if deliberate}{@render scheduledButton()}{/if}
 									{#if goal}
 										<div class="mt-1.5 grid grid-cols-2 gap-2">
 											<Customize
@@ -714,7 +753,7 @@
 										/>{/key}
 								</div>
 							{/if}
-							<UpcomingPlans {plans} now={new Date(now)} />
+							<UpcomingPlans {plans} featured={due?.id} now={new Date(now)} />
 							{#if noGoal && tab === 'today'}
 								<Separator />
 								{@render goalCard()}

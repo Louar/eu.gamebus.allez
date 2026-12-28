@@ -251,7 +251,7 @@
 			type="single"
 			variant="outline"
 			spacing={1}
-			class="workout-modes mt-2 w-full"
+			class="workout-modes mt-2 grid w-full grid-cols-3"
 			aria-label={m.home_quick_choices()}
 			bind:value={
 				() => String(value),
@@ -260,8 +260,8 @@
 				}
 			}
 		>
-			{#each [30, 120, 300, 600] as time (time)}
-				<ToggleGroup.Item class="h-11 min-w-0 flex-1 bg-card px-0" value={String(time)}>
+			{#each [30, 60, 90, 120, 300, 600].filter((n) => n >= min && n <= max) as time (time)}
+				<ToggleGroup.Item class="h-11 min-w-0 bg-card px-0 whitespace-normal" value={String(time)}>
 					{duration(time)}
 				</ToggleGroup.Item>
 			{/each}

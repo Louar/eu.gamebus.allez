@@ -113,8 +113,41 @@ test('two-minute return against a ten-minute goal stays activity, even with no s
 	assert.equal(delta?.before, 1);
 	assert.equal(delta?.after, 1);
 	assert.equal(delta?.qualified, false);
+	assert.equal(recapFacts(comeback).outcome, 'return');
 	assert.equal(headline(comeback, delta), 'You’re back!');
 	assert.equal(headline(comeback, undefined, true), 'Je bent terug!');
+});
+
+test('adapted and unfinished timers acknowledge only the actual effort in both languages', () => {
+	for (const [elapsed, adjusted, outcome, en, nl] of [
+		[14, true, 'shortened', 'You adapted your workout', 'Je hebt je training aangepast'],
+		[17, false, 'partial', 'You got moving', 'Je kwam in beweging']
+	] as const) {
+		const data = {
+			...session,
+			elapsed,
+			shortened: true,
+			isCompleted: false,
+			results: [{ ...timer, elapsed, adjusted, adjustmentFinished: adjusted, partial: true }]
+		};
+		const facts = recapFacts(data);
+		assert.equal(facts.outcome, outcome);
+		assert.equal(facts.completed.length, 0);
+		for (const [dutch, title] of [
+			[false, en],
+			[true, nl]
+		] as const) {
+			assert.equal(
+				recapHeadline(data, facts, undefined, dutch, `${elapsed} sec`),
+				`${title} · ${elapsed} sec`
+			);
+		}
+	}
+	assert.equal(recapFacts(session).outcome, 'complete');
+	assert.equal(
+		recapFacts({ ...session, results: [{ ...timer, source: 'camera' }] }).outcome,
+		undefined
+	);
 });
 
 test('goal priority uses real calendar period and ignores auto-save races and duplicates', () => {

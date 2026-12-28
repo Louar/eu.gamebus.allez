@@ -6,16 +6,21 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { removePlan } from './history';
-	import { planTitle, scheduledIntent, type Plan } from './planning';
+	import { planTitle, type Plan } from './planning';
 	import { workoutDefaults } from './minimal-workout';
 	import { exportPlan } from './export-plan';
-	import { startWorkout } from './start';
+	import { startPlan } from './start';
 	import { updateLocked } from './offline';
 	import { name, reps } from './words';
 	import { duration } from './duration';
 	import Editor from './Plan.svelte';
 
-	let { plans, today, now }: { plans: Plan[]; today: string; now: Date } = $props();
+	let {
+		plans,
+		today,
+		now,
+		featured
+	}: { plans: Plan[]; today: string; now: Date; featured?: string } = $props();
 	const nl = getLocale() === 'nl';
 	const month = new Intl.DateTimeFormat(getLocale(), { month: 'short' });
 	const weekday = new Intl.DateTimeFormat(getLocale(), { weekday: 'long' });
@@ -104,21 +109,14 @@
 				{m.schedule_overdue()}
 			</p>{/if}
 		<div class="flex flex-wrap gap-2">
-			<Button
-				class="start-workout h-auto min-h-11 flex-1 whitespace-normal"
-				disabled={$updateLocked}
-				onclick={() =>
-					act(() =>
-						startWorkout(
-							workout,
-							plan.id,
-							plan.routine.timerOnly || !plan.routine.preferences.camera,
-							scheduledIntent(plan)
-						)
-					)}
-			>
-				<Play fill="currentColor" data-icon="inline-start" />{m.schedule_start()}
-			</Button>
+			{#if featured !== plan.id}<Button
+					variant="outline"
+					class="h-auto min-h-11 flex-1 whitespace-normal"
+					disabled={$updateLocked}
+					onclick={() => act(() => startPlan(plan))}
+				>
+					<Play fill="currentColor" data-icon="inline-start" />{m.schedule_start()}
+				</Button>{/if}
 			<Editor {workout} editing={plan} triggerLabel={m.schedule_change()} />
 		</div>
 		<Collapsible.Root>

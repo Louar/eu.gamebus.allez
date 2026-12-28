@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { untrack, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import * as Menu from '#lib/components/ui/dropdown-menu/index.js';
 	import { glyphs, drawGuide } from './player-graphics';
 	import type { ExerciseId } from './motion';
-	import type { Workout, Step } from './workout';
+	import type { Workout, Step, Result } from './workout';
 	import type { Layout } from './workout-layout';
-	import { name, reps, movementGuide, staticExercise } from './words';
+	import { name, reps, movementCue, movementGuide, staticExercise } from './words';
 	import { duration, liveClock as fmt } from './duration';
 	import * as m from './paraglide/messages.js';
 	import Demo from './Demo.svelte';
@@ -62,7 +63,7 @@
 			total: number;
 			remaining: number;
 			nextExercise: ExerciseId | null;
-			current?: { continuous: number; slow?: boolean; small?: boolean; adjusted?: boolean } | null;
+			current?: Result | null;
 		};
 		layout?: Layout;
 		layouts: Record<Layout, readonly [string, string, unknown]>;
@@ -106,6 +107,13 @@
 	const prep = $derived(stage === 'countdown');
 	const rest = $derived(stage === 'rest' || breakSeconds !== undefined);
 	const timed = $derived(timer || live.current?.adjusted || 'duration' in live.step);
+	const unavailable = $derived(
+		!timer &&
+			!count &&
+			!held &&
+			live.current?.coverage !== 'measured' &&
+			live.current?.coverage !== 'recovered'
+	);
 	const steps = $derived(live.workout.steps);
 	const movements = $derived(steps.filter((s) => 'exercise' in s));
 	const index = $derived(steps.slice(0, live.stepIndex).filter((s) => 'exercise' in s).length);
@@ -138,31 +146,19 @@
 			: format('duration' in step ? step.duration : 'hold' in step ? step.hold : step.rest);
 	}
 	function animate(node: SVGGElement) {
-		const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 		let phase = 1.18,
 			last = performance.now(),
 			frame = 0;
 		function render(now: number) {
-			if (!reduced.matches && drawing) {
+			if (drawing) {
 				phase += Math.min(0.12, (now - last) / 1000) * 1.72 * (live.current?.slow ? 0.6 : 1);
 				node.innerHTML = drawGuide(drawing, phase, !!live.current?.small);
 			}
 			last = now;
-			if (!reduced.matches) frame = requestAnimationFrame(render);
+			frame = requestAnimationFrame(render);
 		}
-		function start() {
-			cancelAnimationFrame(frame);
-			if (drawing) node.innerHTML = drawGuide(drawing, phase, !!live.current?.small);
-			render(performance.now());
-		}
-		// Timer ticks replace `live`; sample it in the loop without restarting the attachment.
-		if (!drawing) return;
-		untrack(start);
-		reduced.addEventListener('change', start);
-		return () => {
-			cancelAnimationFrame(frame);
-			reduced.removeEventListener('change', start);
-		};
+		frame = requestAnimationFrame(render);
+		return () => cancelAnimationFrame(frame);
 	}
 	let showPose = $state(true);
 	const poseLabel = m.studio_pose();
@@ -183,17 +179,6 @@
 		}}
 	></svg>
 {/snippet}
-{#snippet expand(kind: 'mirror' | 'guide')}
-	{@const to = layout === kind ? (kind === 'guide' ? 'mirror' : 'guide') : kind}
-	<button
-		class="enlarge"
-		title={layouts[to][1]}
-		aria-label={layouts[to][1]}
-		onclick={() => selectLayout(to)}
-	>
-		{@render icon(layout === kind ? 'swap' : 'expand')}
-	</button>
-{/snippet}
 <div class="workout-surface">
 	<div class="reference-stage native no-tools">
 		<article
@@ -208,7 +193,7 @@
 				<div class="brand-side">
 					<a class="brand" aria-label={m.brand()} href={resolve('/')}>{@render icon('logo')}</a>
 					<div class="session" aria-label={m.active_time()}>
-						<div class="flex flex-col">
+						<div class="elapsed flex flex-col">
 							<span class="text-xs leading-none">{m.studio_elapsed()}</span>
 							<div class="basetime" data-testid="workout-clock">
 								<b>{fmt(live.elapsed)}</b>{#if live.total}<span class="total">
@@ -247,7 +232,10 @@
 				<div class="menu">
 					{#if dual}
 						<Menu.Root>
-							<Menu.Trigger class="round layout-picker" aria-label={m.player_layout()}>
+							<Menu.Trigger
+								class="round layout-picker"
+								aria-label="{m.player_layout()}: {layouts[layout ?? 'equal'][0]}"
+							>
 								{@render icon(layout ?? 'equal')}
 							</Menu.Trigger>
 							<Menu.Content class="dark w-44" align="end">
@@ -268,6 +256,7 @@
 						class="round"
 						aria-pressed={!timer}
 						aria-label={m.settings_camera()}
+						title={campaign ? m.home_temporary() : m.device_scope()}
 						disabled={busy}
 						onclick={toggleCamera}
 					>
@@ -279,6 +268,9 @@
 					</button>
 				</div>
 			</header>
+			{#if activeId}
+				<p class="movement-cue">{movementCue[activeId]()}</p>
+			{/if}
 			<div class="bodygrid">
 				<div
 					class="visual mirror"
@@ -304,7 +296,6 @@
 								</Menu.Group>
 							</Menu.Content>
 						</Menu.Root>
-						{@render expand('mirror')}
 						{#if stage === 'exercise' && !timer && (coaching.trim() || quality !== null)}
 							<div class="feedback" class:quiet={lost}>
 								<span data-testid="feedback" role="status">{lost ? '' : coaching}</span>
@@ -327,8 +318,19 @@
 					<span class="pill">
 						{@render icon('move')}{stage === 'rest' ? m.studio_up_next() : m.player_guide()}
 					</span>
-					{#if dual}{@render expand('guide')}{/if}
-					{#if drawing}
+					{#if dual && layout !== 'equal'}
+						{@const to = layout === 'guide' ? 'mirror' : 'guide'}
+						{@const label = m.player_swap({ panel: layouts[to][0] })}
+						<button
+							class="enlarge"
+							title={label}
+							aria-label={label}
+							onclick={() => selectLayout(to)}
+						>
+							{@render icon('swap')}
+						</button>
+					{/if}
+					{#if drawing && !prefersReducedMotion.current}
 						<svg
 							class="athlete"
 							aria-hidden="true"
@@ -355,7 +357,7 @@
 						/>{/if}
 				</div>
 				<div class="details">
-					<div class="heading" data-testid="current-exercise">
+					<div class="heading" data-testid="current-exercise" aria-live="polite" aria-atomic="true">
 						<div class="state-label">
 							{#if paused && breakSeconds === undefined}{m.paused()}
 							{:else if rest}{m.rest_title()} · {m.studio_up_next()}
@@ -374,12 +376,19 @@
 						<div class="tally">
 							<span class="digits" data-testid="counter">
 								{#if breakSeconds !== undefined}{fmt(breakSeconds)}
-								{:else if ready}{target(movements[0], fmt)}
+								{:else if ready}{'reps' in movements[0]
+										? movements[0].reps
+										: target(movements[0], fmt)}
 								{:else if prep}{Math.ceil(countdown)}
 								{:else if stage === 'rest'}<span data-testid="rest-clock">
 										{fmt(live.remaining)}
 									</span>
 								{:else if timed}{fmt(live.remaining)}
+								{:else if unavailable}–/{'reps' in live.step
+										? live.step.reps
+										: 'hold' in live.step
+											? live.step.hold
+											: ''}
 								{:else if 'reps' in live.step}{count}/{live.step.reps}
 								{:else if 'hold' in live.step}{Math.floor(live.current?.continuous ?? 0)}/{live.step
 										.hold}{/if}
@@ -389,7 +398,7 @@
 									? m.studio_sec()
 									: ready
 										? 'reps' in movements[0]
-											? ''
+											? m.studio_reps()
 											: m.studio_duration()
 										: !rest && !timed
 											? 'reps' in live.step
@@ -398,11 +407,18 @@
 											: m.studio_left()}
 							</span>
 						</div>
-						<div class="tally metric" class:muted={ready || prep || rest || timer || !timed}>
+						<div
+							class="tally metric"
+							class:muted={ready || prep || rest || timer || !timed || unavailable}
+						>
 							{#if ready}{position}{:else if prep}{m.ready()}{:else if rest}{m.rest_title()}
 							{:else if timer}{'reps' in live.step
 									? m.studio_estimated({ reps: reps(live.step.reps) })
 									: m.studio_timer_only()}
+							{:else if unavailable && activeId}
+								<span data-testid="motion-unavailable">
+									{staticExercise(activeId) ? m.motion_hold_unavailable() : m.motion_unavailable()}
+								</span>
 							{:else if timed && activeId}{#if staticExercise(activeId)}{m.held_s({
 										n: Math.floor(held)
 									})}{:else}{count}
@@ -473,6 +489,13 @@
 </div>
 
 <style>
+	.counter:has([data-testid='motion-unavailable']) > .tally:first-child {
+		flex-shrink: 0;
+	}
+	[data-testid='motion-unavailable'] {
+		overflow-wrap: anywhere;
+		text-wrap: balance;
+	}
 	.workout-surface {
 		display: flex;
 		flex-direction: column;
@@ -543,6 +566,23 @@
 		background: #ff625e;
 		box-shadow: 0 0 0 3px #ff625e30;
 	}
+	.movement-cue {
+		text-align: center;
+		font-size: clamp(14px, 2cqmin, 20px);
+		line-height: 1.25;
+		margin: 0 0 var(--gap);
+	}
+	@container display (width < 630px) {
+		.elapsed {
+			flex-direction: row;
+			align-items: center;
+			gap: 5px;
+		}
+		.workout-surface .heading {
+			padding-inline-end: 32px;
+		}
+	}
+	.workout-surface .guide .enlarge,
 	.workout-surface .menu :global(.layout-picker) {
 		display: none;
 	}
@@ -553,6 +593,7 @@
 		.workout-surface .menu {
 			grid-column: 3;
 		}
+		.workout-surface .guide .enlarge,
 		.workout-surface .menu :global(.layout-picker) {
 			display: flex;
 		}

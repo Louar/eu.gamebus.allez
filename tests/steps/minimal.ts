@@ -173,7 +173,7 @@ Then('the ready stage cards and controls fit the viewport', async ({ page }) => 
 	await expect(page.getByTestId('session-controls')).toBeInViewport({ ratio: 1 });
 	await expect(page.getByTestId('current-exercise')).toBeInViewport({ ratio: 1 });
 	await expect(page.getByTestId('counter')).toHaveText('0:15');
-	await expect(page.locator('.demonstration .athlete')).toBeVisible();
+	await expect(page.locator('.demonstration .poses svg.demo').nth(1)).toBeVisible();
 	const viewport = page.viewportSize()!;
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 		viewport.width
@@ -221,7 +221,9 @@ Then('the immersive timed workout HUD fits the viewport', async ({ page }) => {
 	}
 	const exercise = (await page.getByTestId('current-exercise').boundingBox())!;
 	const progress = (await page.getByTestId('exercise-progress').boundingBox())!;
-	expect(exercise.y + exercise.height).toBeLessThanOrEqual(progress.y + 1);
+	expect(
+		exercise.y + exercise.height <= progress.y + 1 || exercise.x + exercise.width <= progress.x + 1
+	).toBe(true);
 });
 
 Then('I can inspect the read-only circuit preview', async ({ page }) => {

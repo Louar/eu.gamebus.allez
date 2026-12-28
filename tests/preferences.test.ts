@@ -20,7 +20,12 @@ import {
 	suggestionDismissed,
 	type Choices
 } from '../src/lib/today.ts';
-import { resolvePreferences, storedPreferences } from '../src/lib/today-preferences.ts';
+import {
+	changedPreferences,
+	rememberedFields,
+	resolvePreferences,
+	storedPreferences
+} from '../src/lib/today-preferences.ts';
 import {
 	appearanceCache,
 	readDeviceFlag,
@@ -56,6 +61,40 @@ test('fresh install, opening, cancel and session overrides do not write', (t) =>
 	assert.deepEqual(currentChoices(), original);
 	assert.equal(hasPreferences(), false);
 	assert.equal(values.size, 0);
+});
+
+test('only final changes, not a suggested duration, swapped movement or earlier draft, are saved', (t) => {
+	const values = storage(t);
+	const opened: Choices = {
+		...readChoices(),
+		seconds: 90,
+		quiet: true,
+		excludedGroups: ['core', 'upper']
+	};
+	const edited: Choices = { ...opened, list: ['squat'], excludedGroups: ['upper', 'core'] };
+	rememberPreferences(edited, changedPreferences(edited, opened), opened);
+	assert.equal(values.has('alez.today'), false);
+	edited.easy = true;
+	rememberPreferences(edited, changedPreferences(edited, opened), opened);
+	assert.deepEqual(rememberedFields(), ['easy']);
+	assert.deepEqual(storedPreferences().explicit, { easy: true });
+});
+
+test('Reset targets only named restrictions, preserving repeat, saved avoidance and device settings', (t) => {
+	const values = storage(t);
+	values.set('alez.camera', '1');
+	values.set('alez.sound', '0');
+	const workout = circuit(readChoices(), 90);
+	saveFeedback('right', 'session', workout);
+	avoidExercise('plank');
+	rememberPreferences({ seconds: 60, quiet: false, rest: 0 }, ['seconds', 'quiet', 'rest']);
+	assert.deepEqual(rememberedFields(), ['quiet', 'rest', 'seconds']);
+	resetPreferences();
+	assert.deepEqual(rememberedFields(), []);
+	assert.deepEqual(storedPreferences().explicit, { excludedExercises: ['plank'] });
+	assert.deepEqual(replay(), workout);
+	assert.equal(readDeviceFlag('camera'), true);
+	assert.equal(readDeviceFlag('sound'), false);
 });
 
 test('old default A follows safer B after unrelated edits and two reloads, intentional A does not', (t) => {

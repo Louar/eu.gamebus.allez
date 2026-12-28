@@ -8,7 +8,7 @@
 	import { pendingPlans, type Scheduled } from './planning';
 	import ScheduledPlans from './ScheduledPlans.svelte';
 
-	let { plans, now }: { plans: Scheduled[]; now: Date } = $props();
+	let { plans, now, featured }: { plans: Scheduled[]; now: Date; featured?: string } = $props();
 	const pending = $derived(pendingPlans(plans, now));
 	const today = $derived(localDay(now));
 	const multiple = $derived(pending.length > 1);
@@ -49,7 +49,7 @@
 				</Dialog.Content>
 			</Dialog.Root>
 		{:else}
-			<ScheduledPlans plans={pending} {today} {now} />
+			<ScheduledPlans plans={pending} {today} {now} {featured} />
 		{/if}
 	</section>
 {/if}

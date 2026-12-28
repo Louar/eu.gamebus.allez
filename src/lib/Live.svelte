@@ -14,17 +14,19 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { duration as timeLabel, liveClock as clock } from './duration';
+	import { reportActivity, unverified } from './evidence';
+	import { coverageLabel } from './coverage';
 	import GoalEditor from '../routes/goals/GoalEditor.svelte';
 	import { exercises, form } from '../routes/goals/labels';
 	import { preferences, saving } from './preferences';
-	import { isPrototype, randomId, storageKey } from './scenarios';
+	import { isPrototype, randomId } from './scenarios';
 	import { Portal } from 'bits-ui';
 	import FastForward from '@lucide/svelte/icons/fast-forward';
 	import { plannedSeconds } from './calendar';
 	import Play from '@lucide/svelte/icons/play';
 	import AudioModeButton from './AudioModeButton.svelte';
 	import Info from '@lucide/svelte/icons/info';
-	import { Ban, Check, Flag } from '@lucide/svelte';
+	import { Ban, Check } from '@lucide/svelte';
 	import { Session, encodeWorkout, preparation, type Workout } from './workout';
 	import { acknowledge } from './activity';
 	import {
@@ -41,6 +43,8 @@
 		saveWorkout,
 		saveDraft,
 		loadDraft,
+		interruption,
+		temporaryKey,
 		discardDraft,
 		history,
 		type HistoryData,
@@ -94,7 +98,7 @@
 		model: 'mediapipe' | 'movenet';
 		cameraId?: string;
 		sound: boolean;
-		onexit: (returnToGoal: boolean) => void;
+		onexit: (returnToGoal: boolean, completed: boolean) => void;
 		fromGoal?: boolean;
 		onactivity?: ActivityListener;
 		cameraEnabled: boolean;
@@ -243,7 +247,6 @@
 	};
 	type Recovery = { sessionId: string; state: Draft };
 	let recovery = $state.raw<Recovery>();
-	const temporaryKey = storageKey('alez.interrupted');
 	function clearTemporary() {
 		try {
 			sessionStorage.removeItem(temporaryKey);
@@ -335,26 +338,10 @@
 	}
 	async function initialize() {
 		canSave = recording();
-		if (canSave) {
-			try {
-				recovery = await loadDraft<Draft>();
-			} catch (error) {
-				console.warn('Could not load workout draft', error);
-			}
-			if (gone) return;
-		}
-		if (!recovery && !campaign) {
-			try {
-				const raw = sessionStorage.getItem(temporaryKey);
-				if (raw) {
-					const saved = JSON.parse(raw) as Recovery;
-					if (saved.state.recipe === encodeWorkout(workout) && saved.state.planId === planId)
-						recovery = saved;
-				}
-			} catch {
-				clearTemporary();
-			}
-		}
+		recovery = campaign
+			? await loadDraft<Draft>().catch(() => undefined)
+			: await interruption<Draft>(encodeWorkout(workout), planId);
+		if (gone) return;
 		if (recovery) {
 			stage = 'recover';
 			return;
@@ -431,14 +418,17 @@
 			nextExercise,
 			workout
 		} = session;
+		const shortBy = Math.max(0, Math.min(remaining ?? 0, circuitRemaining ?? Infinity) - 10);
 		return {
 			step,
 			current: current && { ...current },
 			round,
 			stepIndex,
 			elapsed: Math.floor(elapsed),
-			total: circuitRemaining === null ? 0 : Math.ceil(elapsed + circuitRemaining - 1e-8),
-			canShorten: remaining !== null && Math.min(remaining, circuitRemaining ?? Infinity) > 10,
+			total: circuitRemaining === null ? 0 : Math.floor(elapsed + circuitRemaining + 1e-8),
+			shortBy,
+			shortTotal:
+				circuitRemaining === null ? 0 : Math.floor(elapsed + circuitRemaining - shortBy + 1e-8),
 			remaining: Math.ceil(Math.min(remaining ?? Infinity, circuitRemaining ?? Infinity)),
 			nextExercise,
 			workout
@@ -541,7 +531,7 @@
 				session.changed
 			).map((id) => ({ id, kind: id === ranked.easier ? 'easier' : 'different' }));
 		}
-		ranked.more = replacementOptions(currentChoices()).filter(
+		ranked.more = replacementOptions(prefs).filter(
 			(id) =>
 				permitted.includes(id) &&
 				id !== s.exercise &&
@@ -699,7 +689,7 @@
 		void connect(resume);
 	}
 	async function fallback() {
-		refusedCamera = true;
+		// A failed connection is not a decision to disable camera tracking.
 		error = '';
 		await tick();
 		if (!gone) useTimer();
@@ -762,9 +752,11 @@
 		checkpoint(true);
 	}
 	function avoid(id: ExerciseId) {
-		session.reject(id);
-		checkpoint(true);
 		const result = avoidExercise(id);
+		if (result !== 'unavailable') {
+			session.reject(id);
+			checkpoint(true);
+		}
 		exclusion =
 			result === 'unavailable'
 				? m.studio_no_alternative()
@@ -916,8 +908,14 @@
 			}
 		}
 	}
-	function recap(finishedAt = now()) {
-		if (stage === 'summary' || stage === 'finalizing') return;
+	function confirmActivity() {
+		if (campaign || stage !== 'summary' || !session.results.some(unverified)) return;
+		reportActivity(session.results);
+		eligible = false;
+		recap(endClock, true);
+	}
+	function recap(finishedAt = now(), confirmed = false) {
+		if ((stage === 'summary' && !confirmed) || stage === 'finalizing') return;
 		if (!campaign) clearTemporary();
 		disconnect();
 		panel = '';
@@ -936,7 +934,8 @@
 		if (facts.state === 'participated')
 			audio.finish(session.results.at(-1)?.partial ?? true, !early && facts.complete);
 		else audio.stop();
-		checkpoint(true);
+		if (facts.performed.length || facts.simulated) checkpoint(true);
+		else if (canSave) void writes.then(() => discardDraft(sessionId)).catch(console.warn);
 		const attempted = facts.state === 'attempted' && !facts.simulated;
 		decision = !early && !campaign && !attempted;
 		waiting = decision;
@@ -956,10 +955,10 @@
 				}
 			);
 		} else void goalInfo(summary, summaryStart);
-		if ((early || attempted) && !campaign) void finalize(false);
+		if (!campaign && (facts.performed.length || facts.simulated)) void finalize(false);
 	}
 	function extend() {
-		if (!summary || stage !== 'summary' || finalized || !decision || !extra) return;
+		if (!summary || stage !== 'summary' || !decision || !extra || (canSave && !saved)) return;
 		audio.stop();
 		const t = now();
 		session.extend(Math.floor(summary.elapsed + 1e-8) + offer.seconds, t, extra);
@@ -974,6 +973,7 @@
 			);
 		live = view();
 		extended = swapping = true;
+		finalized = saved = acknowledged = false;
 		decision = false;
 		summary = undefined;
 		checkpoint(true);
@@ -1044,8 +1044,9 @@
 	async function finalize(exit = true) {
 		if (stage === 'finalizing' || !summary) return;
 		stage = 'finalizing';
-		decision = false;
 		const result = summary;
+		const facts = recapFacts(result, stored?.workouts, summaryStart);
+		if (exit && !facts.performed.length && !facts.simulated && !campaign) return leave();
 		// A failed local write may be retried. The host request must never be replayed.
 		if (!finalized) {
 			finalized = true;
@@ -1055,12 +1056,12 @@
 		if (!canSave && !campaign && !acknowledged) {
 			try {
 				if (planId) await resolvePlan(planId, result);
-				const facts = recapFacts(result);
 				if (facts.state === 'participated' && !facts.simulated)
 					acknowledge(
 						sessionId,
 						new Date(origin + startClock * 1000),
-						Math.floor(result.elapsed + 1e-8)
+						Math.floor(result.elapsed + 1e-8),
+						facts.outcome
 					);
 				acknowledged = true;
 			} catch (error) {
@@ -1092,7 +1093,7 @@
 		audio.stop();
 		disconnect();
 		if (campaign) window.parent.postMessage({ type: 'EXIT' }, '*');
-		else onexit(fromGoal);
+		else onexit(fromGoal, !!summary);
 	}
 	function visibility(hidden: boolean) {
 		if (!hidden) return;
@@ -1100,7 +1101,7 @@
 		audio.stop();
 		checkpoint(true);
 		if (
-			(!canSave || session.state === 'ready') &&
+			(!canSave || session.state === 'ready' || extended) &&
 			!campaign &&
 			!leaving &&
 			!summary &&
@@ -1177,10 +1178,25 @@
 </script>
 
 {#snippet avoidAction(id: ExerciseId)}
-	<Button variant="outline" class="h-auto min-h-11 whitespace-normal" onclick={() => avoid(id)}>
-		<Ban data-icon="inline-start" />
-		{m.studio_avoid()} · {name(id)}
-	</Button>
+	<AlertDialog.Root>
+		<AlertDialog.Trigger>
+			{#snippet child({ props })}
+				<Button {...props} variant="outline" class="h-auto min-h-11 whitespace-normal">
+					<Ban data-icon="inline-start" />
+					{m.studio_avoid()} · {name(id)}
+				</Button>
+			{/snippet}
+		</AlertDialog.Trigger>
+		<AlertDialog.Content>
+			<AlertDialog.Header>
+				<AlertDialog.Title>{m.studio_avoid_confirm({ exercise: name(id) })}</AlertDialog.Title>
+			</AlertDialog.Header>
+			<AlertDialog.Footer>
+				<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
+				<AlertDialog.Action onclick={() => avoid(id)}>{m.studio_avoid_yes()}</AlertDialog.Action>
+			</AlertDialog.Footer>
+		</AlertDialog.Content>
+	</AlertDialog.Root>
 {/snippet}
 
 {#if isPrototype() && !campaign && !summary && !recovery && (stage !== 'loading' || connecting || error)}
@@ -1237,6 +1253,23 @@
 			{@const today = localDay(new Date())}
 			{#if facts.state === 'attempted' && !facts.simulated && !campaign}
 				<h1 tabindex="-1" {@attach focusTitle}>{headline}</h1>
+				{@const missing = summary.results.filter(unverified)}
+				{@const work = Math.floor(missing.reduce((sum, r) => sum + r.elapsed, 0) + 1e-8)}
+				{#if missing.length}
+					{#each missing as r (r)}
+						<p>{name(r.exercise)} · {coverageLabel(r)}</p>
+					{/each}
+					{#if work && !facts.performed.length}
+						<p>{m.motion_scope()}</p>
+						<Button
+							class="h-auto min-h-11 whitespace-normal"
+							disabled={busy}
+							onclick={confirmActivity}
+						>
+							{m.motion_confirm({ duration: timeLabel(work) })}
+						</Button>
+					{/if}
+				{/if}
 				{#if retryWorkout}
 					<p>{m.studio_retry_prompt()}</p>
 					<Button disabled={busy} onclick={() => retryWorkout && onretry(retryWorkout)}>
@@ -1247,44 +1280,50 @@
 					{m.studio_today()}
 				</Button>
 			{:else}
-				{#key decision}
-					<h1 tabindex="-1" {@attach focusTitle} aria-live="polite">
-						{decision && !facts.simulated
-							? facts.complete
-								? m.studio_well_done()
-								: m.studio_your_activity()
-							: headline}
-					</h1>
-				{/key}
-				<div class="soft">
-					{#if decision || facts.simulated}
-						<strong class="digits">{clock(seconds)}</strong>
-					{:else}
-						{#if duration && !headline.includes(duration)}
-							<strong class="text-xl">
-								{facts.complete
-									? m.studio_completed({ amount: duration })
-									: m.studio_workout_time({ duration })}
-							</strong>
+				<h1 tabindex="-1" {@attach focusTitle} aria-live="polite">{headline}</h1>
+				{@const incomplete = summary.results.find(
+					(r) => r.coverage && (r.coverage !== 'measured' || r.source === 'manual' || unverified(r))
+				)}
+				{#if incomplete}<p>{name(incomplete.exercise)} · {coverageLabel(incomplete)}</p>{/if}
+				{#if facts.simulated || facts.completed.length || (duration && !headline.includes(duration)) || facts.returning}
+					<div class="soft">
+						{#if facts.simulated}
+							<strong class="digits">{clock(seconds)}</strong>
+						{:else}
+							{#if duration && !headline.includes(duration)}
+								<strong class="text-xl">
+									{facts.complete
+										? m.studio_completed({ amount: duration })
+										: m.studio_workout_time({ duration })}
+								</strong>
+							{/if}
+							{#if facts.completed.length}
+								<strong>{m.studio_completed({ amount: exercises(facts.completed.length) })}</strong>
+							{/if}
+							{#if facts.returning && facts.state === 'participated' && !(saved && credit?.reached)}
+								<p>{m.studio_returning()}</p>
+							{/if}
 						{/if}
-						{#if facts.performed.length}
-							{@const amount = exercises(facts.performed.length)}
-							<strong>
-								{facts.completed.length !== facts.performed.length
-									? m.studio_performed({ amount, count: facts.completed.length })
-									: m.studio_completed({ amount })}
-							</strong>
-						{/if}
-						{#if facts.returning && facts.state === 'participated' && !(saved && credit?.reached)}
-							<p>{m.studio_returning()}</p>
-						{/if}
-					{/if}
-				</div>
-				{#if decision}
+					</div>
+				{/if}
+				<Button
+					class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
+					disabled={busy}
+					onclick={() => void finalize()}
+				>
+					<Check data-icon="inline-start" />
+					{finalized && canSave && hasEffort(summary) && !saved && !busy
+						? m.retry()
+						: campaign
+							? m.close_task()
+							: m.dash_done()}
+				</Button>
+				{#if decision && (!canSave || saved)}
 					{#if waiting || extra}
 						<Button
-							class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
-							disabled={waiting}
+							variant="outline"
+							class="h-auto min-h-12 w-full gap-2.5 whitespace-normal"
+							disabled={waiting || busy}
 							onclick={extend}
 						>
 							<Play fill="currentColor" data-icon="inline-start" />
@@ -1295,199 +1334,186 @@
 							{/if}
 						</Button>
 					{/if}
-					<Button
+				{/if}
+				{#if campaign && !summary.verificationEligible}<p>
+						{m.studio_unverified()}
+					</p>{/if}
+				{#if facts.state === 'participated' || facts.simulated}{@render difficulty()}{/if}
+				{#if canSave && hasEffort(summary)}<p role="status">
+						{saved ? m.studio_saved() : m.studio_save_on_finish()}
+					</p>{/if}
+				{#if finalized && canSave && hasEffort(summary) && !saved && !busy}<Button
 						variant="outline"
-						class="min-h-12 w-full gap-2.5"
-						disabled={busy}
-						onclick={() => void finalize(false)}
+						onclick={leave}
 					>
-						<Flag data-icon="inline-start" />
-						{m.studio_finish()}
-					</Button>
-				{:else}
-					{#if campaign && !summary.verificationEligible}<p>
-							{m.studio_unverified()}
-						</p>{/if}
-					{#if facts.state === 'participated' || facts.simulated}{@render difficulty()}{/if}
-					{#if canSave && hasEffort(summary)}<p role="status">
-							{saved ? m.studio_saved() : m.studio_save_on_finish()}
-						</p>{/if}
-					<Button
-						class="start-workout h-auto min-h-12 w-full gap-2.5 whitespace-normal"
-						disabled={busy}
-						onclick={() => void finalize()}
-					>
-						<Check data-icon="inline-start" />
-						{finalized && canSave && hasEffort(summary) && !saved && !busy
-							? m.retry()
-							: campaign
-								? m.close_task()
-								: fromGoal
-									? m.goals()
-									: m.dash_done()}
-					</Button>
-					{#if finalized && canSave && hasEffort(summary) && !saved && !busy}<Button
-							variant="outline"
-							onclick={leave}
+						{m.studio_leave()}
+					</Button>{/if}
+				{#if !campaign}
+					{#if !canSave && !$saving && hasEffort(summary)}
+						<p>
+							{m.studio_track_prompt()}
+						</p>
+						<AlertDialog.Root
+							bind:open={trackingOpen}
+							onOpenChange={(open) => {
+								if (open) failedTracking = false;
+							}}
 						>
-							{m.studio_leave()}
-						</Button>{/if}
-					{#if !campaign}
-						{#if !canSave && !$saving && hasEffort(summary)}
-							<p>
-								{m.studio_track_prompt()}
-							</p>
-							<AlertDialog.Root
-								bind:open={trackingOpen}
-								onOpenChange={(open) => {
-									if (open) failedTracking = false;
-								}}
+							<AlertDialog.Trigger>
+								{#snippet child({ props })}
+									<Button {...props} variant="outline" disabled={busy}>
+										{m.dashboard_enable()}
+									</Button>
+								{/snippet}
+							</AlertDialog.Trigger>
+							<AlertDialog.Content
+								class="max-h-[90dvh] overflow-y-auto sm:max-w-sm"
+								escapeKeydownBehavior={busy ? 'ignore' : 'close'}
 							>
-								<AlertDialog.Trigger>
+								<AlertDialog.Header>
+									<AlertDialog.Title>
+										{m.studio_enable_prompt()}
+									</AlertDialog.Title>
+									<AlertDialog.Description>{m.studio_save_scope()}</AlertDialog.Description>
+								</AlertDialog.Header>
+								{#if failedTracking}
+									<Alert.Root
+										variant="destructive"
+										class="text-left"
+										{@attach focusTitle}
+										tabindex={-1}
+									>
+										<Alert.Title>
+											{m.studio_enable_error()}
+										</Alert.Title>
+										<Alert.Description>
+											{m.studio_retry_save()}
+										</Alert.Description>
+									</Alert.Root>
+								{/if}
+								<div class="flex flex-col gap-2">
+									<Button
+										class="h-auto min-h-11 whitespace-normal"
+										disabled={busy}
+										onclick={enableTracking}
+									>
+										{failedTracking ? m.retry() : m.studio_include()}
+									</Button>
+									<AlertDialog.Cancel
+										class="h-auto min-h-11 whitespace-normal"
+										disabled={busy}
+										variant="outline"
+									>
+										{m.edit_cancel()}
+									</AlertDialog.Cancel>
+								</div>
+							</AlertDialog.Content>
+						</AlertDialog.Root>
+					{:else if !canSave && $saving}<p>
+							{m.studio_track_next()}
+						</p>{/if}
+					{#if stored?.goals.some((g) => !g.end || g.end >= today)}
+						<Plan
+							workout={session.workout}
+							intent={summary.intent}
+							timerOnly={timer}
+							choices={currentChoices()}
+						/>
+					{/if}
+					{#if exclusion}<p role="status">{exclusion}</p>{/if}
+				{/if}
+				<Collapsible.Root>
+					<Collapsible.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} variant="secondary" class="group w-full justify-between">
+								{m.studio_details()}
+								<ChevronDown
+									data-icon="inline-end"
+									class="transition-transform group-aria-expanded:rotate-180"
+								/>
+							</Button>
+						{/snippet}
+					</Collapsible.Trigger>
+					<Collapsible.Content forceMount class="mt-3 text-left data-[state=closed]:hidden">
+						{#if !campaign && finalized && !busy && stored && facts.complete && !facts.simulated && !stored.goals.some((g) => !g.end || g.end >= today)}
+							<Dialog.Root bind:open={goalOpen}>
+								<Dialog.Trigger>
 									{#snippet child({ props })}
-										<Button {...props} variant="outline" disabled={busy}>
-											{m.dashboard_enable()}
+										<Button {...props} variant="outline">
+											{m.dashboard_personal_goal()}
 										</Button>
 									{/snippet}
-								</AlertDialog.Trigger>
-								<AlertDialog.Content
-									class="max-h-[90dvh] overflow-y-auto sm:max-w-sm"
-									escapeKeydownBehavior={busy ? 'ignore' : 'close'}
+								</Dialog.Trigger>
+								<Dialog.Content
+									showCloseButton={false}
+									class="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0"
 								>
-									<AlertDialog.Header>
-										<AlertDialog.Title>
-											{m.studio_enable_prompt()}
-										</AlertDialog.Title>
-										<AlertDialog.Description>{m.studio_save_scope()}</AlertDialog.Description>
-									</AlertDialog.Header>
-									{#if failedTracking}
-										<Alert.Root
-											variant="destructive"
-											class="text-left"
-											{@attach focusTitle}
-											tabindex={-1}
-										>
-											<Alert.Title>
-												{m.studio_enable_error()}
-											</Alert.Title>
-											<Alert.Description>
-												{m.studio_retry_save()}
-											</Alert.Description>
-										</Alert.Root>
-									{/if}
-									<div class="flex flex-col gap-2">
-										<Button
-											class="h-auto min-h-11 whitespace-normal"
-											disabled={busy}
-											onclick={enableTracking}
-										>
-											{failedTracking ? m.retry() : m.studio_include()}
-										</Button>
-										<AlertDialog.Cancel
-											class="h-auto min-h-11 whitespace-normal"
-											disabled={busy}
-											variant="outline"
-										>
-											{m.edit_cancel()}
-										</AlertDialog.Cancel>
-									</div>
-								</AlertDialog.Content>
-							</AlertDialog.Root>
-						{:else if !canSave && $saving}<p>
-								{m.studio_track_next()}
-							</p>{/if}
-						{#if stored?.goals.some((g) => !g.end || g.end >= today)}
-							<Plan
-								workout={session.workout}
-								intent={summary.intent}
-								timerOnly={timer}
-								choices={currentChoices()}
-							/>
-						{/if}
-						{#if exclusion}<p role="status">{exclusion}</p>{/if}
-					{/if}
-					<Collapsible.Root>
-						<Collapsible.Trigger>
-							{#snippet child({ props })}
-								<Button {...props} variant="secondary" class="group w-full justify-between">
-									{m.studio_details()}
-									<ChevronDown
-										data-icon="inline-end"
-										class="transition-transform group-aria-expanded:rotate-180"
+									<GoalEditor
+										data={stored}
+										{today}
+										recapSeconds={seconds}
+										pending={!canSave && !$saving ? payload(summary) : undefined}
+										showSimulation={false}
+										close={() => (goalOpen = false)}
+										onsaved={(included) => {
+											if (included) canSave = saved = true;
+											void finalize();
+										}}
 									/>
-								</Button>
-							{/snippet}
-						</Collapsible.Trigger>
-						<Collapsible.Content forceMount class="mt-3 text-left data-[state=closed]:hidden">
-							{#if !campaign && finalized && !busy && stored && facts.complete && !facts.simulated && !stored.goals.some((g) => !g.end || g.end >= today)}
-								<Dialog.Root bind:open={goalOpen}>
-									<Dialog.Trigger>
-										{#snippet child({ props })}
-											<Button {...props} variant="outline">
-												{m.dashboard_personal_goal()}
-											</Button>
-										{/snippet}
-									</Dialog.Trigger>
-									<Dialog.Content
-										showCloseButton={false}
-										class="flex max-h-[92dvh] min-w-0 flex-col gap-0 overflow-hidden p-0"
-									>
-										<GoalEditor
-											data={stored}
-											{today}
-											recapSeconds={seconds}
-											pending={!canSave && !$saving ? payload(summary) : undefined}
-											showSimulation={false}
-											close={() => (goalOpen = false)}
-											onsaved={(included) => {
-												if (included) canSave = saved = true;
-												void finalize();
-											}}
-										/>
-									</Dialog.Content>
-								</Dialog.Root>
-							{/if}
-							{#if credit}
-								<p>{periodLabel(credit)}</p>
-								<p>
-									{m.studio_target()}:
-									{#if credit.goal.minimumDuration}{m.home_each({
-											target: timeLabel(credit.goal.minimumDuration)
-										})}{/if}
-									{#if credit.goal.minimumNrOfExercises}{exercises(
-											credit.goal.minimumNrOfExercises
-										)}{/if}
-									{#if credit.goal.minimumQuality !== undefined}
-										· {form(credit.goal)}{/if}
-								</p>
-								{#if !saved}
-									<p>{m.studio_not_counted()}</p>
-								{/if}
-							{/if}
+								</Dialog.Content>
+							</Dialog.Root>
+						{/if}
+						{#if credit}
+							<p>{periodLabel(credit)}</p>
 							<p>
-								{m.active_time()}: {clock(seconds)} · {m.studio_intervals()}: {clock(
-									Math.floor(facts.intervals + 1e-8)
-								)} · {m.rest_title()}: {clock(Math.floor(facts.rest + 1e-8))}
+								{m.studio_target()}:
+								{#if credit.goal.minimumDuration}{m.home_each({
+										target: timeLabel(credit.goal.minimumDuration)
+									})}{/if}
+								{#if credit.goal.minimumNrOfExercises}{exercises(
+										credit.goal.minimumNrOfExercises
+									)}{/if}
+								{#if credit.goal.minimumQuality !== undefined}
+									· {form(credit.goal)}{/if}
 							</p>
+							{#if !saved}
+								<p>{m.studio_not_counted()}</p>
+							{/if}
+						{/if}
+						<p>
+							{m.active_time()}: {clock(seconds)} · {m.studio_intervals()}: {clock(
+								Math.floor(facts.intervals + 1e-8)
+							)} · {m.rest_title()}: {clock(Math.floor(facts.rest + 1e-8))}
+						</p>
+						<p>
+							{m.studio_includes_rest()}
+							{m.completed_rounds()}: {summary.completedRounds}
+						</p>
+						{#if facts.performed.length !== facts.completed.length}
 							<p>
-								{m.studio_includes_rest()}
-								{m.completed_rounds()}: {summary.completedRounds}
+								{m.studio_performed({
+									amount: exercises(facts.performed.length),
+									count: facts.completed.length
+								})}
 							</p>
-							<Item.Group class="pt-3">
-								{#each facts.segments as result (result)}
-									<Item.Root variant="outline" size="sm" data-testid="result">
-										<Item.Content class="min-w-0">
-											<Item.Header>
-												<Item.Title class="line-clamp-none">
-													{name(result.exercise)}
-												</Item.Title><strong>
-													{result.elapsed < 1
-														? `< ${m.setup_s({ n: 1 })}`
-														: clock(Math.floor(result.elapsed + 1e-8))}
-												</strong>
-											</Item.Header>
-											<Item.Description class="line-clamp-none">
-												{result.skipped
+						{/if}
+						<Item.Group class="pt-3">
+							{#each summary.results.filter((r) => facts.segments.includes(r) || unverified(r)) as result (result)}
+								<Item.Root variant="outline" size="sm" data-testid="result">
+									<Item.Content class="min-w-0">
+										<Item.Header>
+											<Item.Title class="line-clamp-none">
+												{name(result.exercise)}
+											</Item.Title><strong>
+												{result.elapsed < 1
+													? `< ${m.setup_s({ n: 1 })}`
+													: clock(Math.floor(result.elapsed + 1e-8))}
+											</strong>
+										</Item.Header>
+										<Item.Description class="line-clamp-none">
+											{#if unverified(result)}
+												{coverageLabel(result)}
+											{:else}{result.skipped
 													? m.studio_skipped()
 													: result.adjusted
 														? m.studio_adjusted()
@@ -1500,26 +1526,29 @@
 														: staticExercise(result.exercise)
 															? m.held_s({ n: result.held.toFixed(1) })
 															: reps(result.reps)}
+												{#if result.coverage && (result.source === 'manual' || result.coverage !== 'measured')}
+													· {coverageLabel(result)}
+												{/if}
+											{/if}
+										</Item.Description>
+										{#if result.source === 'camera'}
+											<Item.Description class="line-clamp-none" data-testid="quality-score">
+												{m.form_quality()}: {result.quality === null
+													? m.not_scored()
+													: `${result.quality}/100`}
 											</Item.Description>
-											{#if result.source === 'camera'}
-												<Item.Description class="line-clamp-none" data-testid="quality-score">
-													{m.form_quality()}: {result.quality === null
-														? m.not_scored()
-														: `${result.quality}/100`}
-												</Item.Description>
-												<Item.Description class="line-clamp-none">
-													{m.time_lost({
-														n: result.lost.toFixed(1)
-													})}{#if staticExercise(result.exercise)}
-														· {m.longest({ n: result.longest.toFixed(1) })}{/if}
-												</Item.Description>{/if}
-										</Item.Content>
-									</Item.Root>
-								{/each}
-							</Item.Group>
-						</Collapsible.Content>
-					</Collapsible.Root>
-				{/if}
+											<Item.Description class="line-clamp-none">
+												{m.time_lost({
+													n: result.lost.toFixed(1)
+												})}{#if staticExercise(result.exercise)}
+													· {m.longest({ n: result.longest.toFixed(1) })}{/if}
+											</Item.Description>{/if}
+									</Item.Content>
+								</Item.Root>
+							{/each}
+						</Item.Group>
+					</Collapsible.Content>
+				</Collapsible.Root>
 			{/if}
 			{#snippet difficulty()}
 				<strong>{m.studio_effort()}</strong>
@@ -1563,9 +1592,14 @@
 							</Dialog.Description>
 						</Dialog.Header>
 						<div class="flex flex-col gap-2">
-							<Button class="h-auto min-h-11 whitespace-normal" onclick={fallback}>
+							<Button
+								class="h-auto min-h-11 whitespace-normal"
+								aria-describedby="fallback-scope"
+								onclick={fallback}
+							>
 								{m.player_no_camera()}
 							</Button>
+							<p id="fallback-scope" class="text-sm text-muted-foreground">{m.fallback_scope()}</p>
 							<Button class="min-h-11" variant="outline" onclick={() => void connect()}>
 								{m.retry()}
 							</Button>
@@ -1617,6 +1651,9 @@
 						<strong role="status">
 							<span data-testid="tracking-warning">{m.lost()}</span> · {m.player_frame()}
 						</strong>
+						<Button variant="secondary" class="min-h-11 shrink-0" onclick={toggleCamera}>
+							{m.motion_timer()}
+						</Button>
 					</div>{/if}
 			{/snippet}
 			{#snippet audioControl()}
@@ -1673,19 +1710,37 @@
 					{choices}
 					{replace}
 					explain={stage === 'exercise'}
-					cancel={stage === 'ready' ? () => (panel = '') : play}
+					cancel={() => (panel = '')}
+					resume={stage === 'ready' ? undefined : play}
+					onCloseAutoFocus={focusAction}
 					cancelLabel={stage === 'ready' ? m.edit_cancel() : m.studio_resume_original()}
 				>
+					{#snippet quick()}
+						<Button
+							variant="outline"
+							class="h-auto min-h-11 shrink-0 flex-col gap-1 whitespace-normal"
+							onclick={takeBreak}
+						>
+							{m.studio_extra_rest()}
+							<span class="text-xs text-muted-foreground">{m.studio_rest_paused()}</span>
+						</Button>
+						{#if live.shortBy > 0}
+							<Button
+								variant="outline"
+								class="h-auto min-h-11 shrink-0 flex-col gap-1 whitespace-normal"
+								onclick={() => adjust('short')}
+							>
+								{m.studio_continue_short()}
+								<span class="text-xs text-muted-foreground">
+									{live.shortTotal
+										? m.studio_short_total({ duration: timeLabel(live.shortTotal) })
+										: m.studio_short_saves({ duration: timeLabel(Math.ceil(live.shortBy)) })}
+								</span>
+							</Button>
+						{/if}
+					{/snippet}
 					{#snippet relief()}
 						{#if stage === 'exercise'}
-							{#if live.canShorten}
-								<Button
-									class="h-auto min-h-11 shrink-0 whitespace-normal"
-									onclick={() => adjust('short')}
-								>
-									{m.studio_continue_short()}
-								</Button>
-							{/if}
 							{#if !staticExercise(activeId) && !live.current?.slow}
 								<Button variant="outline" class="min-h-11 shrink-0" onclick={() => adjust('slow')}>
 									{m.studio_slow()}
@@ -1700,9 +1755,6 @@
 									{m.studio_small_notice()}
 								</Button>
 							{/if}
-							<Button variant="outline" class="min-h-11 shrink-0" onclick={takeBreak}>
-								{m.studio_extra_rest()}
-							</Button>
 						{/if}
 					{/snippet}
 					{#if stage !== 'ready'}
@@ -1946,6 +1998,9 @@
 		inset: 0;
 		background: rgb(155 24 18 / 48%);
 		display: flex;
+		flex-wrap: wrap;
+		align-content: end;
+		gap: 0.25rem;
 		align-items: end;
 		padding: 0.5rem;
 	}

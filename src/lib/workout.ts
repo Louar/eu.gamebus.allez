@@ -146,6 +146,7 @@ export interface Result {
 	small?: boolean;
 	skipped?: boolean;
 	source?: 'manual' | 'timer' | 'camera';
+	coverage?: 'unavailable' | 'measured' | 'lost' | 'recovered';
 	startedAt?: number;
 	endedAt?: number;
 	model?: string;
@@ -291,7 +292,7 @@ export class Session {
 					this.circuitRemaining ?? Infinity
 				),
 				...(this.simulated ? { simulated: true } : {}),
-				...(this.timer ? { source: 'timer' as const } : {}),
+				...(this.timer ? { source: 'timer' as const } : { coverage: 'unavailable' as const }),
 				startedAt: this.now,
 				quality: null,
 				round: this.round,
@@ -386,6 +387,7 @@ export class Session {
 		// This availability metric is independent of the tracker's verified hold intervals.
 		const tail = this.seenAt === null ? 0 : Math.min(0.25, this.now - this.seenAt);
 		this.current.lost = Math.max(0, this.current.elapsed - this.tracked - tail);
+		if (this.seenAt !== null && this.now - this.seenAt > 0.65) this.current.coverage = 'lost';
 	}
 	tick(timestamp: number) {
 		if (!Number.isFinite(timestamp) || timestamp < this.now) return;
@@ -424,12 +426,24 @@ export class Session {
 		)
 			return;
 		const u = this.tracker.update(frame);
-		this.update = u;
 		this.lastFrame = frame.timestamp;
 		if (this.seenAt !== null) this.tracked += Math.min(0.25, frame.timestamp - this.seenAt);
-		this.seenAt = u.status === 'lost' ? null : frame.timestamp;
-		this.refreshLost();
+		// Waiting for a movement phase with a visible pose is a valid zero.
 		const r = this.current;
+		if (u.status === 'lost') {
+			if (r.coverage !== 'unavailable') r.coverage = 'lost';
+			this.seenAt = null;
+		} else {
+			r.coverage =
+				r.coverage === 'lost' ||
+				r.coverage === 'recovered' ||
+				(r.coverage === 'unavailable' && (r.elapsed > 0.65 || this.update?.status === 'lost'))
+					? 'recovered'
+					: 'measured';
+			this.seenAt = frame.timestamp;
+		}
+		this.update = u;
+		this.refreshLost();
 		if (u.status === 'tracking') r.source = 'camera';
 		r.model = frame.provider;
 		r.quality = this.tracker.roundQuality;

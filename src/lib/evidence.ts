@@ -2,6 +2,39 @@ import type { Result } from './workout.ts';
 
 export type Participation = 'prepared' | 'attempted' | 'participated';
 
+export function measuredReps(r: Result) {
+	if (
+		r.source === 'timer' ||
+		r.source === 'manual' ||
+		r.exercise === 'plank' ||
+		r.exercise === 'squat-hold'
+	)
+		return;
+	if (r.reps || r.coverage === 'measured') return r.reps;
+}
+
+export function unverified(r: Result) {
+	// Legacy verified camera records predate segment coverage.
+	if (r.source === 'camera' && !r.coverage) return false;
+	return (
+		!r.simulated &&
+		r.elapsed > 0 &&
+		r.source !== 'timer' &&
+		r.source !== 'manual' &&
+		!r.reps &&
+		!r.held
+	);
+}
+
+/** An explicit self-report confirms time only, never reps, form or a completed target. */
+export function reportActivity(results: Result[]) {
+	for (const r of results) {
+		if (!unverified(r)) continue;
+		r.source = 'manual';
+		r.quality = null;
+	}
+}
+
 /** A camera interval without a validated movement is an attempt, not a performance. */
 export function performed(r: Result) {
 	return (
@@ -9,7 +42,7 @@ export function performed(r: Result) {
 		(r.reps > 0 ||
 			r.held > 0 ||
 			(r.source === 'timer' && r.elapsed > 0) ||
-			(r.source === 'manual' && !r.partial))
+			(r.source === 'manual' && (!r.partial || (!!r.coverage && r.elapsed > 0))))
 	);
 }
 
@@ -18,7 +51,8 @@ export function performed(r: Result) {
 // interval, reported completion or validated movement needs no time threshold.
 function credible(r: Result) {
 	if (!performed(r)) return false;
-	if (r.reps > 0 || r.held > 0 || !r.partial || r.adjustmentFinished) return true;
+	if (r.source === 'manual' || r.reps > 0 || r.held > 0 || !r.partial || r.adjustmentFinished)
+		return true;
 	const hold = r.exercise === 'plank' || r.exercise === 'squat-hold';
 	const intended = r.intended ?? Infinity;
 	return r.elapsed >= (hold ? Math.min(10, intended / 4) : Math.min(15, intended / 3));

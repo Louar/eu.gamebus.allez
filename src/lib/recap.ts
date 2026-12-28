@@ -22,6 +22,7 @@ export function recapGoal(goal: Goal, workouts: Entry[], entry: Entry) {
 }
 
 export type RecapGoal = ReturnType<typeof recapGoal>;
+export type Outcome = 'return' | 'shortened' | 'partial' | 'complete';
 
 export function recapFacts(
 	data: ActivitySnapshot,
@@ -53,8 +54,22 @@ export function recapFacts(
 		evidence.state === 'participated' &&
 		!simulated;
 	const intervals = data.results.reduce((total, result) => total + result.elapsed, 0);
+	const adjusted = data.results.some((r) => r.adjusted);
+	const outcome: Outcome | undefined =
+		evidence.state !== 'participated' || simulated
+			? undefined
+			: returning
+				? 'return'
+				: adjusted ||
+					  (data.shortened && data.isCompleted) ||
+					  (complete && data.intent?.origin === 'shortened')
+					? 'shortened'
+					: complete
+						? 'complete'
+						: 'partial';
 	return {
 		...evidence,
+		outcome,
 		returning,
 		simulated,
 		complete,
@@ -99,6 +114,11 @@ export function recapHeadline(
 		: '';
 	if (credit?.reached) return m.recap_reached({ goal }, options);
 	if (facts.returning) return m.recap_returning({}, options);
+	if (duration && !facts.complete) {
+		return facts.outcome === 'shortened'
+			? m.recap_adjusted({ duration }, options)
+			: m.recap_partial({ duration }, options);
+	}
 	if (credit?.qualified && credit.after > credit.before) {
 		return m.recap_progress({ ordinal: ordinal(credit.after, options.locale), goal }, options);
 	}

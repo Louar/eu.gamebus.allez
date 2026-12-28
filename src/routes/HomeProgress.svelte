@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { coverageLabel } from '#lib/coverage.js';
 	import type { Snippet } from 'svelte';
 	import { Check, ChevronDown, ChevronLeft, ChevronRight, Trash2 } from '@lucide/svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -324,6 +325,9 @@
 																{m.dashboard_round({ n: step.round })}
 															</h4>{/if}
 														<span>{exercise ? name(exercise) : step.exercise}</span>
+														{#if step.coverage && (step.source === 'manual' || step.coverage !== 'measured')}
+															<p>{coverageLabel(step)}</p>
+														{/if}
 														<p class="text-muted-foreground">
 															{elapsed(step.duration)}{#if step.repetitions !== undefined}
 																· {step.repetitions === 1
