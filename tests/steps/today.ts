@@ -578,7 +578,7 @@ Then('I can customize a workout or set a goal from Today', async ({ page }) => {
 	await page.getByRole('button', { name: 'Customize' }).click();
 	const modal = page.getByRole('dialog');
 	await expect(
-		modal.getByRole('checkbox', { name: 'Use these preferences for future workouts' })
+		modal.getByRole('switch', { name: 'Use these preferences for future workouts' })
 	).not.toBeChecked();
 	const ruler = modal.getByRole('slider', { name: 'Workout duration' });
 	await expect(ruler).toHaveAttribute('aria-valuemax', '1800');

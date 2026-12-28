@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { ChevronDown, Shuffle, SlidersHorizontal } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { tick } from 'svelte';
 	import ReplacementSheet from './ReplacementSheet.svelte';
 	import type { Workout } from './workout.ts';
@@ -365,7 +364,7 @@
 						<Field.Label for="remember-preferences" class="min-h-11 flex-1 cursor-pointer">
 							{m.home_remember()}
 						</Field.Label>
-						<Checkbox
+						<Switch
 							id="remember-preferences"
 							aria-describedby="save-scope"
 							bind:checked={persist}
