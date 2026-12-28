@@ -30,17 +30,21 @@
 	const current = $derived(history.days.get(today)?.slot);
 	const anchor = $derived(earlier.at(-1) ?? today);
 	const shown = $derived(history.days.get(anchor)?.slot);
-	const start = $derived(shown?.row.start ?? monday(anchor));
-	const end = $derived(shown?.row.end ?? dayOffset(start, 6));
+	// The compact home strip always shows one full Monday-to-Sunday week.
+	const week = $derived(monday(anchor));
+	const start = $derived(compact ? week : (shown?.row.start ?? week));
+	const end = $derived(compact ? dayOffset(start, 6) : (shown?.row.end ?? dayOffset(start, 6)));
 	const title = $derived(
 		earlier.length
 			? m.dash_earlier()
-			: {
-					daily: m.dash_today(),
-					weekly: m.dash_week(),
-					biweekly: m.dashboard_fortnight(),
-					monthly: m.dash_month()
-				}[shown?.goal.period ?? 'weekly']
+			: compact
+				? m.dash_week()
+				: {
+						daily: m.dash_today(),
+						weekly: m.dash_week(),
+						biweekly: m.dashboard_fortnight(),
+						monthly: m.dash_month()
+					}[shown?.goal.period ?? 'weekly']
 	);
 	const entries = $derived(
 		Array.from({ length: 1 + (Date.parse(end) - Date.parse(start)) / 86400000 }, (_, i) => {
@@ -67,7 +71,7 @@
 				class="size-11"
 				aria-label={m.dash_prev()}
 				disabled={!history.start || start <= history.start}
-				onclick={() => earlier.push(dayOffset(start, -1))}
+				onclick={() => earlier.push(dayOffset(start, compact ? -7 : -1))}
 			>
 				<ChevronLeft />
 			</Button><Button
