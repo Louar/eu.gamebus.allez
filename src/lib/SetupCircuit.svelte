@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -7,6 +8,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { workoutDefaults } from './minimal-workout';
 	import * as m from '#lib/paraglide/messages.js';
 	import QuickCounter from './QuickCounter.svelte';
@@ -105,6 +107,39 @@
 	let separateRounds = $state(seed.roundRest !== undefined);
 	let roundRest = $state(seed.roundRest ?? (seed.rest || workoutDefaults.rest));
 	let customRows: { row: Row; index: number }[] = [];
+	function snapshot() {
+		return { rows, customRows, mode, rounds, budget, automatic, rest, separateRounds, roundRest };
+	}
+	let history = $state.raw(untrack(() => (builder ? [JSON.stringify(snapshot())] : [])));
+	let cursor = $state(0);
+	export function canUndo() {
+		return cursor > 0;
+	}
+	export function canRedo() {
+		return cursor + 1 < history.length;
+	}
+	export function undo() {
+		if (canUndo()) restore(cursor - 1);
+	}
+	export function redo() {
+		if (canRedo()) restore(cursor + 1);
+	}
+	function restore(index: number) {
+		cursor = index;
+		const saved: ReturnType<typeof snapshot> = JSON.parse(history[index]);
+		({ rows, customRows, mode, rounds, budget, automatic, rest, separateRounds, roundRest } =
+			saved);
+		if (!rows.some((row) => row.id === expanded)) expanded = undefined;
+		clear();
+	}
+	function changed() {
+		clear();
+		if (!builder) return;
+		const next = JSON.stringify(snapshot());
+		if (next === history[cursor]) return;
+		history = [...history.slice(Math.max(0, cursor - 99), cursor + 1), next];
+		cursor = history.length - 1;
+	}
 	const exerciseCount = $derived(rows.filter((row) => row.kind !== 'rest').length);
 	function shuffleRows() {
 		const moves = rows.filter((row) => row.kind !== 'rest');
@@ -114,7 +149,7 @@
 		}
 		let next = 0;
 		rows = rows.map((row) => (row.kind === 'rest' ? row : moves[next++]));
-		clear();
+		changed();
 	}
 	function toggleRest(enabled: boolean) {
 		automatic = enabled;
@@ -125,7 +160,7 @@
 			for (const { row, index } of customRows) rows.splice(index, 0, row);
 			customRows = [];
 		}
-		clear();
+		changed();
 	}
 	let model = $state(untrack(() => planner.model)),
 		edit = $state(untrack(() => studio));
@@ -212,7 +247,7 @@
 		const row: Row = { id: ++serial, exercise: 'squat', kind, value: 10 };
 		if (builder) expanded = row.id;
 		rows.push(row);
-		clear();
+		changed();
 		await tick();
 		focusRow(row.id);
 	}
@@ -226,13 +261,13 @@
 	async function duplicate(index: number) {
 		const copy = { ...$state.snapshot(rows[index]), id: ++serial };
 		rows.splice(index + 1, 0, copy);
-		clear();
+		changed();
 		await tick();
 		focusRow(copy.id);
 	}
 	async function remove(i: number) {
 		rows.splice(i, 1);
-		clear();
+		changed();
 		await tick();
 		if (rows.length) focusRow(rows[Math.min(i, rows.length - 1)].id);
 		else form.querySelector<HTMLButtonElement>('[data-add]')?.focus();
@@ -245,17 +280,16 @@
 	}
 	function reorder(event: CustomEvent<DndEvent<Row>>) {
 		rows = event.detail.items;
-		clear();
+		if (event.type === 'finalize') changed();
 	}
 	function selectRandom(row: Row, selection: Group | ExerciseFilter) {
-		clear();
 		row.group = typeof selection === 'string' ? selection : undefined;
 		row.filter = typeof selection === 'string' ? undefined : selection;
 		if (row.kind !== 'duration') row.value = 30;
 		row.kind = 'duration';
+		changed();
 	}
 	function changeExercise(row: Row, id: ExerciseId) {
-		clear();
 		row.group = undefined;
 		row.filter = undefined;
 		row.exercise = id;
@@ -263,6 +297,7 @@
 			row.kind = isStatic(id) ? 'hold' : 'reps';
 			row.value = isStatic(id) ? 30 : 10;
 		}
+		changed();
 	}
 </script>
 
@@ -295,7 +330,7 @@
 					value={mode}
 					onchange={(v: 'rounds' | 'duration') => {
 						mode = v;
-						clear();
+						changed();
 					}}
 					options={[
 						{ value: 'rounds', label: m.setup_rounds() },
@@ -312,7 +347,7 @@
 							() => rounds ?? 1,
 							(v: number) => {
 								rounds = v;
-								clear();
+								changed();
 							}
 						}
 					/>
@@ -327,7 +362,7 @@
 							() => budget ?? 1,
 							(v: number) => {
 								budget = v;
-								clear();
+								changed();
 							}
 						}
 					/>
@@ -349,7 +384,7 @@
 							() => rest ?? 0,
 							(v: number) => {
 								rest = v;
-								clear();
+								changed();
 							}
 						}
 					/>
@@ -360,7 +395,14 @@
 							<Field.Label for={`${id}-round-rest`}>{m.setup_separate_rounds()}</Field.Label>
 							<Field.Description>{m.setup_round_hint()}</Field.Description>
 						</Field.Content>
-						<Switch id={`${id}-round-rest`} bind:checked={separateRounds} onCheckedChange={clear} />
+						<Switch
+							id={`${id}-round-rest`}
+							checked={separateRounds}
+							onCheckedChange={(enabled: boolean) => {
+								separateRounds = enabled;
+								changed();
+							}}
+						/>
 					</Field.Field>
 					{#if separateRounds}
 						<QuickCounter
@@ -371,7 +413,7 @@
 								() => roundRest,
 								(v: number) => {
 									roundRest = v;
-									clear();
+									changed();
 								}
 							}
 						/>
@@ -387,13 +429,17 @@
 			<Card.Content>{@render settings()}</Card.Content>
 		</Card.Root>
 		<aside class="sharing min-w-0" aria-label={m.planner_qr()}>
-			<Card.Root size="sm">
-				<Card.Content class="flex flex-col gap-4">
+			<Card.Root size="sm" class="py-2">
+				<Card.Content class="flex flex-col gap-2 px-2">
 					{#if link}
 						{@render qrCode(link)}
 					{:else}
 						<p role="status">{definition ? m.setup_too_long() : m.setup_invalid()}</p>
 					{/if}
+					<Separator class="-mx-2 data-horizontal:w-auto" />
+					<Button size="lg" class="w-full" disabled={$updateLocked || !encoded} onclick={practice}>
+						<Play data-icon="inline-start" />{m.planner_test()}
+					</Button>
 				</Card.Content>
 			</Card.Root>
 		</aside>
@@ -620,7 +666,7 @@
 														value={row.kind}
 														onchange={(v: Kind) => {
 															row.kind = v;
-															clear();
+															changed();
 														}}
 														options={[
 															isStatic(row.exercise)
@@ -643,7 +689,7 @@
 														() => row.value ?? 1,
 														(v: number) => {
 															row.value = v;
-															clear();
+															changed();
 														}
 													}
 												/>
@@ -676,14 +722,47 @@
 										<Copy />
 									</Button>
 								{/if}
-								<Button
-									variant="ghost"
-									size="icon"
-									aria-label={m.setup_remove_label({ n: i + 1 })}
-									onclick={() => remove(i)}
-								>
-									<Trash2 />
-								</Button>
+								{#if builder && row.kind !== 'rest'}
+									<AlertDialog.Root>
+										<AlertDialog.Trigger>
+											{#snippet child({ props })}
+												<Button
+													{...props}
+													variant="ghost"
+													size="icon"
+													aria-label={m.setup_remove_label({ n: i + 1 })}
+												>
+													<Trash2 />
+												</Button>
+											{/snippet}
+										</AlertDialog.Trigger>
+										<AlertDialog.Content size="sm">
+											<AlertDialog.Header>
+												<AlertDialog.Title>
+													{m.planner_remove_title({ exercise: rowName(row) })}
+												</AlertDialog.Title>
+												<AlertDialog.Description>
+													{m.planner_remove_description({ n: i + 1 })}
+												</AlertDialog.Description>
+											</AlertDialog.Header>
+											<AlertDialog.Footer>
+												<AlertDialog.Cancel>{m.edit_cancel()}</AlertDialog.Cancel>
+												<AlertDialog.Action variant="destructive" onclick={() => remove(i)}>
+													{m.planner_remove()}
+												</AlertDialog.Action>
+											</AlertDialog.Footer>
+										</AlertDialog.Content>
+									</AlertDialog.Root>
+								{:else}
+									<Button
+										variant="ghost"
+										size="icon"
+										aria-label={m.setup_remove_label({ n: i + 1 })}
+										onclick={() => remove(i)}
+									>
+										<Trash2 />
+									</Button>
+								{/if}
 								{#if builder && expanded === row.id}
 									<div
 										id="{id}-edit-{row.id}"
@@ -749,11 +828,7 @@
 						</Alert.Root>{/if}
 				</Card.Footer>{/if}
 		</Card.Root>
-		{#if builder}
-			<Button size="lg" disabled={$updateLocked || !encoded} onclick={practice}>
-				<Play data-icon="inline-start" />{m.start_workout()}
-			</Button>
-		{:else}
+		{#if !builder}
 			<aside class="min-w-0" aria-labelledby={`${id}-settings-title`}>
 				<Card.Root>
 					<h2 id={`${id}-settings-title`} class="sr-only">{m.setup_settings()}</h2>
