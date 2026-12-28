@@ -5,20 +5,18 @@
 	import ReplacementSheet from './ReplacementSheet.svelte';
 	import type { Workout } from './workout.ts';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import TagsInput from '#lib/components/ui/tags-input/TagsInput.svelte';
+	import ExerciseOptions from './ExerciseOptions.svelte';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { intensities, members } from './exercise-categories.ts';
-	import { exercises, type ExerciseId } from './motion.ts';
+	import { members } from './exercise-categories.ts';
+	import type { ExerciseId } from './motion.ts';
 	import { quickLimits } from './minimal-workout.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { duration as lengthOf } from '#lib/duration.js';
-	import { name, groupName, intensityName, preferenceSummary } from './words.js';
+	import { name, preferenceSummary } from './words.js';
 	import { changedPreferences, storedPreferences } from './today-preferences.ts';
 	import {
-		muscleGroups,
 		rememberPreferences,
 		occurrenceOptions,
 		replaceOccurrence,
@@ -46,15 +44,6 @@
 		minimum?: number;
 		apply: (value: Choices, duration: number) => void;
 	} = $props();
-	const filters = [
-		['standing', m.home_standing()],
-		['quiet', m.home_quiet()],
-		['easy', m.home_easy()]
-	] as const;
-	const equipment = [
-		['wall', m.home_wall_available()],
-		['chair', m.home_chair_available()]
-	] as const;
 	let persist = $state(false);
 	let opened = $state.raw<Choices>();
 	let avoided = $state.raw<ExerciseId[]>([]);
@@ -70,10 +59,6 @@
 		draft && opened ? changedPreferences({ ...draft, seconds: duration }, opened) : []
 	);
 	const options = $derived(draft ? replacementOptions(draft) : []);
-	const compatible = $derived(
-		draft ? replacementOptions({ ...draft, excludedExercises: [], excludedGroups: [] }) : []
-	);
-	const selectable = $derived(draft ? replacementOptions({ ...draft, excludedExercises: [] }) : []);
 	const prepared = $derived(draft && customize(choices, draft));
 	const count = $derived(
 		Math.max(duration === seconds ? minimum : 1, intervalCount(prepared ?? choices, duration))
@@ -105,7 +90,7 @@
 		await tick();
 		row?.focus();
 	}
-	function addAll() {
+	function addAll(selectable: ExerciseId[]) {
 		if (!draft || !selectable.length) return;
 		touch();
 		draft.excludedExercises = draft.excludedExercises?.filter((id) => !selectable.includes(id));
@@ -114,7 +99,7 @@
 		const needed = 10 * selectable.length + draft.rest * (selectable.length - 1);
 		duration = Math.max(duration, Math.min(maxSeconds, Math.ceil(needed / 5) * 5));
 	}
-	function updateIncluded(tags: string[]) {
+	function updateIncluded(tags: string[], selectable: ExerciseId[]) {
 		if (!draft) return;
 		const removed = included.find((id) => !tags.includes(name(id)));
 		if (removed) {
@@ -217,144 +202,33 @@
 						}
 						max={maxSeconds}
 					/>
-					<Field.Set class="gap-2">
-						<Field.Legend>{m.home_intensity()}</Field.Legend>
-						<ToggleGroup.Root
-							type="single"
-							variant="outline"
-							class="w-full flex-wrap"
-							aria-label={m.home_intensity()}
-							value={edit.intensity}
-							onValueChange={(value: string) => {
-								const level = intensities.find((level) => level === value);
-								if (!level) return;
-								touch();
-								edit.intensity = level;
+					<ExerciseOptions
+						choices={edit}
+						{included}
+						{addAll}
+						onincluded={updateIncluded}
+						onfilter={(patch: Partial<Choices>) => {
+							touch();
+							Object.assign(edit, patch);
+							if (patch.intensity) {
 								edit.includeAll = false;
 								edit.list = shuffleSequence(edit, duration);
-							}}
-						>
-							{#each intensities as level (level)}
-								<ToggleGroup.Item value={level} class="min-h-11 flex-1 px-2">
-									{intensityName[level]()}
-								</ToggleGroup.Item>
-							{/each}
-						</ToggleGroup.Root>
-					</Field.Set>
-					<Field.Set class="gap-0">
-						<Field.Legend class="sr-only">{m.home_preferences()}</Field.Legend>
-						{#each filters as [key, label] (key)}
-							<Field.Field orientation="horizontal">
-								<Field.Label for="filter-{key}" class="min-h-11 flex-1 cursor-pointer">
-									{label}
-								</Field.Label>
-								<Switch
-									id="filter-{key}"
-									checked={edit[key]}
-									onCheckedChange={(value: boolean) => {
-										touch();
-										edit[key] = value;
-									}}
-								/>
-							</Field.Field>
-						{/each}
-					</Field.Set>
-					<Collapsible.Root>
-						<Collapsible.Trigger>
-							{#snippet child({ props })}
-								<Button
-									{...props}
-									variant="secondary"
-									class="group h-auto min-h-11 w-full justify-between whitespace-normal"
-								>
-									{m.dashboard_options()}<ChevronDown
-										data-icon="inline-end"
-										class="transition-transform group-aria-expanded:rotate-180"
-									/>
-								</Button>
-							{/snippet}
-						</Collapsible.Trigger>
-						<Collapsible.Content>
-							<Field.Group class="gap-4 pt-4">
-								{#each equipment as [key, label] (key)}
-									<Field.Field orientation="horizontal">
-										<Field.Label for="equipment-{key}" class="min-h-11 flex-1 cursor-pointer">
-											{label}
-										</Field.Label>
-										<Switch
-											id="equipment-{key}"
-											checked={edit[key]}
-											onCheckedChange={(value: boolean) => {
-												touch();
-												edit[key] = value;
-											}}
-										/>
-									</Field.Field>
-								{/each}
-								<QuickCounter
-									clock="rest"
-									label={m.setup_auto()}
-									max={quickLimits.rest}
-									bind:value={
-										() => edit.rest,
-										(value: number) => {
-											touch();
-											edit.rest = value;
-										}
-									}
-								/>
-								<Field.Set class="gap-0">
-									<Field.Legend>
-										{m.home_included_groups()}
-									</Field.Legend>
-									{#each muscleGroups as group (group)}
-										{@const available = members[group].some((id) => compatible.includes(id))}
-										<Field.Field orientation="horizontal">
-											<Field.Label for="group-{group}" class="min-h-11 flex-1 cursor-pointer">
-												{groupName(group)}
-											</Field.Label>
-											<Switch
-												id="group-{group}"
-												disabled={!available}
-												checked={available && !edit.excludedGroups?.includes(group)}
-												onCheckedChange={(checked: boolean) => {
-													touch();
-													edit.excludedGroups = exclusions(edit.excludedGroups, group, checked);
-												}}
-											/>
-										</Field.Field>
-									{/each}
-								</Field.Set>
-								<Field.Field>
-									<div class="flex items-center justify-between gap-2">
-										<Field.Label for="included-exercises">
-											{m.home_included_exercises()}
-										</Field.Label>
-										<Button
-											variant="outline"
-											size="sm"
-											onclick={addAll}
-											disabled={selectable.every((id) => included.includes(id))}
-										>
-											{m.home_add_all()}
-										</Button>
-									</div>
-									<TagsInput
-										id="included-exercises"
-										restrictToSuggestions
-										suggestions={exercises.map(name)}
-										disabledSuggestions={exercises
-											.filter((id) => !selectable.includes(id))
-											.map(name)}
-										placeholder={m.setup_add()}
-										removeLabel={(exercise: string) => m.home_remove({ exercise })}
-										invalidLabel={m.home_no_match()}
-										bind:value={() => included.map(name), updateIncluded}
-									/>
-								</Field.Field>
-							</Field.Group>
-						</Collapsible.Content>
-					</Collapsible.Root>
+							}
+						}}
+					>
+						<QuickCounter
+							clock="rest"
+							label={m.setup_auto()}
+							max={quickLimits.rest}
+							bind:value={
+								() => edit.rest,
+								(value: number) => {
+									touch();
+									edit.rest = value;
+								}
+							}
+						/>
+					</ExerciseOptions>
 					{#if avoided.length}
 						<Field.Description>
 							{m.saved_exclusions()}: {avoided.map(name).join(', ')}

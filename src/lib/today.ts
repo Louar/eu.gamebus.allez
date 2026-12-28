@@ -1,9 +1,15 @@
-import { eligible, members, metadata, setupOrder, type Intensity } from './exercise-categories.ts';
+import {
+	filteredExercises,
+	members,
+	metadata,
+	setupOrder,
+	type Intensity
+} from './exercise-categories.ts';
 import { storageKey } from './scenarios.ts';
 import { dayOffset, localDay, type Entry, type Goal } from './goals.ts';
 import { quickLimits } from './minimal-workout.ts';
 import { exercises, type ExerciseId } from './motion.ts';
-import { parseWorkout, type Workout } from './workout.ts';
+import { exactWorkout, parseWorkout, type Workout } from './workout.ts';
 import { alternatives, approachability, gentler, progressions } from './variations.ts';
 
 import {
@@ -90,21 +96,7 @@ export function feasibility(workout: Workout) {
 }
 
 export function replacementOptions(choices = currentChoices()): ExerciseId[] {
-	return eligible(choices.standing ? ['standing'] : [], choices.excludedGroups ?? []).filter(
-		(id) => {
-			const move = metadata(id);
-			return (
-				(!choices.intensity ||
-					choices.intensity === 'random' ||
-					move.intensity === choices.intensity) &&
-				(!choices.quiet || !move.jumping) &&
-				(!choices.easy || move.difficulty === 1) &&
-				(move.equipment !== 'wall' || choices.wall) &&
-				(move.equipment !== 'chair' || choices.chair) &&
-				!choices.excludedExercises?.includes(id)
-			);
-		}
-	);
+	return filteredExercises(choices);
 }
 
 export function compatible(workout: Workout, choices = currentChoices()) {
@@ -331,12 +323,7 @@ export type Feedback = 'easy' | 'right' | 'hard';
 function snapshot(workout: Workout): Workout | undefined {
 	try {
 		if (!Array.isArray(workout.steps)) return;
-		return parseWorkout({
-			...workout,
-			steps: workout.steps.map((step) =>
-				'group' in step ? { exercise: step.exercise, duration: step.duration } : step
-			)
-		});
+		return parseWorkout(exactWorkout(workout));
 	} catch {
 		return;
 	}

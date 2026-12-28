@@ -19,6 +19,16 @@ classDiagram
       createdAt: datetime
       updatedAt: datetime?
   }
+  class ExerciseFilter {
+      intensity: string?
+      standing: boolean?
+      quiet: boolean?
+      easy: boolean?
+      wall: boolean?
+      chair: boolean?
+      excludedGroups: string[]?
+      excludedExercises: string[]?
+  }
   class WorkoutStepTemplate {
       order: integer
       exercise: string?
@@ -61,6 +71,7 @@ classDiagram
       quality: integer?
   }
   WorkoutTemplate "1" -- "*" WorkoutStepTemplate
+  WorkoutStepTemplate "1" *-- "0..1" ExerciseFilter : filter
   WorkoutTemplate "1" -- "*" Workout
   Workout "1" -- "*" WorkoutStep
   WorkoutStepTemplate "0..1" -- "*" WorkoutStep

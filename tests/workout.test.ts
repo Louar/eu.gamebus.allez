@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { progress, type Goal } from '../src/lib/goals.ts';
 import { plannedSeconds } from '../src/lib/calendar.ts';
 import { eligible, quickWorkout } from '../src/lib/minimal-workout.ts';
+import { filteredExercises } from '../src/lib/exercise-categories.ts';
 import {
 	Session,
 	example,
@@ -202,6 +203,57 @@ test('quick filters exclude floor work across overlapping groups and handle smal
 		assert.ok('exercise' in s && pool.includes(s.exercise));
 		if (i) assert.notDeepEqual(s, workout.steps[i - 1]);
 	});
+});
+
+test('row filters use homepage effort, equipment and exclusion rules', () => {
+	assert.deepEqual(filteredExercises({ intensity: 'random' }), filteredExercises({}));
+	assert.deepEqual(filteredExercises({ wall: true, chair: true }), exercises);
+	assert.ok(!filteredExercises({}).includes('wall-push-up'));
+	assert.ok(!filteredExercises({}).includes('seated-marching'));
+	assert.deepEqual(filteredExercises({ standing: true, easy: true, intensity: 'medium' }), [
+		'squat'
+	]);
+	assert.deepEqual(
+		filteredExercises({ intensity: 'high', quiet: true, excludedGroups: ['core'] }),
+		['push-up']
+	);
+});
+
+test('each timed filter redraws on opening a link but not when starting the preview', (t) => {
+	const steps = [
+		{ filter: { intensity: 'high', quiet: true }, duration: 15 },
+		{ filter: { intensity: 'medium', easy: true, excludedExercises: ['dead-bug'] }, duration: 25 }
+	];
+	const random = t.mock.method(Math, 'random', () => 0);
+	const plan = parseWorkout({ v: 1, steps });
+	assert.deepEqual(plan.steps[1], { ...steps[1], exercise: 'squat' });
+	const encoded = encodeWorkout(plan);
+	assert.deepEqual(JSON.parse(Buffer.from(encoded, 'base64url').toString()), { ...plan, steps });
+	random.mock.mockImplementation(() => 0.99);
+	const preview = decodeWorkout(encoded);
+	assert.notDeepEqual(preview.steps[0], plan.steps[0]);
+	random.mock.mockImplementation(() => 0);
+	assert.deepEqual(new Session(preview).step, preview.steps[0]);
+	assert.equal(encodeWorkout(preview), encoded);
+});
+
+test('reject malformed or impossible filters and mismatched draws', () => {
+	for (const row of [
+		{ filter: null },
+		{ filter: [] },
+		{ filter: { extra: true } },
+		{ filter: { standing: 1 } },
+		{ filter: { intensity: 'any' } },
+		{ filter: { excludedGroups: ['standing'] } },
+		{ filter: { excludedExercises: ['unknown'] } },
+		{ filter: { excludedExercises: 'squat' } },
+		{ filter: { intensity: 'high', easy: true } },
+		{ filter: { quiet: true }, exercise: 'jumping-jack' },
+		{ filter: {}, group: 'core' },
+		{ filter: {}, reps: 1 },
+		{ filter: {}, duration: 0 }
+	])
+		assert.throws(() => parseWorkout({ v: 1, steps: [{ duration: 10, ...row }] }));
 });
 
 test('group links preserve the recipe and the session uses the preview draw', () => {

@@ -72,7 +72,14 @@ export function schedule(
 	const now = new Date();
 	const copy = parseWorkout(workout);
 	const seconds = plannedSeconds(copy);
-	for (const step of copy.steps) Object.freeze(step);
+	for (const step of copy.steps) {
+		if ('filter' in step && step.filter) {
+			Object.freeze(step.filter.excludedGroups);
+			Object.freeze(step.filter.excludedExercises);
+			Object.freeze(step.filter);
+		}
+		Object.freeze(step);
+	}
 	Object.freeze(copy.steps);
 	if (copy.repeat) Object.freeze(copy.repeat);
 	const { standing, quiet, easy, wall, chair, excludedExercises, excludedGroups } = choices;

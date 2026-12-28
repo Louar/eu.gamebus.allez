@@ -1,16 +1,8 @@
 import * as m from '#lib/paraglide/messages.js';
-import { encodeWorkout, restBefore, type Workout } from './workout.ts';
+import { encodeWorkout, exactWorkout, restBefore, type Workout } from './workout.ts';
 import { randomId } from './scenarios.ts';
 
-// Ordinary share links redraw group exercises. Calendar appointments must not.
-export function exactWorkout(workout: Workout): Workout {
-	return {
-		...workout,
-		steps: workout.steps.map((s) =>
-			'group' in s ? { exercise: s.exercise, duration: s.duration } : s
-		)
-	};
-}
+export { exactWorkout };
 
 export function workoutTitle(seconds: number, nl: boolean) {
 	const locale = nl ? 'nl' : 'en';

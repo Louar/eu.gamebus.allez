@@ -1,10 +1,10 @@
 import type { Choices } from './today.ts';
-import { intensities } from './exercise-categories.ts';
+import { intensities, muscleGroups } from './exercise-categories.ts';
 import { exercises } from './motion.ts';
 import { quickLimits } from './minimal-workout.ts';
 import { storageKey } from './scenarios.ts';
 
-export const muscleGroups = ['upper', 'lower', 'core', 'full'] as const;
+export { muscleGroups };
 export const maxSeconds = quickLimits.seconds * quickLimits.rounds;
 const flags = ['standing', 'quiet', 'easy', 'wall', 'chair'] as const;
 export type Preference =

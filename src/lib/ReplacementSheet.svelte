@@ -6,7 +6,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import Demo from './Demo.svelte';
+	import ExercisePreview from './ExercisePreview.svelte';
 	import { groups, members } from './exercise-categories';
 	import type { ExerciseId } from './motion';
 	import type { rankedReplacements } from './today';
@@ -83,14 +83,6 @@
 	}
 </script>
 
-{#snippet preview(id: ExerciseId, eyebrow: string)}
-	<div class="preview w-20 shrink-0" aria-hidden="true"><Demo exercise={id} /></div>
-	<span class="flex min-w-0 flex-col gap-1 text-left whitespace-normal">
-		<span class="text-xs font-medium tracking-wide text-muted-foreground uppercase">{eyebrow}</span>
-		<span class="text-base font-semibold">{name(id)}</span>
-	</span>
-{/snippet}
-
 <Dialog.Root
 	open
 	onOpenChange={(open) => {
@@ -140,7 +132,7 @@
 								onSelect={() => replace(id)}
 								class="mb-2 gap-3 rounded-xl border p-2"
 							>
-								{@render preview(id, tags.join(' · '))}
+								<ExercisePreview {id} eyebrow={tags.join(' · ')} />
 							</Command.Item>
 						{/each}
 					</Command.Group>
@@ -155,7 +147,7 @@
 						class="h-auto w-full shrink-0 justify-start gap-3 rounded-xl p-2"
 						onclick={() => replace(id)}
 					>
-						{@render preview(id, explain ? reason(id) : labels[kind]())}
+						<ExercisePreview {id} eyebrow={explain ? reason(id) : labels[kind]()} />
 					</Button>
 				{:else}
 					<p>{m.swap_empty()}</p>
@@ -206,8 +198,5 @@
 			display: grid;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
-	}
-	.preview :global(.docked .poses) {
-		height: 4rem;
 	}
 </style>

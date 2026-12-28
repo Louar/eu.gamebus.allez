@@ -27,7 +27,7 @@ const workout: Workout = {
 	v: 1,
 	rest: 10,
 	steps: [
-		{ exercise: 'march-in-place', duration: 35 },
+		{ exercise: 'march-in-place', filter: { standing: true }, duration: 35 },
 		{ exercise: 'squat', group: 'standing', duration: 35 },
 		{ rest: 10 },
 		{ exercise: 'side-steps', duration: 30 }
@@ -123,6 +123,7 @@ test('a two-minute return keeps its intervals, intent and timer after export, re
 	assert.equal(link.searchParams.get('plan'), saved.id);
 	const encoded = link.pathname.split('/').at(-2)!;
 	assert.ok(matchesPlan(moved, encoded));
+	assert.deepEqual(decodeWorkout(encoded).steps[0], { exercise: 'march-in-place', duration: 35 });
 	assert.equal(plannedSeconds(decodeWorkout(encoded)), 120);
 	const launch = scheduledIntent(moved);
 	assert.equal(launch.origin, 'scheduled');

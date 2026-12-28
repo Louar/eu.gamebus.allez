@@ -2,6 +2,17 @@ import { exercises, type ExerciseId } from './motion.ts';
 
 export const intensities = ['low', 'medium', 'high', 'random'] as const;
 export type Intensity = (typeof intensities)[number];
+export const muscleGroups = ['upper', 'lower', 'core', 'full'] as const;
+export type ExerciseFilter = {
+	intensity?: Intensity;
+	standing?: boolean;
+	quiet?: boolean;
+	easy?: boolean;
+	wall?: boolean;
+	chair?: boolean;
+	excludedGroups?: (typeof muscleGroups)[number][];
+	excludedExercises?: ExerciseId[];
+};
 
 // Typical effort over a timed interval, independent of coordination and technique.
 const intensity = {
@@ -115,16 +126,7 @@ export const members: Record<Group, ExerciseId[]> = {
 		(id) => !floor.includes(id) && id !== 'seated-marching' && id !== 'sit-to-stand'
 	)
 };
-export const groups = [
-	'upper',
-	'lower',
-	'core',
-	'full',
-	'cardio',
-	'stability',
-	'floor',
-	'standing'
-] as const;
+export const groups = [...muscleGroups, 'cardio', 'stability', 'floor', 'standing'] as const;
 export type Group = (typeof groups)[number];
 export function eligible(include: Group[], avoid: Group[]) {
 	return exercises.filter(
@@ -132,6 +134,20 @@ export function eligible(include: Group[], avoid: Group[]) {
 			(!include.length || include.some((g) => members[g].includes(id))) &&
 			!avoid.some((g) => members[g].includes(id))
 	);
+}
+
+export function filteredExercises(filter: ExerciseFilter): ExerciseId[] {
+	return eligible(filter.standing ? ['standing'] : [], filter.excludedGroups ?? []).filter((id) => {
+		const move = metadata(id);
+		return (
+			(!filter.intensity || filter.intensity === 'random' || move.intensity === filter.intensity) &&
+			(!filter.quiet || !move.jumping) &&
+			(!filter.easy || move.difficulty === 1) &&
+			(move.equipment !== 'wall' || filter.wall) &&
+			(move.equipment !== 'chair' || filter.chair) &&
+			!filter.excludedExercises?.includes(id)
+		);
+	});
 }
 
 type Posture = 'standing' | 'prone' | 'supine' | 'seated';

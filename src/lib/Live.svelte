@@ -68,7 +68,7 @@
 		feedbackChange,
 		continuation as generateExtra
 	} from './today';
-	import { members } from './exercise-categories';
+	import { filteredExercises, members } from './exercise-categories';
 	import { reliefOptions, offerRescue, type Rescue } from './relief';
 	import Skeleton from './Skeleton.svelte';
 	import Demo from './Demo.svelte';
@@ -510,8 +510,10 @@
 			.filter((r) => r.elapsed || r.reps || r.held)
 			.slice(-3)
 			.map((r) => r.exercise);
+		const pool = 'filter' in s && s.filter ? filteredExercises(s.filter) : undefined;
 		const allowed = (id: ExerciseId) =>
 			compatible(id) &&
+			(!pool || pool.includes(id)) &&
 			(!('group' in s && s.group) || members[s.group].includes(id)) &&
 			(!('reps' in s) || !staticExercise(id)) &&
 			(!('hold' in s) || staticExercise(id));

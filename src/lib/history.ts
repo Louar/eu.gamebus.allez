@@ -14,6 +14,7 @@ import { scenario, storageKey } from './scenarios.ts';
 import { measuredReps, unverified, type Participation } from './evidence.ts';
 import { recapFacts, type Outcome } from './recap.ts';
 import { routineKey } from './intent.ts';
+import type { ExerciseFilter } from './exercise-categories.ts';
 
 const preference = storageKey('alez.saveWorkouts');
 export function recording() {
@@ -54,6 +55,7 @@ type StepTemplate = Created & {
 	order: number;
 	exercise?: string;
 	muscleGroup?: string;
+	filter?: ExerciseFilter;
 	targetRepetitions?: number;
 	targetDuration?: number;
 	targetQuality?: number;
@@ -328,6 +330,7 @@ async function storeWorkout(
 					order: i + 1,
 					exercise: 'exercise' in s ? s.exercise : undefined,
 					muscleGroup: 'group' in s ? s.group : undefined,
+					filter: 'filter' in s ? s.filter : undefined,
 					targetRepetitions: 'reps' in s ? s.reps : undefined,
 					targetDuration:
 						'duration' in s ? s.duration : 'hold' in s ? s.hold : 'rest' in s ? s.rest : undefined

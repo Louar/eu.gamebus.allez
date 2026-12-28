@@ -80,6 +80,16 @@ test('only final changes, not a suggested duration, swapped movement or earlier 
 	assert.deepEqual(storedPreferences().explicit, { easy: true });
 });
 
+test('repeat saves a filtered draw as the exercise actually performed', (t) => {
+	storage(t);
+	saveFeedback('right', 'session', {
+		v: 1,
+		rest: 10,
+		steps: [{ exercise: 'march-in-place', filter: { standing: true }, duration: 30 }]
+	});
+	assert.deepEqual(replay()?.steps, [{ exercise: 'march-in-place', duration: 30 }]);
+});
+
 test('Reset targets only named restrictions, preserving repeat, saved avoidance and device settings', (t) => {
 	const values = storage(t);
 	values.set('alez.camera', '1');

@@ -1,9 +1,12 @@
 import { randomWorkout, workoutDefaults } from './minimal-workout.ts';
 import {
+	filteredExercises,
 	groups,
 	intensities,
 	members,
 	metadata,
+	muscleGroups,
+	type ExerciseFilter,
 	type Group,
 	type Intensity
 } from './exercise-categories.ts';
@@ -17,7 +20,7 @@ import {
 } from './motion.ts';
 
 type ExerciseStep = { exercise: ExerciseId } & (
-	{ reps: number } | { hold: number } | { duration: number; group?: Group }
+	{ reps: number } | { hold: number } | { duration: number; group?: Group; filter?: ExerciseFilter }
 );
 export type Step = ExerciseStep | { rest: number };
 export type Workout = {
@@ -56,6 +59,29 @@ function integer(x: unknown, min = 1): number {
 	return typeof x === 'number' && Number.isSafeInteger(x) && x >= min ? x : invalid();
 }
 
+function parseFilter(raw: unknown): ExerciseFilter {
+	const flags = ['standing', 'quiet', 'easy', 'wall', 'chair'] as const;
+	if (!record(raw, [...flags, 'intensity', 'excludedGroups', 'excludedExercises'])) invalid();
+	const filter: ExerciseFilter = {};
+	for (const key of flags) {
+		if (!(key in raw)) continue;
+		const value = raw[key];
+		if (typeof value !== 'boolean') invalid();
+		filter[key] = value;
+	}
+	if ('intensity' in raw) {
+		filter.intensity = intensities.find((level) => level === raw.intensity) ?? invalid();
+	}
+	function exclusions<T extends string>(values: unknown, allowed: readonly T[]): T[] {
+		if (!Array.isArray(values)) invalid();
+		return Array.from(values, (value) => allowed.find((id) => id === value) ?? invalid());
+	}
+	if ('excludedGroups' in raw) filter.excludedGroups = exclusions(raw.excludedGroups, muscleGroups);
+	if ('excludedExercises' in raw)
+		filter.excludedExercises = exclusions(raw.excludedExercises, exercises);
+	return filter;
+}
+
 export function parseWorkout(raw: unknown): Workout {
 	if (
 		record(raw, ['v', 'steps', 'rounds', 'rest']) &&
@@ -76,17 +102,21 @@ export function parseWorkout(raw: unknown): Workout {
 		invalid();
 	const steps = Array.from(raw.steps, (s: unknown): Step => {
 		if (record(s, ['rest'])) return { rest: integer(s.rest) };
-		// A link carries the group only. Keep its draw stable through preview, practice and tracking.
-		if (record(s, ['group', 'duration', 'exercise']) && 'group' in s) {
-			const group = s.group as Group;
-			if (!groups.includes(group)) invalid();
-			const pool = members[group];
+		// Links carry a selector; a parsed row keeps its draw through preview and tracking.
+		if (record(s, ['group', 'filter', 'duration', 'exercise']) && ('group' in s || 'filter' in s)) {
+			if ('group' in s && 'filter' in s) invalid();
+			const selector =
+				'filter' in s
+					? { filter: parseFilter(s.filter) }
+					: { group: groups.find((group) => group === s.group) ?? invalid() };
+			const pool = selector.filter ? filteredExercises(selector.filter) : members[selector.group];
+			if (!pool.length) invalid();
 			const exercise =
 				'exercise' in s
 					? (s.exercise as ExerciseId)
 					: pool[Math.floor(Math.random() * pool.length)];
 			if (!pool.includes(exercise)) invalid();
-			return { exercise, group, duration: integer(s.duration) };
+			return { exercise, ...selector, duration: integer(s.duration) };
 		}
 		if (
 			!record(s, ['exercise', 'reps', 'hold', 'duration']) ||
@@ -133,6 +163,16 @@ export function restBefore(
 		: 0;
 }
 
+/** Replay and calendar links keep the selected exercises rather than redrawing them. */
+export function exactWorkout(workout: Workout): Workout {
+	return {
+		...workout,
+		steps: workout.steps.map((s) =>
+			'group' in s || 'filter' in s ? { exercise: s.exercise, duration: s.duration } : s
+		)
+	};
+}
+
 function base64url(bytes: Uint8Array): string {
 	return btoa(String.fromCharCode(...bytes))
 		.replaceAll('+', '-')
@@ -141,9 +181,11 @@ function base64url(bytes: Uint8Array): string {
 }
 export function encodeWorkout(workout: Workout): string {
 	const plan = parseWorkout(workout);
-	const steps = plan.steps.map((s) =>
-		'group' in s ? { group: s.group, duration: s.duration } : s
-	);
+	const steps = plan.steps.map((s) => {
+		if ('group' in s) return { group: s.group, duration: s.duration };
+		if ('filter' in s) return { filter: s.filter, duration: s.duration };
+		return s;
+	});
 	const bytes = new TextEncoder().encode(JSON.stringify({ ...plan, steps }));
 	if (Math.ceil((bytes.length * 4) / 3) > maxEncodedLength) invalid();
 	return base64url(bytes);

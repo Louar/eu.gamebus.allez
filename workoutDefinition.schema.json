@@ -92,6 +92,34 @@
 			"required": ["group", "duration"],
 			"additionalProperties": false
 		},
+		"exerciseFilter": {
+			"type": "object",
+			"description": "Random or omitted intensity allows any intensity. Wall and chair exercises require explicit permission. At least one exercise must match.",
+			"properties": {
+				"intensity": { "$ref": "#/$defs/explicitWorkout/properties/intensity" },
+				"standing": { "type": "boolean" },
+				"quiet": { "type": "boolean" },
+				"easy": { "type": "boolean" },
+				"wall": { "type": "boolean" },
+				"chair": { "type": "boolean" },
+				"excludedGroups": {
+					"type": "array",
+					"items": { "enum": ["upper", "lower", "core", "full"] }
+				},
+				"excludedExercises": { "type": "array", "items": { "$ref": "#/$defs/exercise" } }
+			},
+			"additionalProperties": false
+		},
+		"filterStep": {
+			"type": "object",
+			"description": "Draw one matching exercise when opening the workout.",
+			"properties": {
+				"filter": { "$ref": "#/$defs/exerciseFilter" },
+				"duration": { "$ref": "#/$defs/positiveInteger" }
+			},
+			"required": ["filter", "duration"],
+			"additionalProperties": false
+		},
 		"restStep": {
 			"type": "object",
 			"properties": {
@@ -108,7 +136,8 @@
 				{ "$ref": "#/$defs/repetitionStep" },
 				{ "$ref": "#/$defs/holdStep" },
 				{ "$ref": "#/$defs/timedStep" },
-				{ "$ref": "#/$defs/groupStep" }
+				{ "$ref": "#/$defs/groupStep" },
+				{ "$ref": "#/$defs/filterStep" }
 			]
 		},
 		"step": { "oneOf": [{ "$ref": "#/$defs/exerciseStep" }, { "$ref": "#/$defs/restStep" }] },
