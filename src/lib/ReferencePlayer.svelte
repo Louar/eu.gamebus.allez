@@ -195,7 +195,7 @@
 					<a class="brand" aria-label={m.brand()} href={resolve('/')}>{@render icon('logo')}</a>
 					<div class="session" aria-label={m.active_time()}>
 						<div class="elapsed flex flex-col">
-							<span class="text-xs leading-none">{m.studio_elapsed()}</span>
+							<!-- <span class="text-xs leading-none">{m.studio_elapsed()}</span> -->
 							<div class="basetime" data-testid="workout-clock">
 								<b>{fmt(live.elapsed)}</b>{#if live.total}<span class="total">
 										/ {fmt(live.total)}

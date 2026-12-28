@@ -160,7 +160,7 @@
 				{@render children?.()}
 			</div>
 		{/if}
-		<Dialog.Footer class="shrink-0 flex-row border-t pt-2">
+		<Dialog.Footer class="-mx-4 shrink-0 flex-row border-t px-4 pt-2">
 			{#if explain && switching}
 				<Button variant="outline" class="min-h-11" onclick={() => navigate(false, expanded)}>
 					{m.studio_swap_back()}
