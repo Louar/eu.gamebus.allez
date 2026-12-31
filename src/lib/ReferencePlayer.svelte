@@ -7,7 +7,7 @@
 	import type { ExerciseId } from './motion';
 	import type { Workout, Step, Result } from './workout';
 	import type { Layout } from './workout-layout';
-	import { name, reps, movementCue, movementGuide, staticExercise } from './words';
+	import { name, reps, movementGuide, staticExercise } from './words';
 	import { duration, liveClock as fmt } from './duration';
 	import * as m from './paraglide/messages.js';
 	import Demo from './Demo.svelte';
@@ -46,7 +46,6 @@
 		skip,
 		focusTitle,
 		busy,
-		coaching,
 		change
 	}: {
 		feed: Snippet;
@@ -84,7 +83,6 @@
 		count: number;
 		held: number;
 		quality: number | null;
-		coaching: string;
 		selectLayout: (layout: Layout) => void;
 		toggleCamera: () => void;
 		confirmFinish: () => void;
@@ -223,21 +221,6 @@
 						</div>
 					</div>
 				</div>
-				{#if dual}
-					<div class="segment" role="group" aria-label={m.player_layout()}>
-						{#each modes as mode (mode)}
-							<button
-								class="mode"
-								data-layout={mode}
-								aria-pressed={layout === mode}
-								aria-label={layouts[mode][1]}
-								onclick={() => selectLayout(mode)}
-							>
-								{@render icon(mode)}{layouts[mode][0]}
-							</button>
-						{/each}
-					</div>
-				{:else}<span aria-hidden="true"></span>{/if}
 				<div class="menu">
 					{#if dual}
 						<Menu.Root>
@@ -253,7 +236,7 @@
 									onValueChange={(value) => selectLayout(value as Layout)}
 								>
 									{#each modes as mode (mode)}
-										<Menu.RadioItem value={mode} closeOnSelect>
+										<Menu.RadioItem value={mode} data-layout={mode} closeOnSelect>
 											{@render icon(mode)}{layouts[mode][0]}
 										</Menu.RadioItem>
 									{/each}
@@ -277,9 +260,6 @@
 					</button>
 				</div>
 			</header>
-			{#if activeId}
-				<p class="movement-cue">{movementCue[activeId]()}</p>
-			{/if}
 			<div class="bodygrid">
 				<div
 					class="visual mirror"
@@ -305,13 +285,10 @@
 								</Menu.Group>
 							</Menu.Content>
 						</Menu.Root>
-						{#if stage === 'exercise' && !timer && (coaching.trim() || quality !== null)}
-							<div class="feedback" class:quiet={lost}>
-								<span data-testid="feedback" role="status">{lost ? '' : coaching}</span>
-								{#if quality !== null}<span data-testid="quality-score" title={m.form_quality()}>
-										{quality}/100
-									</span>{/if}
-							</div>
+						{#if stage === 'exercise' && !timer && !lost && layout === 'guide' && quality !== null}
+							<span class="feedback" data-testid="quality-score" title={m.form_quality()}>
+								{quality}/100
+							</span>
 						{/if}
 					{/if}
 				</div>
@@ -533,7 +510,6 @@
 	.extra:not(:has(> :global(*))) {
 		display: none;
 	}
-	.menu :global(button:not(.round, .soft-btn)),
 	.heading :global(button) {
 		display: grid;
 		place-items: center;
@@ -559,14 +535,7 @@
 		border-radius: 12px;
 		font-size: 13px;
 		bottom: 8px;
-		left: 8px;
 		right: 8px;
-		display: flex;
-		justify-content: space-between;
-		gap: 6px;
-	}
-	.quiet {
-		visibility: hidden;
 	}
 	.workout-surface .player .mirror .dot {
 		display: block;
@@ -576,12 +545,6 @@
 	.workout-surface .mirror .dot.interrupted {
 		background: #ff625e;
 		box-shadow: 0 0 0 3px #ff625e30;
-	}
-	.movement-cue {
-		text-align: center;
-		font-size: clamp(14px, 2cqmin, 20px);
-		line-height: 1.25;
-		margin: 0 0 var(--gap);
 	}
 	@container display (width < 630px) {
 		.elapsed {
@@ -593,35 +556,13 @@
 			padding-inline-end: 32px;
 		}
 	}
-	.workout-surface .guide .enlarge,
-	.workout-surface .menu :global(.layout-picker) {
+	.workout-surface .guide .enlarge {
 		display: none;
 	}
 	@container display (width < 750px) or (height < 500px) {
-		.workout-surface .segment {
-			display: none;
-		}
-		.workout-surface .menu {
-			grid-column: 3;
-		}
-		.workout-surface .guide .enlarge,
-		.workout-surface .menu :global(.layout-picker) {
-			display: flex;
-		}
-		.workout-surface .menu .soft-btn {
-			border: 1px solid #536368;
-			padding-inline: 9px;
-			gap: 5px;
-		}
-		.workout-surface .menu .soft-btn :global(svg) {
-			display: block;
-		}
-	}
-	@container display (width < 390px) {
-		.workout-surface .menu .soft-btn {
-			width: 40px;
-			font-size: 0;
-			gap: 0;
+		.workout-surface .guide .enlarge {
+			display: grid;
+			place-items: center;
 		}
 	}
 	.noPose :global(.overlay) {
@@ -693,19 +634,11 @@
 		}
 	}
 	@container visual (width < 245px) or (height < 135px) {
-		.feedback:not(:has([data-testid='quality-score'])) {
-			background: transparent;
-		}
 		.feedback {
 			bottom: 2px;
-			left: auto;
 			right: 2px;
 			font-size: 11px;
 			padding: 3px;
-		}
-		.feedback span:first-child {
-			position: absolute;
-			clip-path: inset(50%);
 		}
 	}
 </style>

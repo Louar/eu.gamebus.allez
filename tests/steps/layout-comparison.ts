@@ -80,6 +80,7 @@ Then(
 
 async function cycle(frame: Frame) {
 	for (const view of ['mirror', 'guide', 'equal', 'mirror']) {
+		await frame.locator('.layout-picker').click();
 		await frame.locator(`[data-layout=${view}]`).click();
 		await expect(frame.locator('.immersive')).toHaveAttribute('data-view', view);
 	}
@@ -186,7 +187,7 @@ async function run(page: Page, routine: string, switching: boolean) {
 	await advance(frame, 5);
 	await stage(frame, 'exercise');
 	if (routine === 'timer only') {
-		await expect(frame.locator('[data-layout]')).toHaveCount(0);
+		await expect(frame.locator('.layout-picker')).toHaveCount(0);
 		await advance(frame, 30);
 	} else if (rounds) {
 		for (let round = 1; round <= 2; round++) {

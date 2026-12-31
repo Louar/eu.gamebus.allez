@@ -13,6 +13,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Workout } from '#lib/workout.js';
+	import type { Snippet } from 'svelte';
 
 	function stylesheet(node: HTMLElement) {
 		const style = node.ownerDocument.createElement('style');
@@ -26,28 +27,44 @@
 	workout: Workout,
 	editable: boolean,
 	model: 'mediapipe' | 'movenet',
-	sound: boolean
+	sound: boolean,
+	controls: Snippet
 )}
 	{@const movements = workout.steps.filter((step) => 'exercise' in step)}
 	{@const first = movements[0]}
 	{#if first}
-		<header class="brand">
-			<a aria-label={m.brand()} href={resolve('/')}>
-				<svg viewBox="0 0 24 24" width="29" height="29" aria-hidden="true" fill="currentColor">
-					<path d="M.8 21 9.4 3.2c.4-.8 1.1-1.2 2-1.2h5.3L7.6 21zM12.8 14l3.6-7.4L23.5 21h-7.2z" />
-				</svg>
-			</a>
-			{#if workout.repeat && 'duration' in workout.repeat}
-				<span>
-					0:00 <span class="muted">
-						/ {liveClock(workout.repeat.duration)}
-					</span>
-				</span>
-			{:else}<span>{m.setup_rounds()}: {workout.repeat?.rounds ?? 1}</span>{/if}
-			<span class="segments" aria-hidden="true">
-				{#each workout.steps as step, i (i)}<i class:rest={'rest' in step}></i>{/each}
-			</span>
-		</header>
+		<div class="workout-surface">
+			<header class="reference-stage topbar">
+				<div class="brand-side">
+					<a class="brand" aria-label={m.brand()} href={resolve('/')}>
+						<svg viewBox="0 0 24 24" width="29" height="29" aria-hidden="true" fill="currentColor">
+							<path
+								d="M.8 21 9.4 3.2c.4-.8 1.1-1.2 2-1.2h5.3L7.6 21zM12.8 14l3.6-7.4L23.5 21h-7.2z"
+							/>
+						</svg>
+					</a>
+					<div class="session">
+						{#if workout.repeat && 'duration' in workout.repeat}
+							<span class="basetime">
+								<b>0:00</b>
+								<span class="total">
+									/ {liveClock(workout.repeat.duration)}
+								</span>
+							</span>
+						{:else}<span class="basetime">
+								{m.setup_rounds()}: {workout.repeat?.rounds ?? 1}
+							</span>{/if}
+						<span class="mini-meter" aria-hidden="true">
+							{#each workout.steps as step, i (i)}<i
+									class:rest-part={'rest' in step}
+									style:flex={'rest' in step ? 0.4 : 1}
+								></i>{/each}
+						</span>
+					</div>
+				</div>
+				<div class="menu">{@render controls()}</div>
+			</header>
+		</div>
 		<div class="demonstration">
 			<Demo exercise={first.exercise} />
 			<span class="guide"><PersonStanding size={19} />{m.player_guide()}</span>
@@ -179,7 +196,7 @@
 		--edge: clamp(12px, 2.7vmin, 32px);
 		max-width: none;
 		min-height: 100dvh;
-		padding: max(4px, env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right))
+		padding: env(safe-area-inset-top) max(var(--edge), env(safe-area-inset-right))
 			max(var(--edge), env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
 		font-variant-numeric: tabular-nums;
 		letter-spacing: -0.025em;
@@ -208,10 +225,15 @@
 		) {
 		display: none;
 	}
-	.studio :global([data-testid='workout-preview'] > [data-slot='card'] [data-slot='card-action']) {
-		grid-area: settings;
-		align-self: center;
-		justify-self: end;
+	.studio :global(main:has(> [data-testid='workout-preview'])) {
+		container: display / size;
+		height: 100dvh;
+	}
+	.workout-surface {
+		grid-column: 1 / -1;
+		grid-row: 1;
+		line-height: normal;
+		letter-spacing: normal;
 	}
 	.studio
 		:global(
@@ -232,20 +254,6 @@
 		border: none;
 		background: none;
 		gap: 0.6rem;
-	}
-	.studio
-		:global([data-testid='workout-preview'] > [data-slot='card'] [data-slot='card-action'] button) {
-		border: none;
-		background: transparent;
-		color: var(--foreground);
-		box-shadow: none;
-		border-radius: 50%;
-	}
-	.studio
-		:global(
-			[data-testid='workout-preview'] > [data-slot='card'] [data-slot='card-action'] button:hover
-		) {
-		background: #344147;
 	}
 	.studio
 		:global(
@@ -302,39 +310,13 @@
 		) {
 		display: none;
 	}
-	.brand,
 	.guide,
-	.target,
-	.segments {
+	.target {
 		display: flex;
 		align-items: center;
 	}
-	.brand {
-		grid-area: brand;
-		gap: clamp(10px, 1.6vw, 32px);
-		font-size: clamp(0.82rem, 1.3vw, 1.1rem);
-		min-height: clamp(48px, 8dvh, 88px);
-		white-space: nowrap;
-	}
-	.brand svg,
 	.guide :global(svg) {
 		color: #ff9453;
-	}
-	.segments {
-		gap: 4px;
-		flex: 1;
-		max-width: 178px;
-		overflow: hidden;
-	}
-	.segments i {
-		flex: 1;
-		height: 5px;
-		border-radius: 20px;
-		background: #37464b;
-	}
-	.segments i.rest {
-		background: #293439;
-		flex: 0.4;
 	}
 	.guide {
 		position: absolute;
@@ -373,14 +355,6 @@
 	.studio :global([data-testid='workout-preview']:has(.plan[open])) {
 		height: 100dvh;
 		grid-template-rows: auto minmax(0, 1fr) auto auto minmax(8rem, 1fr) auto;
-	}
-	@media (max-width: 460px) {
-		.segments {
-			gap: 2px;
-		}
-		.brand svg {
-			width: 24px;
-		}
 	}
 	.intro {
 		grid-area: title;
@@ -435,9 +409,6 @@
 			}
 			.demonstration:has(~ .plan[open]) {
 				display: none;
-			}
-			.brand {
-				min-height: 44px;
 			}
 			h1 {
 				font-size: 1.35rem;

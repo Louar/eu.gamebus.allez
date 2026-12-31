@@ -804,10 +804,12 @@ Then(
 		await expect(button('Start now')).toBeVisible();
 		const camera = button('Camera tracking');
 		if ((await camera.getAttribute('aria-pressed')) === 'false') await camera.click();
+		await page.locator('.layout-picker').click();
 		await page.locator('[data-layout=mirror]').click();
 		await button('Start now').click();
 		await advance(page, 5);
 		await page.setViewportSize({ width: 1180, height: 820 });
+		await page.locator('.layout-picker').click();
 		await page.locator('[data-layout=equal]').click();
 		await camera.click();
 		await advance(page, 120);

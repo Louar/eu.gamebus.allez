@@ -58,7 +58,7 @@
 	import { camera } from './camera';
 	import { workoutAudio } from './workout-audio';
 	import { workoutBusy } from './offline';
-	import { name, feedback, reps, staticExercise, movementGuide } from './words';
+	import { name, reps, staticExercise, movementGuide } from './words';
 	import {
 		rankedReplacements,
 		replacementOptions,
@@ -73,7 +73,6 @@
 	import Skeleton from './Skeleton.svelte';
 	import Demo from './Demo.svelte';
 	import ReplacementSheet from './ReplacementSheet.svelte';
-	import Plan from '#lib/Plan.svelte';
 
 	import type { WorkoutIntent } from './intent';
 	import ReferencePlayer from './ReferencePlayer.svelte';
@@ -112,6 +111,7 @@
 	const trainerTest = untrack(() => testing);
 	const nl = getLocale() === 'nl';
 	let category = $state<Category>();
+	const phone = $derived(category === 'phonePortrait' || category === 'phoneLandscape');
 	const manual = $state<Partial<Record<Category, Layout>>>({});
 	const layout = $derived(category && (manual[category] ?? defaults[category]));
 	const layouts = {
@@ -1255,6 +1255,7 @@
 		player = node;
 	}}
 	class="player"
+	class:phoneSummary={phone && !!summary}
 	data-view={dual ? layout : 'solo'}
 	class:immersive={!recovery && !summary}
 	data-testid="stage"
@@ -1314,10 +1315,6 @@
 				</Button>
 			{:else}
 				<h1 tabindex="-1" {@attach focusTitle} aria-live="polite">{headline}</h1>
-				{@const incomplete = summary.results.find(
-					(r) => r.coverage && (r.coverage !== 'measured' || r.source === 'manual' || unverified(r))
-				)}
-				{#if incomplete}<p>{name(incomplete.exercise)} · {coverageLabel(incomplete)}</p>{/if}
 				{#if facts.simulated || facts.completed.length || (duration && !headline.includes(duration)) || facts.returning}
 					<div class="soft">
 						{#if facts.simulated}
@@ -1445,14 +1442,6 @@
 					{:else if !canSave && $saving}<p>
 							{m.studio_track_next()}
 						</p>{/if}
-					{#if stored?.goals.some((g) => !g.end || g.end >= today)}
-						<Plan
-							workout={session.workout}
-							intent={summary.intent}
-							timerOnly={timer}
-							choices={currentChoices()}
-						/>
-					{/if}
 					{#if exclusion}<p role="status">{exclusion}</p>{/if}
 				{/if}
 				<Collapsible.Root>
@@ -1687,9 +1676,6 @@
 						<strong role="status">
 							<span data-testid="tracking-warning">{m.lost()}</span> · {m.player_frame()}
 						</strong>
-						<Button variant="secondary" class="min-h-11 shrink-0" onclick={toggleCamera}>
-							{m.motion_timer()}
-						</Button>
 					</div>{/if}
 			{/snippet}
 			{#snippet audioControl()}
@@ -1738,7 +1724,6 @@
 				}}
 				{focusTitle}
 				busy={!!panel || connecting || !!error}
-				coaching={activeId && signal ? feedback(activeId, signal) : ''}
 				change={changeExercise}
 			/>
 			{#if panel === 'swap' && choices && activeId}
@@ -1947,6 +1932,14 @@
 		max-width: 36rem;
 		margin: auto;
 		border: 1px solid var(--border);
+	}
+	.phoneSummary {
+		display: grid;
+	}
+	.phoneSummary .sheet {
+		margin-block: 0;
+		width: 100%;
+		justify-content: space-between;
 	}
 	.soft {
 		background: var(--studio-paper);

@@ -31,8 +31,9 @@
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import type { Snippet } from 'svelte';
 
-	let { preview }: { preview: Snippet<[Workout, boolean, 'mediapipe' | 'movenet', boolean]> } =
-		$props();
+	let {
+		preview
+	}: { preview: Snippet<[Workout, boolean, 'mediapipe' | 'movenet', boolean, Snippet]> } = $props();
 
 	let workout = $state.raw<Workout | null>(null);
 	let planId = $state<string>();
@@ -265,38 +266,36 @@
 	{:else if workout || invalid}
 		<section class="mx-auto max-w-[38rem] px-3 py-6" data-testid="workout-preview">
 			{#if workout && !trainerTest}
+				{#snippet controls()}
+					<button
+						class="round"
+						aria-label={m.camera_select()}
+						title={embedded ? m.home_temporary() : m.device_scope()}
+						aria-pressed={cameraEnabled}
+						onclick={() => toggleCamera(!cameraEnabled)}
+					>
+						{#if cameraEnabled}<Video />{:else}<VideoOff />{/if}
+					</button>
+					<TodaySettings
+						toolbar
+						{cameraEnabled}
+						onchange={changePreference}
+						{sound}
+						campaign={embedded}
+						workoutModel={model}
+						onmodelchange={changeModel}
+					/>
+				{/snippet}
 				{@render preview(
 					workout,
 					!embedded && !page.url.searchParams.has('plan') && !blocked,
 					model,
-					sound
+					sound,
+					controls
 				)}
 			{/if}
 			<Card.Root class="mx-auto w-full max-w-xl rounded-3xl">
 				<Card.Header>
-					{#if workout && !trainerTest}
-						<Card.Action class="flex flex-wrap justify-end gap-2">
-							<Button
-								variant="ghost"
-								size="icon"
-								class="size-11"
-								aria-label={m.camera_select()}
-								title={embedded ? m.home_temporary() : m.device_scope()}
-								aria-pressed={cameraEnabled}
-								onclick={() => toggleCamera(!cameraEnabled)}
-							>
-								{#if cameraEnabled}<Video />{:else}<VideoOff />{/if}
-							</Button>
-							<TodaySettings
-								{cameraEnabled}
-								onchange={changePreference}
-								{sound}
-								campaign={embedded}
-								workoutModel={model}
-								onmodelchange={changeModel}
-							/>
-						</Card.Action>
-					{/if}
 					<Card.Title>
 						<h1 class="text-[clamp(1.5rem,5vw,2rem)] leading-[1.05] font-[750] tracking-[-0.055em]">
 							{workout ? m.setup_circuit() : m.live()}

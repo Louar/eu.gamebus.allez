@@ -30,6 +30,7 @@
 	let {
 		open = $bindable(false),
 		hideAudioShortcut = false,
+		toolbar = false,
 		cameraEnabled,
 		sound,
 		campaign = false,
@@ -40,6 +41,7 @@
 	}: {
 		open?: boolean;
 		hideAudioShortcut?: boolean;
+		toolbar?: boolean;
 		cameraEnabled?: boolean;
 		sound?: boolean;
 		campaign?: boolean;
@@ -135,19 +137,25 @@
 		if (show && !revealScenarios) advanced = false;
 	}}
 >
-	<div class="flex flex-wrap items-center justify-end gap-1">
+	<div class={toolbar ? 'contents' : 'flex flex-wrap items-center justify-end gap-1'}>
 		{#if !hideAudioShortcut}<AudioModeButton {campaign} {sound} onmodechange={changeSound} />{/if}
 		<Dialog.Trigger>
 			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant="secondary"
-					size="icon-lg"
-					class="size-11"
-					aria-label={m.setup_settings()}
-				>
-					<Settings />
-				</Button>
+				{#if toolbar}
+					<button {...props} class="soft-btn" aria-label={m.setup_settings()}>
+						<Settings />{m.setup_settings()}
+					</button>
+				{:else}
+					<Button
+						{...props}
+						variant="secondary"
+						size="icon-lg"
+						class="size-11"
+						aria-label={m.setup_settings()}
+					>
+						<Settings />
+					</Button>
+				{/if}
 			{/snippet}
 		</Dialog.Trigger>
 	</div>
